@@ -13,6 +13,7 @@ from profed.components import client
 from profed.components.client import auth, errors, templating
 from profed.components.client.errors import ClientError, ClientRoute
 from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.core.readiness import NotReady
 
 
 CLIENT_CFG = {"client": {"client_id": "cid",
@@ -204,6 +205,27 @@ def test_a_bad_parameter_on_a_client_page_is_not_a_server_error():
     assert response.status_code == 400
     assert response.headers["content-type"].startswith("text/html")
     assert "That did not work" in response.text
+
+
+def test_a_storage_that_is_not_ready_yet_says_so(caplog):
+    app = FastAPI()
+    errors.mount(app)
+    router = APIRouter(route_class=ClientRoute)
+
+    @router.get("/early")
+    async def early():
+        raise NotReady("known_accounts storage not initialized")
+
+    app.include_router(router)
+
+    with caplog.at_level("WARNING"):
+        response = TestClient(app, raise_server_exceptions=False).get("/early")
+
+    assert response.status_code == 503
+    assert "Not ready yet" in response.text
+    assert "Something went wrong" not in response.text
+    assert "known_accounts" not in response.text
+    assert "/early" in caplog.text
 
 
 def test_a_page_the_templates_cannot_render_is_still_html(caplog):

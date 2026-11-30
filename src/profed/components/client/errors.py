@@ -9,6 +9,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse
 from fastapi.routing import APIRoute
 
+from profed.core.readiness import NotReady
+
 from .templating import environment
 
 
@@ -77,6 +79,10 @@ class ClientRoute(APIRoute):
                 return await handle(request)
             except ClientError as error:
                 return rendered(request, error)
+            except NotReady:
+                logger.warning("client route %s %s is not ready yet", request.method, request.url.path)
+
+                return rendered(request, described(503))
             except HTTPException as error:
                 return rendered(request, described(error.status_code))
             except RequestValidationError:

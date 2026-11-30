@@ -3,6 +3,7 @@
 
 from typing import Optional
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.core.readiness import NotReady
 
 
 class _storage(BaseStorage):
@@ -81,6 +82,6 @@ async def init(config: dict) -> None:
 
 async def storage() -> _storage:
     if _instance is None:
-        raise RuntimeError("bookmarks storage is not initialized.")
+        raise NotReady("bookmarks storage is not initialized.")
     return _instance
 

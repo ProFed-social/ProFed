@@ -4,6 +4,7 @@
 from dataclasses import dataclass
 from importlib import import_module
 from profed.core.config import config
+from profed.core.readiness import NotReady
 
 
 @dataclass
@@ -32,7 +33,7 @@ async def init_media_storage():
 
 def media_storage():
     if _instance is None:
-        raise RuntimeError("Media storage not initialized. Call init_media_storage() first.")
+        raise NotReady("Media storage not initialized. Call init_media_storage() first.")
     return _instance
 
 

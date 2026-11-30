@@ -4,6 +4,7 @@
 from importlib import import_module
 
 from profed.core.config import config
+from profed.core.readiness import NotReady
 
 
 _instance = None
@@ -22,8 +23,7 @@ async def init_key_value_store():
 
 def key_value_store():
     if _instance is None:
-        raise RuntimeError("Key-value store not initialized. "
-                           "Call init_key_value_store() first.")
+        raise NotReady("Key-value store not initialized. Call init_key_value_store() first.")
     return _instance
 
 

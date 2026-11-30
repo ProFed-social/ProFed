@@ -3,6 +3,7 @@
 
 from typing import Dict
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.core.readiness import NotReady
 
 
 class _Storage(BaseStorage):
@@ -52,6 +53,6 @@ async def init(config: Dict[str, str]) -> None:
 
 async def storage() -> _Storage:
     if _instance is None:
-        raise RuntimeError("s2s outbox followers storage not initialized")
+        raise NotReady("s2s outbox followers storage not initialized")
     return _instance
 

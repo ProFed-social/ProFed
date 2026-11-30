@@ -3,6 +3,7 @@
 
 from typing import List, Optional
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.core.readiness import NotReady
 
 
 class _Storage(BaseStorage):
@@ -128,6 +129,6 @@ async def init(config: dict) -> None:
 
 async def storage() -> _Storage:
     if _instance is None:
-        raise RuntimeError("account_resolver storage not initialized")
+        raise NotReady("account_resolver storage not initialized")
     return _instance
 

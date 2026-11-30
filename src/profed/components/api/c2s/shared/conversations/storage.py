@@ -4,6 +4,7 @@
 from datetime import datetime
 from typing import Dict, List, Optional
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.core.readiness import NotReady
 
 
 class _storage(BaseStorage):
@@ -206,6 +207,6 @@ async def init(config: Dict[str, str]) -> None:
 
 async def storage() -> _storage:
     if _instance is None:
-        raise RuntimeError("conversations storage is not initialized.")
+        raise NotReady("conversations storage is not initialized.")
     return _instance
 

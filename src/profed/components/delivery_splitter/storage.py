@@ -3,6 +3,7 @@
 
 import json
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.core.readiness import NotReady
 
 
 class _Storage(BaseStorage):
@@ -80,6 +81,6 @@ async def init(config: dict) -> None:
 
 async def storage() -> _Storage:
     if _instance is None:
-        raise RuntimeError("delivery_splitter storage not initialized")
+        raise NotReady("delivery_splitter storage not initialized")
     return _instance
 

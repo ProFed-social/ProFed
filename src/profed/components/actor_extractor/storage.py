@@ -3,6 +3,7 @@
 
 from typing import Dict, List
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.core.readiness import NotReady
 
 
 class _Storage(BaseStorage):
@@ -58,6 +59,6 @@ async def init(config: Dict[str, str]) -> None:
 
 async def storage() -> _Storage:
     if _instance is None:
-        raise RuntimeError("Acct extractor storage is not initialized.")
+        raise NotReady("Acct extractor storage is not initialized.")
     return _instance
 

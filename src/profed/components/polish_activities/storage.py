@@ -3,6 +3,7 @@
 
 from typing import Dict, List, Optional
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.core.readiness import NotReady
 
 
 class _Storage(BaseStorage):
@@ -106,6 +107,6 @@ async def init(config: Dict[str, str]) -> None:
 
 async def storage() -> _Storage:
     if _instance is None:
-        raise RuntimeError("Polish activities storage is not initialized.")
+        raise NotReady("Polish activities storage is not initialized.")
     return _instance
 

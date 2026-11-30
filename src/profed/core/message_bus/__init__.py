@@ -4,6 +4,7 @@
 from importlib import import_module
 from profed.core.config import config
 from profed.core.config.database import with_database_defaults
+from profed.core.readiness import NotReady
 from .tick import start_tickers, TICK
 from .catch_up import CatchUp
 
@@ -29,6 +30,6 @@ async def init_message_bus(topic_names):
 
 def message_bus():
     if _instance is None:
-        raise RuntimeError("Message bus not initialized. Call init(config) first.")
+        raise NotReady("Message bus not initialized. Call init(config) first.")
     return _instance
 

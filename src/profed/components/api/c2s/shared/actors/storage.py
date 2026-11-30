@@ -3,6 +3,7 @@
 
 from typing import Dict, Optional
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.core.readiness import NotReady
 
 
 class _storage(BaseStorage):
@@ -51,5 +52,5 @@ async def init(config: Dict[str, str]) -> None:
 
 async def storage() -> _storage:
     if _instance is None:
-        raise RuntimeError("C2S actor storage is not initialized.")
+        raise NotReady("C2S actor storage is not initialized.")
     return _instance

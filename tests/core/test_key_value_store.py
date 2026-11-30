@@ -84,22 +84,47 @@ async def test_cleanup_deletes_expired():
     assert "expires_at <= now()" in sql
 
 
-@pytest.mark.asyncio
-async def test_ensure_schema_creates_schema_and_table():
+def _pool_with_connection():
     conn = AsyncMock()
     acquire_cm = MagicMock()
     acquire_cm.__aenter__ = AsyncMock(return_value=conn)
     acquire_cm.__aexit__ = AsyncMock(return_value=False)
     pool = MagicMock()
     pool.acquire = MagicMock(return_value=acquire_cm)
-    store = _PostgresKeyValueStore(pool)
+    pool.execute = AsyncMock()
 
-    await store._ensure_schema()
+    return pool, conn
+
+
+@pytest.mark.asyncio
+async def test_ensure_schema_creates_schema_table_and_index():
+    pool, conn = _pool_with_connection()
+
+    await _PostgresKeyValueStore(pool)._ensure_schema()
 
     statements = [call.args[0] for call in conn.execute.await_args_list]
-    assert any("DROP SCHEMA IF EXISTS key_value CASCADE" in s for s in statements)
-    assert any("CREATE SCHEMA key_value" in s for s in statements)
-    assert any("CREATE TABLE key_value.entries" in s for s in statements)
+    assert any("CREATE SCHEMA IF NOT EXISTS key_value" in s for s in statements)
+    assert any("CREATE TABLE IF NOT EXISTS key_value.entries" in s for s in statements)
+    assert any("CREATE INDEX IF NOT EXISTS entries_expires_at" in s for s in statements)
+
+
+@pytest.mark.asyncio
+async def test_a_restart_keeps_the_sessions_of_the_run_before():
+    pool, conn = _pool_with_connection()
+
+    await _PostgresKeyValueStore(pool)._ensure_schema()
+
+    assert not any("DROP" in call.args[0] for call in conn.execute.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_starting_up_sweeps_what_expired_while_the_service_was_down():
+    pool, _ = _pool_with_connection()
+
+    store = await _PostgresKeyValueStore._create(pool, 3600)
+    store._cleanup_task.cancel()
+
+    assert any("expires_at <= now()" in call.args[0] for call in pool.execute.await_args_list)
 
 
 def test_key_value_store_raises_before_init():

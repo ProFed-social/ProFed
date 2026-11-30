@@ -4,6 +4,7 @@
 from datetime import datetime
 from typing import Optional
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.core.readiness import NotReady
 
 
 class _Storage(BaseStorage):
@@ -110,6 +111,6 @@ async def init(config: dict) -> None:
 
 async def storage() -> _Storage:
     if _instance is None:
-        raise RuntimeError("known_accounts storage not initialized")
+        raise NotReady("known_accounts storage not initialized")
     return _instance
 

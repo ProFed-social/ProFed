@@ -3,6 +3,7 @@
 
 from typing import Callable, Dict, Tuple, Any, Awaitable
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.core.readiness import NotReady
 
 
 def build_storage(table_name: str) \
@@ -48,7 +49,7 @@ def build_storage(table_name: str) \
     async def storage() -> _storage:
         nonlocal _instance
         if _instance is None:
-            raise RuntimeError(f"{table_name.capitalize()} storage is not initialized.")
+            raise NotReady(f"{table_name.capitalize()} storage is not initialized.")
         return _instance
 
     def overwrite(s) -> None:

@@ -15,6 +15,7 @@ DEFAULT_CLEANUP_INTERVAL = 3600
 
 SCHEMA = "key_value"
 TABLE = f"{SCHEMA}.entries"
+EXPIRY_INDEX = "entries_expires_at"
 
 
 class _PostgresKeyValueStore:
@@ -26,17 +27,17 @@ class _PostgresKeyValueStore:
     async def _create(cls, pool, interval):
         self = cls(pool)
         await self._ensure_schema()
+        await self.cleanup()
         self._cleanup_task = asyncio.create_task(self._cleanup_loop(interval))
         return self
 
     async def _ensure_schema(self) -> None:
         async with self._pool.acquire() as conn:
-            await conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
-            await conn.execute(f"CREATE SCHEMA {SCHEMA}")
-            await conn.execute(f"""CREATE TABLE {TABLE} (key        TEXT        PRIMARY KEY,
-                                                         value      JSONB       NOT NULL,
-                                                         expires_at TIMESTAMPTZ)""")
-            await conn.execute(f"""CREATE INDEX ON {TABLE} (expires_at)
+            await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
+            await conn.execute(f"""CREATE TABLE IF NOT EXISTS {TABLE} (key        TEXT        PRIMARY KEY,
+                                                                       value      JSONB       NOT NULL,
+                                                                       expires_at TIMESTAMPTZ)""")
+            await conn.execute(f"""CREATE INDEX IF NOT EXISTS {EXPIRY_INDEX} ON {TABLE} (expires_at)
                                    WHERE expires_at IS NOT NULL""")
 
     async def _cleanup_loop(self, interval):
