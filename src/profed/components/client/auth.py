@@ -15,12 +15,12 @@ from profed.core.key_value_store import key_value_store
 from profed.identity import domain
 
 from .api_client import api_client
-from .errors import ClientError
+from .errors import ClientError, ClientRoute
 from .reactions import from_history
 
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(route_class=ClientRoute)
 
 SESSION_COOKIE = "session"
 STATE_COOKIE = "oauth_state"

@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse
 
 from profed.core.config import config
 
+from .errors import ClientRoute
 from .api_client import api_client
 from .auth import current_user_optional, page_context, requires_login, save_session
 from profed.emoji import grid, tones
@@ -19,7 +20,7 @@ from .reactions import after_react, after_unreact, quick_access
 from .templating import environment
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(route_class=ClientRoute)
 
 
 @router.get("/statuses/{id}", response_class=HTMLResponse)

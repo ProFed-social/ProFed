@@ -6,12 +6,13 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
+from .errors import ClientRoute
 from .api_client import api_client
 from .paging import fetched
 from .auth import page_context, current_user_optional, requires_login
 from .templating import environment
 
-router = APIRouter()
+router = APIRouter(route_class=ClientRoute)
 
 
 async def _account_from_handle(handle: str):

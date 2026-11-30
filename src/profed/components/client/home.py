@@ -6,12 +6,13 @@ from typing import Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
+from .errors import ClientRoute
 from .api_client import api_client
 from .auth import page_context, requires_login
 from .paging import fetched
 from .templating import environment
 
-router = APIRouter()
+router = APIRouter(route_class=ClientRoute)
 
 TIMELINE = "/api/profed/timeline"
 

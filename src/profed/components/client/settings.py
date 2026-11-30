@@ -7,12 +7,13 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from profed.components.client.auth import requires_login
 
+from .errors import ClientRoute
 from .api_client import api_client
 from .templating import environment
 
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(route_class=ClientRoute)
 
 VISIBILITIES = ("public", "unlisted", "private", "direct")
 

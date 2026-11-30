@@ -7,6 +7,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 from typing import Annotated, Optional
 
+from .errors import ClientRoute
 from .api_client import api_client
 from .paging import fetched
 from .posting import attachment_entry, failed, language_entry, media_ids, warning_entry
@@ -15,7 +16,7 @@ from .templating import environment
 from profed.identity import actor_url_from_username
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(route_class=ClientRoute)
 
 
 FIRST_PAGE = "limit=40"

@@ -7,13 +7,14 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 from typing import Annotated
 
+from .errors import ClientRoute
 from .api_client import api_client
 from .auth import page_context, requires_login
 from .posting import attachment_entry, failed, language_entry, media_ids, warning_entry
 from .templating import environment
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(route_class=ClientRoute)
 
 
 @router.post("/compose", response_class=HTMLResponse)
