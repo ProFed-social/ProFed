@@ -6,6 +6,7 @@ import html
 import logging
 import re
 from profed.identity import acct_from_username
+from profed.links import outside_anchors, text_outside_anchors
 
 
 logger = logging.getLogger(__name__)
@@ -16,7 +17,9 @@ _MENTION_RE = re.compile(
 
 
 def parse_mentions(text: str) -> list[tuple[str, str | None]]:
-    pairs = [(handle, host or None) for handle, host in _MENTION_RE.findall(text)]
+    pairs = [(handle, host or None)
+             for piece in text_outside_anchors(text)
+             for handle, host in _MENTION_RE.findall(piece)]
     return list(dict.fromkeys(pairs))
 
 
@@ -44,7 +47,7 @@ def linkify_resolved(text: str, resolved: list[tuple[str, str | None, str, str |
                 f'<a class="u-url mention" '
                 f'href="{html.escape(url, quote=True)}">@{match.group(1)}</a>')
 
-    return _MENTION_RE.sub(_anchor, text)
+    return outside_anchors(text, lambda piece: _MENTION_RE.sub(_anchor, piece))
 
 
 def tag_cc(resolved: list[tuple[str, str | None, str, str | None]]) -> tuple[list[dict], list[str]]:

@@ -24,3 +24,6 @@ def test_parse_ignores_email_addresses():
 def test_parse_stops_at_ampersand():
     assert mentions.parse_mentions("@a&b and @c") == [("a", None), ("c", None)]
 
+
+def test_parse_ignores_a_handle_inside_an_anchor():
+    assert mentions.parse_mentions('<a href="https://mastodon.social/@bob">@bob</a> @alice') == [("alice", None)]

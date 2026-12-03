@@ -196,3 +196,9 @@ async def test_the_same_activity_is_forwarded_only_once(telling):
 
     assert len(telling.topic("deliverable_activities").published) == 1
 
+
+def test_a_link_attachment_is_not_waited_for():
+    activity = {"object": {"attachment": [{"type": "Link", "href": "https://example.org/x"},
+                                          {"type": "Image", "url": "https://local/media/a"}]}}
+
+    assert worker.attachments_of(activity) == [{"type": "Image", "url": "https://local/media/a"}]

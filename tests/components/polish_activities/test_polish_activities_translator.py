@@ -161,7 +161,6 @@ async def test_non_content_activity_passed_through(fake_bus):
     assert fake_bus.topic("activities").published[0]["payload"] == PAYLOAD
 
 
-
 @pytest.mark.asyncio
 async def test_a_known_acct_yields_its_actor_url():
     with patch.object(mod, "storage", AsyncMock(return_value=SimpleNamespace(
@@ -184,3 +183,90 @@ async def test_the_lookup_asks_the_projection_for_the_acct():
 
     store.url_for.assert_awaited_once_with("dave@r.io")
 
+
+@pytest.mark.asyncio
+async def test_polish_linkifies_a_bare_url_in_the_content():
+    payload = {"username": "alice",
+               "activity": {"type": "Create",
+                            "object": {"type": "Note", "content": "siehe https://example.org/x"}}}
+    bus, published = _fake_bus()
+    with patch.object(mod, "message_bus", return_value=bus), \
+         patch.object(mod, "_resolve_one", mentions.resolver(_fake_lookup)):
+        await mod._polish_and_forward("Create", "x", payload, NOW, 1)
+
+    assert 'href="https://example.org/x"' in published[0]["payload"]["activity"]["object"]["content"]
+
+
+@pytest.mark.asyncio
+async def test_polish_attaches_every_link_of_the_content():
+    payload = {"username": "alice",
+               "activity": {"type": "Create",
+                            "object": {"type": "Note",
+                                       "content": 'a https://a.test/1 b <a href="https://b.test/2">b</a>'}}}
+    bus, published = _fake_bus()
+    with patch.object(mod, "message_bus", return_value=bus), \
+         patch.object(mod, "_resolve_one", mentions.resolver(_fake_lookup)):
+        await mod._polish_and_forward("Create", "x", payload, NOW, 1)
+
+    assert published[0]["payload"]["activity"]["object"]["attachment"] == \
+        [{"type": "Link", "href": "https://a.test/1"}, {"type": "Link", "href": "https://b.test/2"}]
+
+
+@pytest.mark.asyncio
+async def test_polish_keeps_the_attachments_that_are_already_there():
+    image = {"type": "Image", "url": "https://local/media/a", "mediaType": "image/png"}
+    payload = {"username": "alice",
+               "activity": {"type": "Create",
+                            "object": {"type": "Note",
+                                       "content": "a https://a.test/1",
+                                       "attachment": [image]}}}
+    bus, published = _fake_bus()
+    with patch.object(mod, "message_bus", return_value=bus), \
+         patch.object(mod, "_resolve_one", mentions.resolver(_fake_lookup)):
+        await mod._polish_and_forward("Create", "x", payload, NOW, 1)
+
+    assert published[0]["payload"]["activity"]["object"]["attachment"] == \
+        [image, {"type": "Link", "href": "https://a.test/1"}]
+
+
+@pytest.mark.asyncio
+async def test_polish_attaches_a_link_only_once():
+    payload = {"username": "alice",
+               "activity": {"type": "Create",
+                            "object": {"type": "Note",
+                                       "content": "a https://a.test/1",
+                                       "attachment": [{"type": "Link", "href": "https://a.test/1"}]}}}
+    bus, published = _fake_bus()
+    with patch.object(mod, "message_bus", return_value=bus), \
+         patch.object(mod, "_resolve_one", mentions.resolver(_fake_lookup)):
+        await mod._polish_and_forward("Create", "x", payload, NOW, 1)
+
+    assert published[0]["payload"]["activity"]["object"]["attachment"] == \
+        [{"type": "Link", "href": "https://a.test/1"}]
+
+
+@pytest.mark.asyncio
+async def test_polish_adds_no_attachment_key_without_a_link():
+    payload = {"username": "alice",
+               "activity": {"type": "Create", "object": {"type": "Note", "content": "nur Text"}}}
+    bus, published = _fake_bus()
+    with patch.object(mod, "message_bus", return_value=bus), \
+         patch.object(mod, "_resolve_one", mentions.resolver(_fake_lookup)):
+        await mod._polish_and_forward("Create", "x", payload, NOW, 1)
+
+    assert "attachment" not in published[0]["payload"]["activity"]["object"]
+
+
+@pytest.mark.asyncio
+async def test_polish_keeps_a_url_handle_out_of_tag_and_cc():
+    payload = {"username": "alice",
+               "activity": {"type": "Create",
+                            "object": {"type": "Note", "content": "siehe https://r.io/@dave"}}}
+    bus, published = _fake_bus()
+    with patch.object(mod, "message_bus", return_value=bus), \
+         patch.object(mod, "_resolve_one", mentions.resolver(_fake_lookup)):
+        await mod._polish_and_forward("Create", "x", payload, NOW, 1)
+
+    obj = published[0]["payload"]["activity"]["object"]
+    assert obj.get("tag") in (None, [])
+    assert obj.get("cc") in (None, [])

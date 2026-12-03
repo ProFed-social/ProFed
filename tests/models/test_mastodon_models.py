@@ -442,3 +442,9 @@ def test_a_non_property_value_attachment_is_not_a_field():
     account = Account.from_actor(actor, acct="bob@r.test", uri="https://r.test/bob", url="https://r.test/bob")
     assert [field["name"] for field in account.fields] == ["Site"]
 
+
+def test_a_link_attachment_is_no_media_attachment():
+    entry = {"type": "Link", "href": "https://example.org/x"}
+
+    assert media_attachments_from_attachment([IMAGE_ATTACHMENT, entry]) == \
+        media_attachments_from_attachment([IMAGE_ATTACHMENT])

@@ -41,3 +41,9 @@ async def test_linkify_resolves_then_renders():
     assert 'href="https://example.test/actors/christof"' in out
     assert ">@christof</a>" in out
 
+
+def test_linkify_leaves_a_mention_inside_an_anchor_alone():
+    resolved = [("bob", None, "bob@example.com", "https://example.com/users/bob")]
+    markup = '<a href="https://mastodon.social/@bob">https://mastodon.social/@bob</a>'
+
+    assert mentions.linkify_resolved(markup, resolved) == markup

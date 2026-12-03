@@ -1,0 +1,106 @@
+# Copyright (C) 2026 Christof Donat
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+import random
+
+from profed import links
+from profed.sanitize import as2_html_fields
+
+
+HOSTILE = "<>/a\"= \nhtps:.&;"
+
+
+def test_pieces_loses_nothing():
+    samples = ["".join(random.choice(HOSTILE) for _ in range(40)) for _ in range(500)]
+
+    assert all("".join(links.pieces(sample)) == sample for sample in samples)
+
+
+def test_pieces_keeps_a_whole_anchor_together():
+    assert links.pieces('a <a href="x">b</a> c') == ["a ", '<a href="x">b</a>', " c"]
+
+
+def test_text_outside_anchors_skips_what_an_anchor_contains():
+    assert links.text_outside_anchors('vor <a href="x">drin</a> nach') == ["vor ", " nach"]
+
+
+def test_outside_anchors_replaces_only_the_text():
+    assert links.outside_anchors('a <a href="x">a</a> a', lambda text: text.replace("a", "b")) == \
+        'b <a href="x">a</a> b'
+
+
+def test_linkified_wraps_a_bare_url():
+    assert links.linkified("siehe https://example.org/x hier") == \
+        'siehe <a href="https://example.org/x">https://example.org/x</a> hier'
+
+
+def test_linkified_leaves_trailing_punctuation_outside_the_link():
+    assert links.linkified("ende https://example.org/x.") == \
+        'ende <a href="https://example.org/x">https://example.org/x</a>.'
+
+
+def test_linkified_keeps_a_closing_parenthesis_that_belongs_to_the_url():
+    assert links.linkified("siehe https://example.org/a_(b) hier") == \
+        'siehe <a href="https://example.org/a_(b)">https://example.org/a_(b)</a> hier'
+
+
+def test_linkified_drops_a_closing_parenthesis_that_does_not():
+    assert links.linkified("(siehe https://example.org/x)") == \
+        '(siehe <a href="https://example.org/x">https://example.org/x</a>)'
+
+
+def test_linkified_leaves_an_existing_anchor_alone():
+    markup = '<a href="https://example.org/x">https://example.org/x</a>'
+
+    assert links.linkified(markup) == markup
+
+
+def test_linkified_does_not_escape_an_entity_twice():
+    assert links.linkified("https://example.org/?a=1&amp;b=2") == \
+        '<a href="https://example.org/?a=1&amp;b=2">https://example.org/?a=1&amp;b=2</a>'
+
+
+def test_linkified_ignores_text_without_a_scheme():
+    assert links.linkified("example.org/x und mailto:a@b.test") == "example.org/x und mailto:a@b.test"
+
+
+def test_linked_urls_finds_every_link_once_in_order():
+    markup = ('<a href="https://b.test/2">b</a> <a href="https://a.test/1">a</a> '
+              '<a href="https://b.test/2">b</a>')
+
+    assert links.linked_urls(markup) == ["https://b.test/2", "https://a.test/1"]
+
+
+def test_linked_urls_skips_mentions_and_hashtags():
+    markup = ('<a class="u-url mention" href="https://m.test/@a">@a</a> '
+              '<a class="hashtag" href="https://m.test/tags/x">#x</a> '
+              '<a href="https://x.test/y">y</a>')
+
+    assert links.linked_urls(markup) == ["https://x.test/y"]
+
+
+def test_linked_urls_skips_what_is_not_http():
+    assert links.linked_urls('<a href="mailto:a@b.test">mail</a>') == []
+
+
+def test_linkified_document_covers_content_and_summary():
+    document = {"object": {"content": "a https://a.test/1", "summary": "b https://b.test/2", "name": "c"}}
+    out = links.linkified_document(document, as2_html_fields)
+
+    assert '<a href="https://a.test/1">' in out["object"]["content"]
+    assert '<a href="https://b.test/2">' in out["object"]["summary"]
+    assert out["object"]["name"] == "c"
+
+
+def test_linkified_document_covers_a_language_map():
+    document = {"object": {"contentMap": {"de": "a https://a.test/1"}}}
+
+    out = links.linkified_document(document, as2_html_fields)
+
+    assert '<a href="https://a.test/1">' in out["object"]["contentMap"]["de"]
+
+
+def test_linkified_document_leaves_a_string_object_alone():
+    assert links.linkified_document({"object": "https://a.test/1"}, as2_html_fields) == \
+        {"object": "https://a.test/1"}
+

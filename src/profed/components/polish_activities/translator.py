@@ -3,7 +3,7 @@
 
 import json
 import uuid
-from profed import mentions
+from profed import links, mentions
 from profed.core.message_bus import message_bus
 from profed.core.message_bus.source_key import source_key
 from profed.core.persistence.projections import build_projection, with_emitted_at, with_event_type, with_sequence_id
@@ -55,10 +55,27 @@ def set_tag_and_cc(activity, obj, tag, cc):
     return {**activity, "cc": cc or None}
 
 
+def with_link_attachments(activity):
+    def attached(obj):
+        known = {entry.get("href") for entry in obj.get("attachment") or [] if isinstance(entry, dict)}
+
+        return [{"type": "Link", "href": url}
+                for url in links.linked_urls(obj.get("content") or "")
+                if url not in known]
+
+    obj = activity.get("object")
+    added = attached(obj) if isinstance(obj, dict) else []
+
+    return ({**activity, "object": {**obj, "attachment": (obj.get("attachment") or []) + added}}
+            if added else
+            activity)
+
+
 async def polish(activity: dict) -> tuple[dict, list[str]]:
-    resolved = await mentions.resolve_all("\n".join(mentions.collect_html_texts(activity, as2_html_fields)),
+    linked = links.linkified_document(activity, as2_html_fields)
+    resolved = await mentions.resolve_all("\n".join(mentions.collect_html_texts(linked, as2_html_fields)),
                                           _resolve_one)
-    linkified = mentions.linkify_document(activity, resolved, as2_html_fields)
+    linkified = with_link_attachments(mentions.linkify_document(linked, resolved, as2_html_fields))
 
     return (sanitize_as_object(set_tag_and_cc(linkified, linkified.get("object"), *mentions.tag_cc(resolved))),
             unresolved_accts(resolved))

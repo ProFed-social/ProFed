@@ -32,7 +32,7 @@ from profed.components.api.config import cfg
 from profed.components.api.c2s.shared.media.upload import as_type
 from profed.models import MediaKind
 from profed.sanitize import sanitize_html
-from profed import mentions
+from profed import links, mentions
 
 _PUBLIC = "https://www.w3.org/ns/activitystreams#Public"
 
@@ -166,7 +166,8 @@ async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(curr
                                object=note.model_dump(by_alias=True, exclude_none=True)))
 
     content = sanitize_html(body.status)
-    resolved = await mentions.resolve_all(content, _preliminary_resolver)
+    linked = links.linkified(content)
+    resolved = await mentions.resolve_all(linked, _preliminary_resolver)
     note, activity = \
         await activity(actor_url_from_username(username),
                        await note(actor_url_from_username(username),
@@ -194,7 +195,7 @@ async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(curr
                   language=body.language,
                   uri=note.id,
                   url=note.id,
-                  content=mentions.linkify_resolved(note.content, resolved),
+                  content=mentions.linkify_resolved(linked, resolved),
                   mentions=mentions_from_tag(mentions.tag_cc(resolved)[0]),
                   media_attachments=media_attachments_from_attachment(note.attachment or []),
                   account=await resolve_actor(username))
