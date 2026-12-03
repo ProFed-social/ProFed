@@ -1,0 +1,22 @@
+{$PROFED_DOMAIN} {
+	encode zstd gzip
+
+	handle_path /static/* {
+		root * /srv/static
+		header Cache-Control "public, max-age=3600"
+		file_server
+	}
+
+	handle_path /media/* {
+		root * /srv/media
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		reverse_proxy profed:8000 {
+			header_up X-Forwarded-Proto https
+			header_up X-Internal-Token {$PROFED_PROXY_TOKEN}
+		}
+	}
+}

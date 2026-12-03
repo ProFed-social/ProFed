@@ -22,7 +22,7 @@ _raw_conf_t = Dict[str, Dict[str, str]]
 
 def update_raw(raw: _raw_conf_t, upd: _raw_conf_t) -> _raw_conf_t:
     for section, new_values in upd.items():
-        raw.setdefault(section, {}).update(new_values)
+        raw.setdefault(section.replace("-", "_"), {}).update(new_values)
     return raw
 
 
@@ -61,7 +61,7 @@ def raw_config() -> _raw_conf_t:
     global _raw, paths, env_prefix, argv
 
     if _raw is None:
-        _raw = files(paths)
+        _raw = update_raw({}, files(paths))
         _raw = env(env_prefix, _raw)
         _raw = cli(argv, _raw)
 

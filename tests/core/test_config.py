@@ -50,6 +50,27 @@ def test_command_line():
         assert config()["example"]["foo"] == "bar"
 
 
+def test_a_hyphenated_section_in_a_file_is_reachable_from_the_environment(tmp_path):
+    with Cfg(tmp_path,
+             files=[("config.ini", "[profed]\nrun=example\n[web-server]\ndomain=from.file\n")],
+             env={"PROFED_WEB_SERVER__PROXY_TOKEN": "from-env"}):
+        assert config()["web_server"] == {"domain": "from.file", "proxy_token": "from-env"}
+        assert "web-server" not in config()
+
+
+def test_a_hyphenated_section_on_the_command_line_lands_in_the_same_place():
+    with Cfg(env={"PROFED_PROFED__RUN": "example"},
+             argv=["", "--web-server.domain=from.cli"]):
+        assert config()["web_server"]["domain"] == "from.cli"
+
+
+def test_the_environment_overrides_a_hyphenated_file_section(tmp_path):
+    with Cfg(tmp_path,
+             files=[("config.ini", "[profed]\nrun=example\n[web-server]\ndomain=from.file\n")],
+             env={"PROFED_WEB_SERVER__DOMAIN": "from.env"}):
+        assert config()["web_server"]["domain"] == "from.env"
+
+
 def test_files_override(tmp_path):
     with Cfg(tmp_path, files=[("config1.ini", "[example]\nfoo=bar\n"),
                               ("config2.ini", "[profed]\nrun=example\n[example]\nfoo=blub\n")]):

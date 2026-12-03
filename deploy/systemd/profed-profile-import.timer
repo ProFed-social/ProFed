@@ -1,0 +1,10 @@
+[Unit]
+Description=Import the ProFed profile once a day
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

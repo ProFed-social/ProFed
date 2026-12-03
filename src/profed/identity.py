@@ -13,7 +13,7 @@ def _make_domain():
         nonlocal dom
 
         if dom is None:
-            dom = config().get("web-server", {}).get("domain", "example.com")
+            dom = config().get("web_server", {}).get("domain", "example.com")
         return dom
     return domain
 

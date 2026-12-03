@@ -122,6 +122,7 @@ Run tests continuously with visual feedback:
 Additional documentation is located in the docs/ directory:
 
 
+- [Installing with Docker](docs/installation.md)
 - [Architecture](docs/architecture.md)
 - [Component System](docs/components.md)
 - [Runtime](docs/runtime.md)

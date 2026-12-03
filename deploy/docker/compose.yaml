@@ -1,0 +1,132 @@
+name: profed
+
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    depends_on:
+      - profed
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PROFED_DOMAIN: ${PROFED_DOMAIN:?set PROFED_DOMAIN in .env}
+      PROFED_PROXY_TOKEN: ${PROFED_PROXY_TOKEN:?set PROFED_PROXY_TOKEN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - profed-static:/srv/static:ro
+      - profed-media:/srv/media:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  profed:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      bus:
+        condition: service_healthy
+      components:
+        condition: service_healthy
+    environment:
+      PROFED_WEB_SERVER__DOMAIN: ${PROFED_DOMAIN:?set PROFED_DOMAIN in .env}
+      PROFED_WEB_SERVER__PROXY_TOKEN: ${PROFED_PROXY_TOKEN:?set PROFED_PROXY_TOKEN in .env}
+      PROFED_LOGGING__LEVEL: ${PROFED_LOG_LEVEL:-INFO}
+
+      PROFED_MESSAGE_BUS__PASSWORD: ${PROFED_BUS_PASSWORD:?set PROFED_BUS_PASSWORD in .env}
+      PROFED_KEY_VALUE_STORE__PASSWORD: ${PROFED_BUS_PASSWORD:?set PROFED_BUS_PASSWORD in .env}
+      PROFED_DATABASE__PASSWORD: ${PROFED_COMPONENTS_PASSWORD:?set PROFED_COMPONENTS_PASSWORD in .env}
+
+      PROFED_API__OIDC_ISSUER: ${PROFED_OIDC_ISSUER:-}
+      PROFED_API__OIDC_CLIENT_ID: ${PROFED_OIDC_CLIENT_ID:-}
+      PROFED_API__OIDC_CLIENT_SECRET: ${PROFED_OIDC_CLIENT_SECRET:-}
+      PROFED_API__OIDC_CALLBACK_URL: https://${PROFED_DOMAIN}/oauth/callback
+
+      PROFED_CLIENT__CLIENT_ID: ${PROFED_CLIENT_ID:-}
+      PROFED_CLIENT__CLIENT_SECRET: ${PROFED_CLIENT_SECRET:-}
+
+    volumes:
+      - ./profed.ini:/etc/profed.ini:ro
+      - profed-static:/srv/static
+      - profed-media:/var/lib/profed/media
+
+  profile-importer:
+    profiles:
+      - tools
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    depends_on:
+      bus:
+        condition: service_healthy
+    command:
+      - python
+      - -m
+      - profed
+      - --profed.run=profile_importer
+    environment:
+      PROFED_WEB_SERVER__DOMAIN: ${PROFED_DOMAIN:?set PROFED_DOMAIN in .env}
+      PROFED_LOGGING__LEVEL: ${PROFED_LOG_LEVEL:-INFO}
+      PROFED_MESSAGE_BUS__PASSWORD: ${PROFED_BUS_PASSWORD:?set PROFED_BUS_PASSWORD in .env}
+      PROFED_PROFILE_IMPORTER__URL: ${PROFED_PROFILE_URL:?set PROFED_PROFILE_URL in .env}
+      PROFED_PROFILE_IMPORTER__USERNAME: ${PROFED_USERNAME:?set PROFED_USERNAME in .env}
+    volumes:
+      - ./profed.ini:/etc/profed.ini:ro
+      - profed-media:/var/lib/profed/media
+
+  bus:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: profed
+      POSTGRES_USER: profed
+      POSTGRES_PASSWORD: ${PROFED_BUS_PASSWORD:?set PROFED_BUS_PASSWORD in .env}
+    command:
+      - postgres
+      - -c
+      - max_connections=100
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U profed -d profed"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - bus-data:/var/lib/postgresql/data
+
+  components:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: profed
+      POSTGRES_USER: profed
+      POSTGRES_PASSWORD: ${PROFED_COMPONENTS_PASSWORD:?set PROFED_COMPONENTS_PASSWORD in .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - fsync=off
+      - -c
+      - synchronous_commit=off
+      - -c
+      - full_page_writes=off
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U profed -d profed"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - type: tmpfs
+        target: /var/lib/postgresql/data
+        tmpfs:
+          size: 1073741824
+
+volumes:
+  bus-data:
+  profed-media:
+  profed-static:
+  caddy-data:
+  caddy-config:

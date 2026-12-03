@@ -1,0 +1,8 @@
+[Unit]
+Description=Import the ProFed profile from its source page
+Documentation=https://codeberg.org/ProFed/ProFed/src/branch/main/docs/installation.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/profed/deploy/docker
+ExecStart=/usr/bin/docker compose --profile tools run --rm profile-importer

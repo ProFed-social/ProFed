@@ -66,7 +66,7 @@ def api_client():
 
         _instance = ApiClient(_app,
                               f"https://{domain()}",
-                              config().get("web-server", {}).get("proxy_token", ""),
+                              config().get("web_server", {}).get("proxy_token", ""),
                               _as_bool(config().get("client", {}).get("force_external")))
 
     return _instance

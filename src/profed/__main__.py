@@ -68,9 +68,9 @@ async def web_service():
     if not mounts:
         return
 
-    web = cfg.get("web-server", {})
+    web = cfg.get("web_server", {})
     if "proxy_token" not in web:
-        raise RuntimeError('proxy_token is required in [web-server] config. '
+        raise RuntimeError('proxy_token is required in [web_server] config. '
                            'Set to empty string ("") to disable the token check.')
 
     app = FastAPI()

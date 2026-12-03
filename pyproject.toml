@@ -21,6 +21,8 @@ dependencies = [
     "pillow>=10.0",
     "nh3>=0.2",
     "beautifulsoup4>=4.12",
+    "markupsafe>=2.1",
+    "mf2py>=2.0",
   ]
 
 classifiers = [
@@ -63,5 +65,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"profed.components.client" = ["templates/*", "static/*", "static/fonts/*", "static/vendor/*"]
+"profed.emoji" = ["emoji-test.txt"]
+"profed.languages" = ["codes"]
 
 

@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from datetime import datetime, timezone
+
+from profed import identity
 from profed.identity import status_id
+
+from tests.core.test_config import Cfg
 
 
 EARLY = datetime(2026, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
@@ -38,3 +42,18 @@ def test_status_id_distinguishes_origins_on_equal_time_and_sequence():
 def test_status_id_is_deterministic():
     assert status_id(EARLY, 7, own=True) == status_id(EARLY, 7, own=True)
 
+
+
+def test_the_domain_comes_from_the_web_server_section(tmp_path, monkeypatch):
+    with Cfg(tmp_path, files=[("config.ini", "[profed]\nrun=api\n[web-server]\ndomain=profed.example\n")]):
+        monkeypatch.setattr(identity, "domain", identity._make_domain())
+
+        assert identity.domain() == "profed.example"
+        assert identity.acct_from_username("christof") == "christof@profed.example"
+
+
+def test_the_domain_can_be_set_from_the_environment(monkeypatch):
+    with Cfg(env={"PROFED_PROFED__RUN": "api", "PROFED_WEB_SERVER__DOMAIN": "env.example"}):
+        monkeypatch.setattr(identity, "domain", identity._make_domain())
+
+        assert identity.domain() == "env.example"
