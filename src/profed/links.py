@@ -36,14 +36,44 @@ def linkified(markup: str) -> str:
     return outside_anchors(markup, lambda text: _URL.sub(anchored, text))
 
 
-def linked_urls(markup: str) -> list[str]:
+def linked_urls(markup) -> list[str]:
     def wanted(anchor):
         return (anchor.get("href", "").startswith(("http://", "https://")) and
                 not _NOT_A_LINK & set(anchor.get("class") or []))
 
-    return list(dict.fromkeys(anchor["href"]
-                              for anchor in BeautifulSoup(markup or "", "html.parser").find_all("a")
-                              if wanted(anchor)))
+    return (list(dict.fromkeys(str(anchor["href"])
+                               for anchor in BeautifulSoup(markup, "html.parser").find_all("a")
+                               if wanted(anchor)))
+            if isinstance(markup, str) else
+            [])
+
+
+def attachments(obj) -> list:
+    def ensure_list(entries):
+        return entries if isinstance(entries, list) else [] if entries is None else [entries]
+
+    return ensure_list(obj.get("attachment") if isinstance(obj, dict) else None)
+
+
+def with_link_attachments(activity):
+    def added(obj, existing):
+        return [{"type": "Link", "href": url}
+                for url in linked_urls(obj.get("content"))
+                if url not in {entry.get("href") for entry in existing if isinstance(entry, dict)}]
+
+    def obj_and_links(obj, existing):
+        return obj, existing, (added(obj, existing) if isinstance(obj, dict) else [])
+
+    def obj_and_existing(obj):
+        return obj, attachments(obj)
+
+    def obj(activity):
+        return activity.get("object") if isinstance(activity, dict) else None
+
+    def new_activity(activity, obj, existing, new_links):
+        return ({**activity, "object": {**obj, "attachment": existing + new_links}} if new_links else activity)
+
+    return new_activity(activity, *obj_and_links(*obj_and_existing(obj(activity))))
 
 
 def linkified_document(value, html_fields):

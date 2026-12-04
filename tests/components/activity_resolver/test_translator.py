@@ -135,3 +135,58 @@ async def test_an_undone_boost_stays_with_the_resolver(fake_bus):
 
     assert fake_bus.topic("resolved_activities").published[0]["event_type"] == "Undo"
 
+
+@pytest.mark.asyncio
+async def test_an_incoming_object_gets_a_link_for_every_url_in_its_content(fake_bus):
+    note = {"id": "https://remote.example/notes/1",
+            "type": "Note",
+            "content": 'see <a href="https://news.example/a">a</a> and <a href="https://news.example/b">b</a>'}
+    payload = _payload(obj=note)
+
+    with patch.object(translator, "flatten_references", Mock(return_value=payload["activity"])):
+        await translator._forwarder(True)("Create", "https://remote.example/act/4", payload, EMITTED, 13)
+
+    published = fake_bus.topic("resolved_activities").published
+    assert published[0]["payload"]["activity"]["object"]["attachment"] == \
+        [{"type": "Link", "href": "https://news.example/a"}, {"type": "Link", "href": "https://news.example/b"}]
+
+
+@pytest.mark.asyncio
+async def test_a_link_mastodon_already_sent_is_not_duplicated(fake_bus):
+    note = {"id": "https://remote.example/notes/1",
+            "type": "Note",
+            "content": 'see <a href="https://news.example/a">a</a>',
+            "attachment": [{"type": "Link", "href": "https://news.example/a"}]}
+    payload = _payload(obj=note)
+
+    with patch.object(translator, "flatten_references", Mock(return_value=payload["activity"])):
+        await translator._forwarder(True)("Create", "https://remote.example/act/5", payload, EMITTED, 14)
+
+    published = fake_bus.topic("resolved_activities").published
+    assert published[0]["payload"]["activity"]["object"]["attachment"] == \
+        [{"type": "Link", "href": "https://news.example/a"}]
+
+
+@pytest.mark.asyncio
+async def test_a_mention_in_an_incoming_object_is_not_taken_for_a_link(fake_bus):
+    note = {"id": "https://remote.example/notes/1",
+            "type": "Note",
+            "content": '<a class="u-url mention" href="https://remote.example/users/bob">@bob</a> hi'}
+    payload = _payload(obj=note)
+
+    with patch.object(translator, "flatten_references", Mock(return_value=payload["activity"])):
+        await translator._forwarder(True)("Create", "https://remote.example/act/6", payload, EMITTED, 15)
+
+    published = fake_bus.topic("resolved_activities").published
+    assert "attachment" not in published[0]["payload"]["activity"]["object"]
+
+
+@pytest.mark.asyncio
+async def test_a_delete_keeps_its_referenced_object_untouched(fake_bus):
+    payload = _payload(obj="https://remote.example/notes/1")
+
+    await translator._forwarder(False)("Delete", "https://remote.example/act/7", payload, EMITTED, 16)
+
+    published = fake_bus.topic("resolved_activities").published
+    assert published[0]["payload"]["activity"]["object"] == "https://remote.example/notes/1"
+

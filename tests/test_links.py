@@ -83,6 +83,43 @@ def test_linked_urls_skips_what_is_not_http():
     assert links.linked_urls('<a href="mailto:a@b.test">mail</a>') == []
 
 
+def test_attachments_of_a_list_is_the_list():
+    entries = [{"type": "Link", "href": "https://a.test/1"}]
+
+    assert links.attachments({"attachment": entries}) == entries
+
+
+def test_attachments_of_a_single_entry_is_a_list_with_it():
+    entry = {"type": "Link", "href": "https://a.test/1"}
+
+    assert links.attachments({"attachment": entry}) == [entry]
+
+
+def test_attachments_without_an_attachment_is_empty():
+    assert links.attachments({"attachment": None}) == []
+    assert links.attachments({}) == []
+    assert links.attachments("https://a.test/1") == []
+
+
+def test_with_link_attachments_appends_to_a_single_entry_that_is_not_in_a_list():
+    image = {"type": "Document", "url": "https://a.test/i.png"}
+    out = links.with_link_attachments({"object": {"content": 'see <a href="https://a.test/1">x</a>',
+                                                 "attachment": image}})
+
+    assert out["object"]["attachment"] == [image, {"type": "Link", "href": "https://a.test/1"}]
+
+
+def test_with_link_attachments_leaves_a_content_that_is_not_text_alone():
+    activity = {"object": {"content": {"de": '<a href="https://a.test/1">x</a>'}}}
+
+    assert links.with_link_attachments(activity) == activity
+
+
+def test_linked_urls_of_something_that_is_not_markup_is_empty():
+    assert links.linked_urls(None) == []
+    assert links.linked_urls({"de": '<a href="https://a.test/1">x</a>'}) == []
+
+
 def test_linkified_document_covers_content_and_summary():
     document = {"object": {"content": "a https://a.test/1", "summary": "b https://b.test/2", "name": "c"}}
     out = links.linkified_document(document, as2_html_fields)

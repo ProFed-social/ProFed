@@ -12,6 +12,7 @@ from profed.topics.incoming_activities_topic import is_reaction
 from profed.components.activity_resolver import fetcher
 from profed.components.activity_resolver import instance_key
 from profed.federation.references import flatten_references
+from profed.links import with_link_attachments
 from profed.util import noop
 
 
@@ -19,13 +20,14 @@ _SOURCE = source_key("incoming_activities")
 
 
 def _forwarder(should_resolve: bool):
-    def _flatten(activity, object_id, event_type, emitted_at):
+    def flatten(activity, object_id, event_type, emitted_at):
         return flatten_references(activity, object_id, event_type, emitted_at, instance_key.signer(), fetcher.enqueue)
 
-    def _keep(activity, object_id, event_type, emitted_at):
+    def keep(activity, object_id, event_type, emitted_at):
         return activity
 
-    _resolve = _flatten if should_resolve else _keep
+    def resolve(activity, object_id, event_type, emitted_at):
+        return with_link_attachments((flatten if should_resolve else keep)(activity, object_id, event_type, emitted_at))
 
     async def _publish_if_not_exists(topic, event_type, object_id, payload, emitted_at, message_id):
         if not await topic.exists(message_id):
@@ -33,10 +35,10 @@ def _forwarder(should_resolve: bool):
                 await publish(event_type=event_type,
                               object_id=object_id,
                               payload={**payload,
-                                       "activity": _resolve(payload["activity"], object_id, event_type, emitted_at)},
+                                       "activity": resolve(payload["activity"], object_id, event_type, emitted_at)},
                               message_id=message_id)
 
-    async def _handle(event_type, object_id, payload, emitted_at, sequence_id) -> None:
+    async def handle(event_type, object_id, payload, emitted_at, sequence_id) -> None:
         if not is_reaction(event_type, payload["activity"]):
             await _publish_if_not_exists(topic=message_bus().topic("resolved_activities", lookup_message_ids=True),
                                          event_type=event_type,
@@ -45,7 +47,7 @@ def _forwarder(should_resolve: bool):
                                          emitted_at=emitted_at,
                                          message_id=_SOURCE.message_id(sequence_id))
 
-    return _handle
+    return handle
 
 
 handle_events, rebuild, _ = \
