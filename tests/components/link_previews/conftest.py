@@ -6,7 +6,7 @@ from datetime import timedelta
 from unittest.mock import patch
 from profed.components.link_previews import storage as storage_module
 from profed.components.link_previews import worker
-from profed.components.link_previews.config import cfg
+from profed.components.link_previews.config import cfg, known_embed_hosts, known_endpoints
 
 
 def settings() -> dict:
@@ -16,7 +16,9 @@ def settings() -> dict:
             "absent_wait": timedelta(days=1),
             "claim_timeout": timedelta(minutes=5),
             "give_up_after": 3,
-            "sweep_interval": 3600.0}
+            "sweep_interval": 3600.0,
+            "oembed_endpoints": known_endpoints(),
+            "embed_hosts": known_embed_hosts()}
 
 
 class FakeStorage:
@@ -122,3 +124,4 @@ def component():
         yield storage_module._instance
 
         swapped(*backup)
+

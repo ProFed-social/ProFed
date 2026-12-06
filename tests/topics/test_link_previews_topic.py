@@ -86,3 +86,4 @@ def test_the_claim_key_separates_url_cycle_and_attempt():
 def test_a_fragment_in_the_url_cannot_collide_with_the_counters():
     assert claim_id(f"{LINK}#1", 1, 1) != claim_id(LINK, 1, 1)
     assert claim_id(LINK, 1, 11) != claim_id(LINK, 11, 1)
+

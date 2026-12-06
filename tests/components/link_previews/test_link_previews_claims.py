@@ -66,3 +66,4 @@ async def test_a_malformed_claim_never_reaches_the_table(component, fake_bus):
     await claims.rebuild()
 
     assert component.claims == {}
+

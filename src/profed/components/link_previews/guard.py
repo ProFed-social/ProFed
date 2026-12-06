@@ -47,3 +47,4 @@ async def watch(sleep=jittered_sleep) -> None:
             logger.exception("link_previews: sweep failed")
 
         await sleep(float(cfg["sweep_interval"]))
+

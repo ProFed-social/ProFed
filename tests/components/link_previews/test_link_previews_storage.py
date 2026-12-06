@@ -121,8 +121,16 @@ async def test_the_schema_holds_one_preview_and_one_claim_per_link(fake_pool, fa
 @pytest.mark.asyncio
 async def test_a_recorded_preview_carries_its_card_as_an_object(fake_pool, fake_conn):
     card = {"type": "link", "title": "T"}
-    await (await _storage(fake_pool)).record_preview(LINK, "fetched", 2, card, NOW, NOW, NOW,
-                                                     "Mon, 01 Dec 2026", '"a"', "h")
+    await (await _storage(fake_pool)).record_preview(LINK,
+                                                     "fetched",
+                                                     2,
+                                                     card,
+                                                     NOW,
+                                                     NOW,
+                                                     NOW,
+                                                     "Mon, 01 Dec 2026",
+                                                     '"a"',
+                                                     "h")
 
     sql, *args = fake_conn.execute.await_args.args
     assert "INSERT INTO" in sql and "ON CONFLICT (link_url) DO UPDATE" in sql

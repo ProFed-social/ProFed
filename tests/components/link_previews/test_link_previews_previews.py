@@ -144,3 +144,4 @@ async def test_an_event_the_topic_rejects_never_reaches_the_table(component, fak
     await previews.rebuild()
 
     assert component.previews == {}
+

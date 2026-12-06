@@ -16,3 +16,4 @@ handle_events, rebuild, _ = build_projection(topic=topic,
                                              on_snapshot_item=noop,
                                              event_handler_signature=with_emitted_at,
                                              on_message_type={"claimed": remember_claim})
+

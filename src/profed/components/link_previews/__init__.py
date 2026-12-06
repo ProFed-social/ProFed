@@ -31,3 +31,4 @@ async def LinkPreviews(config: dict) -> None:
                          previews.handle_events(),
                          claims.handle_events(),
                          watch())
+

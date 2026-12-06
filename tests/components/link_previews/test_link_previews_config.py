@@ -58,6 +58,27 @@ def test_every_waiting_time_can_be_configured_in_seconds():
     assert (parsed["give_up_after"], parsed["sweep_interval"]) == (2, 90.0)
 
 
+def test_the_known_refusers_are_there_without_configuration():
+    parsed = parse({}, a_database())
+
+    assert parsed["oembed_endpoints"]["youtube.com"] == "https://www.youtube.com/oembed"
+    assert set(parsed["oembed_endpoints"]) >= {"youtube.com", "youtu.be", "vimeo.com", "soundcloud.com"}
+    assert parsed["embed_hosts"]["www.youtube.com"] == "www.youtube-nocookie.com"
+
+
+def test_an_operator_can_add_a_refuser_without_losing_the_known_ones():
+    parsed = parse({"oembed_endpoints": {"neu.test": "https://neu.test/oembed"}}, a_database())
+
+    assert parsed["oembed_endpoints"]["neu.test"] == "https://neu.test/oembed"
+    assert "youtube.com" in parsed["oembed_endpoints"]
+
+
+def test_an_operator_can_correct_a_known_refuser():
+    parsed = parse({"oembed_endpoints": {"vimeo.com": "https://vimeo.test/o"}}, a_database())
+
+    assert parsed["oembed_endpoints"]["vimeo.com"] == "https://vimeo.test/o"
+
+
 def test_the_database_defaults_are_filled_in():
     parsed = parse({}, a_database())
 
@@ -68,3 +89,4 @@ def test_the_component_reads_the_parsed_values_from_its_own_module():
     parse({"min_wait": "60"}, a_database())
 
     assert cfg["min_wait"] == timedelta(seconds=60)
+

@@ -24,3 +24,4 @@ def validate_link_preview_resolution_snapshot_item(item) -> Optional[Dict]:
 topic = {"name": "link_preview_resolution",
          "validate": validate_link_preview_resolution_event,
          "snapshot_validate": validate_link_preview_resolution_snapshot_item}
+

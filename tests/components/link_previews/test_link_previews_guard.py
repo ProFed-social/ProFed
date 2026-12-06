@@ -22,8 +22,16 @@ def published(fake_bus):
 
 
 async def a_preview(component, link_url, next_due_at):
-    await component.record_preview(link_url, "fetched", 0, {"type": "link"}, NOW - timedelta(days=1),
-                                   NOW - timedelta(days=1), next_due_at, None, None, None)
+    await component.record_preview(link_url,
+                                   "fetched",
+                                   0,
+                                   {"type": "link"},
+                                   NOW - timedelta(days=1),
+                                   NOW - timedelta(days=1),
+                                   next_due_at,
+                                   None,
+                                   None,
+                                   None)
 
 
 @pytest.mark.asyncio
@@ -112,3 +120,4 @@ async def test_the_watcher_keeps_sweeping_after_a_failure(component):
 
     assert sweeps == [3600.0, 3600.0]
     assert component.unchecked.await_count == 2
+

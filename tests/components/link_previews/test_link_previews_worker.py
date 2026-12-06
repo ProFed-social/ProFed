@@ -31,8 +31,7 @@ def fetching(result):
 
 
 def at(now):
-    return patch("profed.components.link_previews.worker.datetime",
-                 **{"now.return_value": now})
+    return patch("profed.components.link_previews.worker.datetime", **{"now.return_value": now})
 
 
 def published(fake_bus, topic="link_previews"):
@@ -40,8 +39,16 @@ def published(fake_bus, topic="link_previews"):
 
 
 async def a_preview(component, cycle=0, next_due_at=NOW, failures=0, card=None, etag=None):
-    await component.record_preview(LINK, "fetched", cycle, card, NOW - timedelta(days=1),
-                                   NOW - timedelta(days=1), next_due_at, None, etag, None)
+    await component.record_preview(LINK,
+                                   "fetched",
+                                   cycle,
+                                   card,
+                                   NOW - timedelta(days=1),
+                                   NOW - timedelta(days=1),
+                                   next_due_at,
+                                   None,
+                                   etag,
+                                   None)
     component.previews[LINK]["failures"] = failures
 
 
@@ -218,3 +225,4 @@ async def test_losing_the_claim_race_stops_the_fetch(component, fake_bus):
 
     assert perform.await_count == 0
     assert published(fake_bus) == []
+

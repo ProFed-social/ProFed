@@ -27,3 +27,4 @@ def validate_link_previews_snapshot_item(item) -> Optional[Dict]:
 topic = {"name": "link_previews",
          "validate": validate_link_previews_event,
          "snapshot_validate": validate_link_previews_snapshot_item}
+
