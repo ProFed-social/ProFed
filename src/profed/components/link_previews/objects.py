@@ -1,7 +1,6 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from itertools import chain
 from profed.core.persistence.projections import build_projection
 from profed.topics import activities, resolved_activities
 from profed.util import noop
@@ -28,14 +27,15 @@ async def forget_links(object_id: str, payload: dict) -> None:
 
 
 def build_link_preview_projections():
-    return chain.from_iterable(tuple(build_projection(topic=topic,
-                                                      init=noop,
-                                                      on_snapshot_item=noop,
-                                                      on_message_type={"Create": remember_links,
-                                                                       "Update": remember_links,
-                                                                       "Delete": forget_links})
-                                     for topic in (activities, resolved_activities)))
+    return (build_projection(topic=topic,
+                             init=noop,
+                             on_snapshot_item=noop,
+                             on_message_type={"Create": remember_links,
+                                              "Update": remember_links,
+                                              "Delete": forget_links})
+            for topic in (activities, resolved_activities))
 
 
-own_handle_events, own_rebuild, _, incoming_handle_events, incoming_rebuild, _ = build_link_preview_projections()
+((own_handle_events, own_rebuild, _),
+ (incoming_handle_events, incoming_rebuild, _)) = build_link_preview_projections()
 

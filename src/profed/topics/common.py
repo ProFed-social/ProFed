@@ -84,6 +84,24 @@ class MeLinkEvent(BaseModel):
     content_hash: Optional[str] = None
 
 
+class LinkPreviewEvent(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    cycle: int = Field(ge=0, default=0)
+    checked_at: str = Field(min_length=1)
+    stable_since: str = Field(min_length=1)
+    failures: int = 0
+    card: Optional[Dict] = None
+    last_modified: Optional[str] = None
+    etag: Optional[str] = None
+    content_hash: Optional[str] = None
+
+
+class LinkPreviewClaimEvent(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    cycle: int = Field(ge=0)
+    attempt: int = Field(ge=0)
+
+
 class ServerObservationEvent(BaseModel):
     model_config = ConfigDict(extra="allow")
     activity_type: str = Field(min_length=1)

@@ -12,6 +12,8 @@ from profed.topics import (account_resolution_topic,
                            instance_topic,
                            known_accounts_topic,
                            known_servers_topic,
+                           link_preview_resolution_topic,
+                           link_previews_topic,
                            local_delivery_topic,
                            me_links_topic,
                            media_topic,
@@ -43,6 +45,8 @@ incoming_activities = incoming_activities_topic.topic
 instance = instance_topic.topic
 known_accounts = known_accounts_topic.topic
 known_servers = known_servers_topic.topic
+link_preview_resolution = link_preview_resolution_topic.topic
+link_previews = link_previews_topic.topic
 local_delivery = local_delivery_topic.topic
 me_links = me_links_topic.topic
 media = media_topic.topic
@@ -75,6 +79,8 @@ def names():
             instance["name"],
             known_accounts["name"],
             known_servers["name"],
+            link_preview_resolution["name"],
+            link_previews["name"],
             local_delivery["name"],
             me_links["name"],
             media["name"],
