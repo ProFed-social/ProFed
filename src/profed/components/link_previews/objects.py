@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from profed.core.persistence.projections import build_projection
+from profed.links import link_urls
 from profed.topics import activities, resolved_activities
 from profed.util import noop
-from .extract import link_urls, object_url
+from .extract import object_url
 from .storage import storage
 
 
@@ -36,6 +37,5 @@ def build_link_preview_projections():
             for topic in (activities, resolved_activities))
 
 
-((own_handle_events, own_rebuild, _),
- (incoming_handle_events, incoming_rebuild, _)) = build_link_preview_projections()
+((own_handle_events, own_rebuild, _), (incoming_handle_events, incoming_rebuild, _)) = build_link_preview_projections()
 

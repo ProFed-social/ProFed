@@ -16,11 +16,7 @@ def a_card() -> dict:
 
 
 def a_result(**extra) -> dict:
-    return {"cycle": 0,
-            "failures": 0,
-            "checked_at": NOW.isoformat(),
-            "stable_since": NOW.isoformat(),
-            **extra}
+    return {"cycle": 0, "failures": 0, "checked_at": NOW.isoformat(), "stable_since": NOW.isoformat(), **extra}
 
 
 def a_message(event_type, payload, sequence_id=1):

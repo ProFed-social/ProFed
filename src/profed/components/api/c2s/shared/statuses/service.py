@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.models.mastodon import ReplyPreview, Status, placeholder_account
+from profed.models.mastodon import ReplyPreview, Status, placeholder_account, preview_card
 from profed.components.api.c2s.shared.known_accounts.service import cached_multiple
 from profed.components.api.config import cfg
 from profed.identity import is_local_actor_url
@@ -28,6 +28,7 @@ def _make_status(row: dict,
                  reactions: dict,
                  breakdown: dict,
                  marked: set,
+                 cards: dict,
                  default_emoji: str) -> Status:
     def account(accounts: dict, url: str):
         return accounts.get(url) or placeholder_account(url)
@@ -42,12 +43,16 @@ def _make_status(row: dict,
         parent = row.get("parent_content")
         return account(accounts, parent["actor"]).acct if parent else None
 
+    def card(url):
+        return preview_card(cards[url]) if url in cards else None
+
     def content(row, accounts):
         status = row["content"]["status"]
         stats = boosts.get(row["content"]["url"], {})
         reaction = reactions.get(row["content"]["url"], {})
         return Status(**{**status,
                          "id": str(row["content"]["mastodon_id"]),
+                         "card": card(row["content"]["url"]),
                          "in_reply_to_id": replies.get(status.get("in_reply_to_id")),
                          "reply_to": reply(row, accounts),
                          "reblogs_count": stats.get("n_of_boosts", 0),
@@ -86,9 +91,9 @@ async def make_statuses(rows: list[dict], viewer: str | None = None) -> list[Sta
     async def do_make_statuses(rows, viewer, store, accounts, reply_urls, content_urls):
         await publish_refresh(content_urls)
 
-        async def build_statuses_list(rows, accounts, replies, boosts, reactions, breakdown, marked):
+        async def build_statuses_list(rows, accounts, replies, boosts, reactions, breakdown, marked, cards):
             default_emoji = cfg["default_reaction_emoji"] if any(breakdown.values()) else ""
-            return [_make_status(row, accounts, replies, boosts, reactions, breakdown, marked, default_emoji)
+            return [_make_status(row, accounts, replies, boosts, reactions, breakdown, marked, cards, default_emoji)
                     for row in rows]
 
         return await (build_statuses_list(rows,
@@ -99,7 +104,8 @@ async def make_statuses(rows: list[dict], viewer: str | None = None) -> list[Sta
                                           boosts=await store.boost_stats(content_urls, viewer),
                                           reactions=await store.reaction_stats(content_urls, viewer),
                                           breakdown=await store.reaction_breakdown(content_urls, viewer),
-                                          marked=await (await bookmarks.storage()).marked(content_urls, viewer))
+                                          marked=await (await bookmarks.storage()).marked(content_urls, viewer),
+                                          cards=await store.cards_for(content_urls))
                       if rows else
                       build_statuses_list(rows,
                                           accounts,
@@ -109,7 +115,8 @@ async def make_statuses(rows: list[dict], viewer: str | None = None) -> list[Sta
                                           boosts={},
                                           reactions={},
                                           breakdown={},
-                                          marked=set()))
+                                          marked=set(),
+                                          cards={}))
 
     return await do_make_statuses(rows,
                                   viewer,

@@ -33,7 +33,8 @@ async def _store(username: str,
                  reference: dict | None,
                  visibility: str,
                  recipients: list[str],
-                 emitted_at: str | None) -> None:
+                 emitted_at: str | None,
+                 links: list[str]) -> None:
     await (await as_objects.storage()).upsert(status["id"],
                                               url,
                                               actor_url,
@@ -44,6 +45,7 @@ async def _store(username: str,
                                                           for recipient in recipients
                                                           if is_local_actor_url(recipient)],
                                               emitted_at=emitted_at)
+    await (await as_objects.storage()).replace_links(url, links)
     await (await user_timeline.storage()).add(username, url)
 
 
@@ -55,7 +57,8 @@ async def _apply_item(data: dict) -> None:
                  data.get("reference"),
                  data.get("visibility", "public"),
                  data.get("recipients", []),
-                 data.get("emitted_at"))
+                 data.get("emitted_at"),
+                 data.get("links", []))
 
 
 async def _on_store(object_id: str, payload: dict) -> None:
@@ -66,7 +69,8 @@ async def _on_store(object_id: str, payload: dict) -> None:
                  payload.get("reference"),
                  payload.get("visibility", "public"),
                  payload.get("recipients", []),
-                 payload.get("emitted_at"))
+                 payload.get("emitted_at"),
+                 payload.get("links", []))
 
 
 
@@ -79,6 +83,7 @@ async def _on_update(object_id: str, payload: dict) -> None:
                                               status,
                                               *_edge(payload.get("reference")))
     await (await as_objects.storage()).update_content(url, status, status.get("edited_at"))
+    await (await as_objects.storage()).replace_links(url, payload.get("links", []))
 
 
 async def _on_react(object_id: str, payload: dict) -> None:

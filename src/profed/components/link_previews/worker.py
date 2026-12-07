@@ -108,10 +108,7 @@ async def step(key, queue) -> float | None:
             await check(key, known, now, cycle)
 
     async def claim_for(known, now, cycle):
-        await claim_and_check(known,
-                              now,
-                              cycle,
-                              next_attempt(await (await storage()).claim_of(key), cycle, now))
+        await claim_and_check(known, now, cycle, next_attempt(await (await storage()).claim_of(key), cycle, now))
 
     async def due(known, now):
         if known is None or known["next_due_at"] <= now:

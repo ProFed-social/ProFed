@@ -73,8 +73,5 @@ def handlers() -> dict:
             "deleted": forget}
 
 
-handle_events, rebuild, _ = build_projection(topic=topic,
-                                             init=noop,
-                                             on_snapshot_item=noop,
-                                             on_message_type=handlers())
+handle_events, rebuild, _ = build_projection(topic=topic, init=noop, on_snapshot_item=noop, on_message_type=handlers())
 

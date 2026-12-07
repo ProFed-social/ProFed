@@ -39,8 +39,7 @@ async def test_the_latest_claim_wins(component, fake_bus):
 @pytest.mark.asyncio
 async def test_every_link_keeps_its_own_claim(component, fake_bus):
     other = "https://news.example/b"
-    fake_bus.topic("link_preview_resolution").messages = [a_claim(0, 0, NOW, 1),
-                                                          a_claim(2, 0, NOW, 2, other)]
+    fake_bus.topic("link_preview_resolution").messages = [a_claim(0, 0, NOW, 1), a_claim(2, 0, NOW, 2, other)]
 
     await claims.rebuild()
 

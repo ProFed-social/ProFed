@@ -46,7 +46,7 @@ async def test_ensure_schema_creates_table_function_view_and_compression_functio
 
     statements = [call.args[0] for call in fake_conn.execute.await_args_list]
 
-    assert fake_conn.execute.await_count == 27
+    assert fake_conn.execute.await_count == 29
     assert any("CREATE TABLE" in s for s in statements)
     assert any("CREATE TYPE api.visibility AS ENUM ('public', 'followers', 'direct')" in s for s in statements)
     assert any("api.as_objects" in s and "visibility    api.visibility NOT NULL" in s for s in statements)
@@ -856,4 +856,59 @@ async def test_fetch_by_actor_keeps_the_helper_queries_inlined(fake_pool, fake_c
     sql = fake_conn.fetch.await_args.args[0]
     assert "private_access AS NOT MATERIALIZED" in sql
     assert "follows AS NOT MATERIALIZED" in sql
+
+
+@pytest.mark.asyncio
+async def test_ensure_schema_holds_the_links_of_an_object_in_order(fake_pool, fake_conn):
+    await (await as_objects.storage()).ensure_schema()
+
+    statements = [call.args[0] for call in fake_conn.execute.await_args_list]
+    table = next(s for s in statements if "CREATE TABLE IF NOT EXISTS api.object_link" in s)
+
+    assert "REFERENCES api.as_objects (url) ON DELETE CASCADE" in table
+    assert "PRIMARY KEY (object_url, link_url)" in table
+    assert "position   INTEGER NOT NULL" in table
+    assert any("object_link_by_object" in s and "(object_url, position)" in s for s in statements)
+
+
+@pytest.mark.asyncio
+async def test_replacing_the_links_of_an_object_removes_what_is_no_longer_there(fake_pool, fake_conn):
+    await (await as_objects.storage()).replace_links("https://x/notes/5", ["https://news.test/a"])
+
+    sql, *args = fake_conn.execute.await_args_list[0].args
+    assert "DELETE FROM" in sql and "link_url <> ALL($2)" in sql
+    assert args == ["https://x/notes/5", ["https://news.test/a"]]
+
+
+@pytest.mark.asyncio
+async def test_the_links_of_an_object_keep_the_order_they_were_posted_in(fake_pool, fake_conn):
+    await (await as_objects.storage()).replace_links("https://x/notes/5",
+                                                     ["https://news.test/a", "https://news.test/b"])
+
+    inserts = [call.args for call in fake_conn.execute.await_args_list if "INSERT INTO" in call.args[0]]
+
+    assert [args[1:] for args in inserts] == [("https://x/notes/5", "https://news.test/a", 0),
+                                              ("https://x/notes/5", "https://news.test/b", 1)]
+
+
+@pytest.mark.asyncio
+async def test_an_object_without_links_only_clears(fake_pool, fake_conn):
+    await (await as_objects.storage()).replace_links("https://x/notes/5", [])
+
+    assert fake_conn.execute.await_count == 1
+    assert fake_conn.execute.await_args.args[1:] == ("https://x/notes/5", [])
+
+
+@pytest.mark.asyncio
+async def test_the_card_of_an_object_is_the_one_of_its_first_link_that_has_one(fake_pool, fake_conn):
+    fake_conn.fetch = AsyncMock(return_value=[{"object_url": "https://x/notes/5", "card": {"title": "T"}}])
+
+    assert await (await as_objects.storage()).cards_for(["https://x/notes/5"]) == \
+        {"https://x/notes/5": {"title": "T"}}
+
+    sql, *args = fake_conn.fetch.await_args.args
+    assert "DISTINCT ON (l.object_url)" in sql
+    assert "INNER JOIN api.link_previews" in sql
+    assert "l.position" in sql.split("ORDER BY")[1]
+    assert args == [["https://x/notes/5"]]
 

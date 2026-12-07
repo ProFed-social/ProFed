@@ -37,6 +37,9 @@ class RecordingStorage:
     async def update_content(self, *a):
         self.calls.append(("update_content", a))
 
+    async def replace_links(self, *a):
+        self.calls.append(("replace_links", a))
+
     async def delete(self, *a):
         self.calls.append(("delete", a))
 
@@ -278,4 +281,32 @@ async def test_the_projection_prepares_both_of_its_storages(monkeypatch):
     await projection.init({"host": "db"})
 
     assert prepared == [("as_objects", {"host": "db"}), ("timeline", {"host": "db"})]
+
+
+@pytest.mark.asyncio
+async def test_the_links_of_a_status_reach_the_object_storage(fake_objects, fake_memberships, fake_bus):
+    await projection._on_store(NOTE_ID, _payload() | {"links": ["https://news.test/a"]})
+
+    assert ("replace_links", (NOTE_ID, ["https://news.test/a"])) in fake_objects.calls
+
+
+@pytest.mark.asyncio
+async def test_a_status_without_links_clears_them(fake_objects, fake_memberships, fake_bus):
+    await projection._on_store(NOTE_ID, _payload())
+
+    assert ("replace_links", (NOTE_ID, [])) in fake_objects.calls
+
+
+@pytest.mark.asyncio
+async def test_an_edit_replaces_the_links(fake_objects, fake_bus):
+    await projection._on_update(NOTE_ID, _payload() | {"links": ["https://news.test/b"]})
+
+    assert ("replace_links", (NOTE_ID, ["https://news.test/b"])) in fake_objects.calls
+
+
+@pytest.mark.asyncio
+async def test_the_links_of_a_snapshot_item_reach_the_object_storage(fake_objects, fake_memberships, fake_bus):
+    await projection._apply_item(_payload() | {"links": ["https://news.test/a"]})
+
+    assert ("replace_links", (NOTE_ID, ["https://news.test/a"])) in fake_objects.calls
 

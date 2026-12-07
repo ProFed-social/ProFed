@@ -16,9 +16,7 @@ EMITTED = datetime(2026, 5, 1, tzinfo=timezone.utc)
 
 
 def a_note(*hrefs):
-    return {"id": NOTE,
-            "type": "Note",
-            "attachment": [{"type": "Link", "href": href} for href in hrefs]}
+    return {"id": NOTE, "type": "Note", "attachment": [{"type": "Link", "href": href} for href in hrefs]}
 
 
 def a_payload(obj):

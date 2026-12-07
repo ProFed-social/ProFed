@@ -79,10 +79,7 @@ class FakeStorage:
         return self.previews.get(link_url)
 
     async def record_claim(self, link_url, cycle, attempt, claimed_at):
-        self.claims[link_url] = {"link_url": link_url,
-                                 "cycle": cycle,
-                                 "attempt": attempt,
-                                 "claimed_at": claimed_at}
+        self.claims[link_url] = {"link_url": link_url, "cycle": cycle, "attempt": attempt, "claimed_at": claimed_at}
 
     async def claim_of(self, link_url):
         return self.claims.get(link_url)

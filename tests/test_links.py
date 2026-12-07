@@ -9,6 +9,12 @@ from profed.sanitize import as2_html_fields
 
 HOSTILE = "<>/a\"= \nhtps:.&;"
 
+LINK = "https://news.example/a"
+
+OTHER = "https://news.example/b"
+
+NOTE = "https://remote.example/notes/7"
+
 
 def test_pieces_loses_nothing():
     samples = ["".join(random.choice(HOSTILE) for _ in range(40)) for _ in range(500)]
@@ -65,8 +71,7 @@ def test_linkified_ignores_text_without_a_scheme():
 
 
 def test_linked_urls_finds_every_link_once_in_order():
-    markup = ('<a href="https://b.test/2">b</a> <a href="https://a.test/1">a</a> '
-              '<a href="https://b.test/2">b</a>')
+    markup = '<a href="https://b.test/2">b</a> <a href="https://a.test/1">a</a> <a href="https://b.test/2">b</a>'
 
     assert links.linked_urls(markup) == ["https://b.test/2", "https://a.test/1"]
 
@@ -81,6 +86,50 @@ def test_linked_urls_skips_mentions_and_hashtags():
 
 def test_linked_urls_skips_what_is_not_http():
     assert links.linked_urls('<a href="mailto:a@b.test">mail</a>') == []
+
+
+def test_link_urls_reads_every_link_entry_in_order():
+    obj = {"attachment": [{"type": "Link", "href": OTHER}, {"type": "Link", "href": LINK}]}
+
+    assert links.link_urls(obj) == [OTHER, LINK]
+
+
+def test_link_urls_reports_a_repeated_href_once():
+    obj = {"attachment": [{"type": "Link", "href": LINK}, {"type": "Link", "href": LINK}]}
+
+    assert links.link_urls(obj) == [LINK]
+
+
+def test_link_urls_skips_what_is_not_a_link():
+    obj = {"attachment": [{"type": "Document", "url": LINK, "href": LINK}, {"type": "Link", "href": OTHER}]}
+
+    assert links.link_urls(obj) == [OTHER]
+
+
+def test_link_urls_skips_a_link_without_a_usable_href():
+    obj = {"attachment": [{"type": "Link"}, {"type": "Link", "href": None}, {"type": "Link", "href": 7}]}
+
+    assert links.link_urls(obj) == []
+
+
+def test_link_urls_skips_entries_that_are_not_objects():
+    obj = {"attachment": [LINK, 7, None, {"type": "Link", "href": OTHER}]}
+
+    assert links.link_urls(obj) == [OTHER]
+
+
+def test_link_urls_reads_a_single_entry_that_is_not_in_a_list():
+    assert links.link_urls({"attachment": {"type": "Link", "href": LINK}}) == [LINK]
+
+
+def test_link_urls_of_an_object_without_attachments_is_empty():
+    assert links.link_urls({"id": NOTE}) == []
+    assert links.link_urls({"attachment": None}) == []
+
+
+def test_link_urls_of_something_that_is_not_an_object_is_empty():
+    assert links.link_urls(NOTE) == []
+    assert links.link_urls(None) == []
 
 
 def test_attachments_of_a_list_is_the_list():

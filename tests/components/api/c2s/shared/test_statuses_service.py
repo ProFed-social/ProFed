@@ -37,6 +37,7 @@ def _store(**kwargs):
     return AsyncMock(**{"boost_stats": AsyncMock(return_value={}),
                         "reaction_stats": AsyncMock(return_value={}),
                         "reaction_breakdown": AsyncMock(return_value={}),
+                        "cards_for": AsyncMock(return_value={}),
                         **kwargs})
 
 
@@ -410,4 +411,38 @@ async def test_a_boost_of_a_bookmarked_status_says_so_on_both(fake_bus, no_bookm
     assert result[0].bookmarked is True
     assert result[0].reblog.bookmarked is True
 
+
+@pytest.mark.asyncio
+async def test_a_status_carries_the_card_of_its_link(fake_bus):
+    card = {"version": "1.0", "type": "link", "url": "https://news.test/a", "title": "Titel"}
+    store = _store(mastodon_ids_for=AsyncMock(return_value={}),
+                   cards_for=AsyncMock(return_value={"https://x/notes/5": card}))
+    cached, storage = _patches(store)
+
+    with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
+        result = await service.make_statuses([_row({"id": "5"})])
+
+    assert result[0].card is not None
+    assert (result[0].card["title"], result[0].card["url"]) == ("Titel", "https://news.test/a")
+
+
+@pytest.mark.asyncio
+async def test_a_status_without_a_card_carries_none(fake_bus):
+    cached, storage = _patches(_store(mastodon_ids_for=AsyncMock(return_value={})))
+
+    with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
+        result = await service.make_statuses([_row({"id": "5"})])
+
+    assert result[0].card is None
+
+
+@pytest.mark.asyncio
+async def test_the_cards_are_asked_for_once_for_every_content_url(fake_bus):
+    store = _store(mastodon_ids_for=AsyncMock(return_value={}))
+    cached, storage = _patches(store)
+
+    with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
+        await service.make_statuses([_row({"id": "5"}), _row({"id": "6"}, url="https://x/notes/6")])
+
+    assert sorted(store.cards_for.await_args.args[0]) == ["https://x/notes/5", "https://x/notes/6"]
 

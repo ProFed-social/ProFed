@@ -17,10 +17,7 @@ async def LinkPreviews(config: dict) -> None:
     store = await storage.storage()
     await store.ensure_schema()
 
-    await asyncio.gather(objects.own_rebuild(),
-                         objects.incoming_rebuild(),
-                         previews.rebuild(),
-                         claims.rebuild())
+    await asyncio.gather(objects.own_rebuild(), objects.incoming_rebuild(), previews.rebuild(), claims.rebuild())
     store.rebuild_finished()
     logger.info("link_previews: projections rebuilt, tailing")
 

@@ -10,6 +10,7 @@ from profed.components.api.c2s.shared.actors import projection as actors_project
 from profed.components.api.c2s.shared.follows import projection as follows_projection
 from profed.components.api.c2s.shared.known_accounts import projection as known_accounts_projection
 from profed.components.api.c2s.shared.known_servers import projection as known_servers_projection
+from profed.components.api.c2s.shared.link_previews import projection as link_previews_projection
 from profed.components.api.c2s.shared.me_links import projection as me_links_projection
 from profed.components.api.c2s.shared import instance_key as instance_key_projection
 from profed.components.api.c2s.shared.media import projection as media_projection
@@ -88,6 +89,15 @@ async def init(config: dict, deactivate: List[str]) -> None:
                               _projection_initializer(statuses_projection,
                                                       statuses_projection.handle_events,
                                                       "c2s_statuses")),
+                             (["v1_timelines",
+                               "v1_statuses",
+                               "v1_pleroma",
+                               "profed_reactions",
+                               "v1_accounts",
+                               "profed_timeline"],
+                              _projection_initializer(link_previews_projection,
+                                                      link_previews_projection.handle_events,
+                                                      "c2s_link_previews")),
                              (["v1_timelines",
                                "v1_statuses",
                                "v1_pleroma",

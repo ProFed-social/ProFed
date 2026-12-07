@@ -371,3 +371,57 @@ def test_status_event_takes_the_recipients_from_the_addressing_not_from_the_ment
                          EMITTED_AT, 7, own=False)
 
     assert event["recipients"] == ["https://remote/carol"]
+
+
+def test_a_status_event_carries_the_links_of_its_object():
+    event = status_event("Create",
+                         "https://remote/act/1",
+                         {"username": "alice",
+                          "activity": {"actor": "https://remote/users/a",
+                                       "object": {"id": "https://remote/notes/1",
+                                                  "type": "Note",
+                                                  "content": "text",
+                                                  "attachment": [{"type": "Link", "href": "https://news.test/a"},
+                                                                 {"type": "Link", "href": "https://news.test/b"}]}}},
+                         datetime(2026, 12, 6, tzinfo=timezone.utc),
+                         42,
+                         own=False)
+
+    assert event is not None
+    assert event["links"] == ["https://news.test/a", "https://news.test/b"]
+
+
+def test_a_status_event_without_links_carries_an_empty_list():
+    event = status_event("Create",
+                         "https://remote/act/2",
+                         {"username": "alice",
+                          "activity": {"actor": "https://remote/users/a",
+                                       "object": {"id": "https://remote/notes/2",
+                                                  "type": "Note",
+                                                  "content": "text"}}},
+                         datetime(2026, 12, 6, tzinfo=timezone.utc),
+                         43,
+                         own=False)
+
+    assert event is not None and event["links"] == []
+
+
+def test_a_media_attachment_is_not_mistaken_for_a_link():
+    event = status_event("Create",
+                         "https://remote/act/3",
+                         {"username": "alice",
+                          "activity": {"actor": "https://remote/users/a",
+                                       "object": {"id": "https://remote/notes/3",
+                                                  "type": "Note",
+                                                  "content": "text",
+                                                  "attachment": [{"type": "Document",
+                                                                  "mediaType": "image/png",
+                                                                  "url": "https://remote/media/1.png"}]}}},
+                         datetime(2026, 12, 6, tzinfo=timezone.utc),
+                         44,
+                         own=False)
+
+    assert event is not None
+    assert event["links"] == []
+    assert len(event["status"]["media_attachments"]) == 1
+

@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Optional, Dict
 from profed.federation.audience import recipients_of, visibility_of
 from profed.identity import status_id
+from profed.links import link_urls
 from profed.models.activity_pub.activity_streams import ActivityStreamsObject
 from profed.models.mastodon import Status
 from profed.topics.common import StatusEvent, validate_payload, validate_verb
@@ -86,6 +87,7 @@ def status_event(event_type: str,
     return {"username": payload["username"],
             "status_id": object_key,
             "actor_url": activity.get("actor", ""),
+            "links": link_urls(activity.get("object")),
             "reference": reference_of(event_type, activity),
             "visibility": visibility_of(activity),
             "recipients": recipients_of(activity),

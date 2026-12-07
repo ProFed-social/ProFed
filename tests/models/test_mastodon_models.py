@@ -13,7 +13,8 @@ from profed.models.mastodon import (Account,
                                     MediaAttachment,
                                     MediaAttachmentMeta,
                                     MediaAttachmentMetadata,
-                                    placeholder_account)
+                                    placeholder_account,
+                                    preview_card)
 
 
 def test_account_minimal():
@@ -448,3 +449,56 @@ def test_a_link_attachment_is_no_media_attachment():
 
     assert media_attachments_from_attachment([IMAGE_ATTACHMENT, entry]) == \
         media_attachments_from_attachment([IMAGE_ATTACHMENT])
+
+
+def test_a_link_card_carries_the_fields_a_mastodon_client_reads():
+    card = preview_card({"version": "1.0",
+                         "type": "link",
+                         "url": "https://news.test/a",
+                         "title": "Titel",
+                         "description": "Text",
+                         "provider_name": "news.test",
+                         "thumbnail_url": "https://news.test/b.jpg"})
+
+    assert card["url"] == "https://news.test/a"
+    assert (card["title"], card["description"], card["type"]) == ("Titel", "Text", "link")
+    assert (card["provider_name"], card["image"]) == ("news.test", "https://news.test/b.jpg")
+    assert (card["html"], card["width"], card["height"]) == ("", 0, 0)
+
+
+def test_a_canonical_url_wins_over_the_url_we_read():
+    card = preview_card({"url": "https://news.test/a?utm=1", "canonical_url": "https://news.test/a", "title": "T"})
+
+    assert card["url"] == "https://news.test/a"
+
+
+def test_a_player_becomes_an_iframe_we_wrote_ourselves():
+    card = preview_card({"type": "video",
+                         "url": "https://www.youtube.com/watch?v=a",
+                         "title": "V",
+                         "html_src": "https://www.youtube-nocookie.com/embed/a",
+                         "width": 200,
+                         "height": 113})
+
+    assert card["html"].startswith('<iframe src="https://www.youtube-nocookie.com/embed/a" width="200" height="113"')
+    assert 'referrerpolicy="no-referrer"' in card["html"] and 'loading="lazy"' in card["html"]
+    assert "autoplay" not in card["html"]
+
+
+def test_a_player_source_is_escaped_into_the_iframe():
+    card = preview_card({"title": "T", "html_src": 'https://x.test/e?a="><script>'})
+
+    assert "<script>" not in card["html"]
+    assert "&quot;&gt;&lt;script&gt;" in card["html"]
+
+
+def test_an_unknown_card_type_is_a_link():
+    assert preview_card({"title": "T", "type": "nonsense"})["type"] == "link"
+    assert preview_card({"title": "T"})["type"] == "link"
+
+
+def test_a_media_file_is_offered_as_the_embed_url():
+    card = preview_card({"title": "T", "video_url": "https://archive.test/f.mp4"})
+
+    assert card["embed_url"] == "https://archive.test/f.mp4"
+

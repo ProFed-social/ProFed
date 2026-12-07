@@ -757,7 +757,8 @@ def test_account_statuses_anonymous_returns_list(anon_client):
     store = AsyncMock(fetch_by_actor=AsyncMock(return_value=[]),
                       boost_stats=AsyncMock(return_value={}),
                       reaction_stats=AsyncMock(return_value={}),
-                      reaction_breakdown=AsyncMock(return_value={}))
+                      reaction_breakdown=AsyncMock(return_value={}),
+                      cards_for=AsyncMock(return_value={}))
     with Cfg({"profed": {"run": "api"},
               "api":    {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
@@ -794,7 +795,8 @@ def test_account_statuses_returns_rendered_statuses(fake_bus, anon_client):
     store = AsyncMock(fetch_by_actor=AsyncMock(return_value=[row]),
                       boost_stats=AsyncMock(return_value={}),
                       reaction_stats=AsyncMock(return_value={}),
-                      reaction_breakdown=AsyncMock(return_value={}))
+                      reaction_breakdown=AsyncMock(return_value={}),
+                      cards_for=AsyncMock(return_value={}))
 
     with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
@@ -853,7 +855,8 @@ def test_account_statuses_are_looked_up_by_the_actor_url(anon_client):
     store = AsyncMock(fetch_by_actor=AsyncMock(return_value=[]),
                       boost_stats=AsyncMock(return_value={}),
                       reaction_stats=AsyncMock(return_value={}),
-                      reaction_breakdown=AsyncMock(return_value={}))
+                      reaction_breakdown=AsyncMock(return_value={}),
+                      cards_for=AsyncMock(return_value={}))
 
     with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
@@ -870,6 +873,7 @@ def _profile_store(rows):
                      boost_stats=AsyncMock(return_value={}),
                      reaction_stats=AsyncMock(return_value={}),
                      reaction_breakdown=AsyncMock(return_value={}),
+                     cards_for=AsyncMock(return_value={}),
                      mastodon_ids_for=AsyncMock(return_value={}))
 
 

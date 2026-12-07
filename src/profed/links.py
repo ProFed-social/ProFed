@@ -55,6 +55,14 @@ def attachments(obj) -> list:
     return ensure_list(obj.get("attachment") if isinstance(obj, dict) else None)
 
 
+def link_urls(obj) -> list:
+    return list(dict.fromkeys(entry["href"]
+                              for entry in attachments(obj)
+                              if isinstance(entry, dict) and
+                                 entry.get("type") == "Link" and
+                                 isinstance(entry.get("href"), str)))
+
+
 def with_link_attachments(activity):
     def added(obj, existing):
         return [{"type": "Link", "href": url}

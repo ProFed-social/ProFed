@@ -29,6 +29,13 @@ class _storage(BaseStorage):
                                   (object_url TEXT NOT NULL,
                                    actor_url TEXT NOT NULL,
                                    PRIMARY KEY (object_url, actor_url))""")
+        await self.execute("""CREATE TABLE IF NOT EXISTS api.object_link
+                                  (object_url TEXT    NOT NULL REFERENCES api.as_objects (url) ON DELETE CASCADE,
+                                   link_url   TEXT    NOT NULL,
+                                   position   INTEGER NOT NULL,
+                                   PRIMARY KEY (object_url, link_url))""")
+        await self.execute("""CREATE INDEX IF NOT EXISTS object_link_by_object
+                              ON api.object_link (object_url, position)""")
         await self.execute("""
             CREATE OR REPLACE FUNCTION api.resolve_content(start_url TEXT)
             RETURNS jsonb LANGUAGE sql STABLE AS $$
@@ -441,6 +448,42 @@ class _storage(BaseStorage):
         await self.execute("""CREATE INDEX IF NOT EXISTS
                               boosts_object_actor_idx
                               ON api.boosts (object_url, actor_url)""")
+
+    async def replace_links(self, object_url: str, link_urls: list) -> None:
+        await self.execute("""DELETE FROM
+                                  api.object_link
+                              WHERE
+                                  object_url = $1 AND
+                                  link_url <> ALL($2)""",
+                           object_url,
+                           link_urls)
+
+        for position, link_url in enumerate(link_urls):
+            await self.execute("""INSERT INTO api.object_link
+                                      (object_url, link_url, position)
+                                  VALUES
+                                      ($1, $2, $3)
+                                  ON CONFLICT (object_url, link_url) DO UPDATE
+                                      SET position = EXCLUDED.position""",
+                               object_url,
+                               link_url,
+                               position)
+
+    async def cards_for(self, object_urls: list) -> dict:
+        return {row["object_url"]: row["card"]
+                for row in await self.fetch_all("""SELECT DISTINCT ON (l.object_url)
+                                                       l.object_url,
+                                                       p.card
+                                                   FROM
+                                                       api.object_link AS l
+                                                       INNER JOIN api.link_previews AS p
+                                                           ON p.link_url = l.link_url
+                                                   WHERE
+                                                       l.object_url = ANY($1)
+                                                   ORDER BY
+                                                       l.object_url,
+                                                       l.position""",
+                                                object_urls)}
 
     async def upsert(self,
                      mastodon_id: str,

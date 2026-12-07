@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from datetime import datetime, timezone
+from html import escape
 from pydantic import BaseModel, Field
 from typing import Any
 
@@ -190,6 +191,32 @@ def media_attachments_from_attachment(attachment: list) -> list[dict]:
                            height=item.get("height"))
 
     return [entry_of(item) for item in attachment if isinstance(item, dict) and attachment_url(item)]
+
+
+def preview_card(card: dict) -> dict:
+    def player(source, width, height):
+        return (f'<iframe src="{escape(source, quote=True)}" width="{width}" height="{height}" '
+                f'frameborder="0" loading="lazy" referrerpolicy="no-referrer" allowfullscreen></iframe>'
+                if source else
+                "")
+
+    def kind(value):
+        return value if value in ("link", "photo", "video", "rich") else "link"
+
+    return {"url": card.get("canonical_url") or card.get("url", ""),
+            "title": card.get("title", ""),
+            "description": card.get("description", ""),
+            "type": kind(card.get("type")),
+            "author_name": card.get("author_name", ""),
+            "author_url": card.get("author_url", ""),
+            "provider_name": card.get("provider_name", ""),
+            "provider_url": card.get("provider_url", ""),
+            "html": player(card.get("html_src"), card.get("width", 0), card.get("height", 0)),
+            "width": card.get("width", 0),
+            "height": card.get("height", 0),
+            "image": card.get("thumbnail_url"),
+            "embed_url": card.get("video_url", ""),
+            "blurhash": None}
 
 
 class ReplyPreview(BaseModel):

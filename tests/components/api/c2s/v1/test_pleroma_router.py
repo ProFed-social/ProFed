@@ -56,7 +56,8 @@ def _store(reaction_of=None):
                                              own_reaction=AsyncMock(return_value=reaction_of),
                                              boost_stats=AsyncMock(return_value={}),
                                              reaction_stats=AsyncMock(return_value={}),
-                                             reaction_breakdown=AsyncMock(return_value={}))))
+                                             reaction_breakdown=AsyncMock(return_value={}),
+                                             cards_for=AsyncMock(return_value={}))))
 
 
 def _formats(verb=None):

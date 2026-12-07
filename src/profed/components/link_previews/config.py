@@ -18,8 +18,7 @@ def known_endpoints() -> dict:
 
 
 def known_embed_hosts() -> dict:
-    return {"www.youtube.com": "www.youtube-nocookie.com",
-            "youtube.com": "www.youtube-nocookie.com"}
+    return {"www.youtube.com": "www.youtube-nocookie.com", "youtube.com": "www.youtube-nocookie.com"}
 
 
 @capture_config(cfg)

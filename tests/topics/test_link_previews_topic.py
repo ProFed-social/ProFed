@@ -12,9 +12,7 @@ LINK = "https://news.example/a"
 
 
 def a_result(**extra) -> dict:
-    return {"checked_at": "2026-12-04T12:00:00+00:00",
-            "stable_since": "2026-12-01T12:00:00+00:00",
-            **extra}
+    return {"checked_at": "2026-12-04T12:00:00+00:00", "stable_since": "2026-12-01T12:00:00+00:00", **extra}
 
 
 def test_every_check_state_is_a_preview_state():
