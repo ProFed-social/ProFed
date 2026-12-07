@@ -343,8 +343,32 @@ async def test_thread_of_walks_same_author_replies_ordered_and_resolved(fake_poo
     assert "c.actor_url = t.actor_url" in sql
     assert "api.resolve_content(o.url)" in sql
     assert "ORDER BY" in sql and "th.sortkey" in sql
-    assert args == ["https://r/a1", 10, True, None]
+    assert args == ["https://r/a1", 10, True, None, []]
     assert [row["url"] for row in result] == ["https://r/a1", "https://r/a2"]
+
+
+@pytest.mark.asyncio
+async def test_thread_of_counts_a_hidden_visibility_as_not_visible(fake_pool, fake_conn):
+    fake_conn.fetch.return_value = []
+
+    await (await as_objects.storage()).thread_of("https://r/a1", max_depth=10, hide=("direct",))
+
+    sql, *args = fake_conn.fetch.await_args.args
+    assert "o.visibility::text <> ALL($5::text[]) AS visible" in sql
+    assert args == ["https://r/a1", 10, True, None, ["direct"]]
+
+
+@pytest.mark.asyncio
+async def test_thread_of_keeps_every_row_and_only_marks_the_hidden_ones(fake_pool, fake_conn):
+    fake_conn.fetch.return_value = []
+
+    await (await as_objects.storage()).thread_of("https://r/a1", max_depth=10, hide=("direct",))
+
+    sql, *_ = fake_conn.fetch.await_args.args
+    assert sql.count("o.visibility::text <> ALL") == 1
+    assert """WHERE
+                NOT th.is_cycle
+            ORDER BY""" in sql
 
 
 @pytest.mark.asyncio
@@ -371,7 +395,7 @@ async def test_discussion_of_walks_all_authors_via_break_flag(fake_pool, fake_co
     sql, *args = fake_conn.fetch.await_args.args
     assert "WITH RECURSIVE thread" in sql
     assert "NOT $3::boolean OR c.actor_url = t.actor_url" in sql
-    assert args == ["https://r/root", 10, False, None]
+    assert args == ["https://r/root", 10, False, None, []]
 
 
 @pytest.mark.asyncio

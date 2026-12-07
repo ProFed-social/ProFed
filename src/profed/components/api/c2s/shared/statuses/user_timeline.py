@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 from profed.core.persistence.base_storage import BaseStorage, init_pool
 from profed.core.readiness import NotReady
 
@@ -97,16 +97,18 @@ class _storage(BaseStorage):
                                     since_id,
                                     viewer)
 
-    def thread_roots(self, username: str, max_depth: int = 20):
+    def thread_roots(self, username: str, max_depth: int = 20, hide: Sequence[str] = ()):
         return self.stream("""SELECT o.mastodon_id,
                                      api.thread_root(api.content_url(o.url), $2) AS root,
                                      CASE WHEN o.kind = 'announce' THEN o.actor_url END AS booster
                               FROM api.as_objects o
                               JOIN api.user_timeline ut ON ut.object_url = o.url
-                              WHERE ut.username = $1
+                              WHERE ut.username = $1 AND
+                                    o.visibility::text <> ALL($3::text[])
                               ORDER BY o.mastodon_id DESC""",
                            username,
-                           max_depth)
+                           max_depth,
+                           list(hide))
 
 
 _instance: _storage | None = None

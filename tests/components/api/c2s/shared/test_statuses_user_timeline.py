@@ -111,8 +111,26 @@ async def test_thread_roots_streams_rows_with_thread_root_and_booster(fake_pool)
     assert "JOIN api.user_timeline ut ON ut.object_url = o.url" in captured["sql"]
     assert "WHERE ut.username = $1" in captured["sql"]
     assert "ORDER BY o.mastodon_id DESC" in captured["sql"]
-    assert captured["args"] == ("me", 10)
+    assert captured["args"] == ("me", 10, [])
     assert rows == [{"mastodon_id": 7, "root": "s1", "booster": None}]
+
+
+@pytest.mark.asyncio
+async def test_thread_roots_leaves_hidden_visibilities_out_of_the_stream(fake_pool):
+    st = await user_timeline.storage()
+    captured = {}
+
+    async def fake_stream(sql, *args):
+        captured["sql"] = sql
+        captured["args"] = args
+        for row in []:
+            yield row
+
+    st.stream = fake_stream
+    [row async for row in st.thread_roots("me", max_depth=10, hide=("direct",))]
+
+    assert "o.visibility::text <> ALL($3::text[])" in captured["sql"]
+    assert captured["args"] == ("me", 10, ["direct"])
 
 
 @pytest.mark.asyncio

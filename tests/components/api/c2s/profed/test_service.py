@@ -37,7 +37,7 @@ async def test_build_block_normal_post_has_no_booster_and_no_highlights(monkeypa
 
     block = await service._build_block({"root": "a1", "booster": None, "mastodon_id": 5}, "https://x/actors/me")
 
-    ao.thread_of.assert_awaited_once_with("a1", viewer="https://x/actors/me")
+    ao.thread_of.assert_awaited_once_with("a1", viewer="https://x/actors/me", hide=("direct",))
     ao.boosted_parts.assert_not_awaited()
     assert [s.id for s in block["parts"]] == ["1", "2"]
     assert block["booster"] is None
@@ -70,7 +70,7 @@ async def test_timeline_wires_thread_roots_through_grouping(monkeypatch):
                     {"mastodon_id": 1, "root": "a1", "booster": None}]:
             yield row
 
-    ut = SimpleNamespace(thread_roots=lambda username: rows(username))
+    ut = SimpleNamespace(thread_roots=lambda username, hide: rows(username))
     monkeypatch.setattr(service.user_timeline, "storage", AsyncMock(return_value=ut))
     monkeypatch.setattr(service,
                         "_build_block",
@@ -89,7 +89,7 @@ async def test_build_block_returns_none_when_the_thread_cannot_be_resolved(monke
     monkeypatch.setattr(service, "make_statuses", make)
 
     assert await service._build_block({"root": None, "booster": None, "mastodon_id": 5}, "https://x/actors/me") is None
-    ao.thread_of.assert_awaited_once_with(None, viewer="https://x/actors/me")
+    ao.thread_of.assert_awaited_once_with(None, viewer="https://x/actors/me", hide=("direct",))
     make.assert_not_awaited()
 
 
@@ -132,4 +132,19 @@ async def test_build_block_drops_a_hidden_part_without_anything_visible_below(mo
     await service._build_block({"root": "a1", "booster": None, "mastodon_id": 5}, "https://x/actors/me")
 
     assert [row["url"] for row in handed.await_args.args[0]] == ["a1"]
+
+
+@pytest.mark.asyncio
+async def test_timeline_asks_for_roots_without_private_messages(monkeypatch):
+    async def rows(username, hide):
+        captured["hide"] = hide
+        for row in []:
+            yield row
+
+    captured = {}
+    ut = SimpleNamespace(thread_roots=lambda username, hide: rows(username, hide))
+    monkeypatch.setattr(service.user_timeline, "storage", AsyncMock(return_value=ut))
+
+    assert [block async for block in await service.timeline("me", max_id=None, limit=20)] == []
+    assert captured["hide"] == ("direct",)
 
