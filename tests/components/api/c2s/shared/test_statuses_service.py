@@ -416,7 +416,7 @@ async def test_a_boost_of_a_bookmarked_status_says_so_on_both(fake_bus, no_bookm
 async def test_a_status_carries_the_card_of_its_link(fake_bus):
     card = {"version": "1.0", "type": "link", "url": "https://news.test/a", "title": "Titel"}
     store = _store(mastodon_ids_for=AsyncMock(return_value={}),
-                   cards_for=AsyncMock(return_value={"https://x/notes/5": card}))
+                   cards_for=AsyncMock(return_value={"https://x/notes/5": [card]}))
     cached, storage = _patches(store)
 
     with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
@@ -427,6 +427,34 @@ async def test_a_status_carries_the_card_of_its_link(fake_bus):
 
 
 @pytest.mark.asyncio
+async def test_every_link_of_a_status_carries_its_own_card(fake_bus):
+    cards = [{"version": "1.0", "type": "link", "url": "https://news.test/a", "title": "A"},
+             {"version": "1.0", "type": "link", "url": "https://news.test/b", "title": "B"}]
+    store = _store(mastodon_ids_for=AsyncMock(return_value={}),
+                   cards_for=AsyncMock(return_value={"https://x/notes/5": cards}))
+    cached, storage = _patches(store)
+
+    with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
+        result = await service.make_statuses([_row({"id": "5"})])
+
+    assert [entry["title"] for entry in result[0].profed["cards"]] == ["A", "B"]
+
+
+@pytest.mark.asyncio
+async def test_the_mastodon_card_is_the_one_of_the_first_link(fake_bus):
+    cards = [{"version": "1.0", "type": "link", "url": "https://news.test/a", "title": "A"},
+             {"version": "1.0", "type": "link", "url": "https://news.test/b", "title": "B"}]
+    store = _store(mastodon_ids_for=AsyncMock(return_value={}),
+                   cards_for=AsyncMock(return_value={"https://x/notes/5": cards}))
+    cached, storage = _patches(store)
+
+    with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
+        result = await service.make_statuses([_row({"id": "5"})])
+
+    assert result[0].card["title"] == "A"
+
+
+@pytest.mark.asyncio
 async def test_a_status_without_a_card_carries_none(fake_bus):
     cached, storage = _patches(_store(mastodon_ids_for=AsyncMock(return_value={})))
 
@@ -434,6 +462,7 @@ async def test_a_status_without_a_card_carries_none(fake_bus):
         result = await service.make_statuses([_row({"id": "5"})])
 
     assert result[0].card is None
+    assert result[0].profed == {}
 
 
 @pytest.mark.asyncio

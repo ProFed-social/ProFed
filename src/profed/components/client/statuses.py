@@ -34,6 +34,7 @@ async def status_page(request: Request, session, id: str):
     return HTMLResponse(environment().get_template("status_detail.html")
                         .render(status=response.json(),
                                 media_rows_limit=None,
+                                cards_full=True,
                                 **(await page_context(request, session))))
 
 

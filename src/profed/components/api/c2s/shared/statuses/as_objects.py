@@ -470,19 +470,18 @@ class _storage(BaseStorage):
                                position)
 
     async def cards_for(self, object_urls: list) -> dict:
-        return {row["object_url"]: row["card"]
-                for row in await self.fetch_all("""SELECT DISTINCT ON (l.object_url)
+        return {row["object_url"]: row["cards"]
+                for row in await self.fetch_all("""SELECT
                                                        l.object_url,
-                                                       p.card
+                                                       array_agg(p.card ORDER BY l.position) AS cards
                                                    FROM
                                                        api.object_link AS l
                                                        INNER JOIN api.link_previews AS p
                                                            ON p.link_url = l.link_url
                                                    WHERE
                                                        l.object_url = ANY($1)
-                                                   ORDER BY
-                                                       l.object_url,
-                                                       l.position""",
+                                                   GROUP BY
+                                                       l.object_url""",
                                                 object_urls)}
 
     async def upsert(self,

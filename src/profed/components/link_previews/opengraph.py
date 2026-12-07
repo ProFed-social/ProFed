@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from urllib.parse import urljoin
-from .markup import attribute, host_of, number
+from .markup import attribute, host_of, icon_of, number
 from .oembed import embedded
 
 
@@ -43,6 +43,7 @@ def card_from(soup, url: str) -> dict | None:
                 "provider_name": tag(soup, "site_name") or host_of(url),
                 "canonical_url": tag(soup, "url"),
                 "thumbnail_url": absolute(tag(soup, "image")),
+                "icon_url": icon_of(soup, url),
                 "thumbnail_width": number(tag(soup, "image:width")),
                 "thumbnail_height": number(tag(soup, "image:height")),
                 "html_src": player(soup, url),

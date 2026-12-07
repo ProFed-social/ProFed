@@ -5,12 +5,12 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 from bs4 import BeautifulSoup
 from profed.http.client import HttpClient
 from profed.identity import domain
 from . import oembed, opengraph
-from .markup import attribute, text_of
+from .markup import attribute, icon_of, text_of
 
 
 logger = logging.getLogger(__name__)
@@ -38,16 +38,6 @@ def conditional_headers(known: dict | None) -> dict:
             for name, value in (("If-None-Match", (known or {}).get("etag")),
                                 ("If-Modified-Since", (known or {}).get("last_modified")))
             if value}
-
-
-def icon_of(soup, url: str) -> str | None:
-    def wanted(value):
-        return value is not None and "icon" in value.lower()
-
-    def resolved(href):
-        return urljoin(url, href) if href is not None else None
-
-    return resolved(attribute(soup.find("link", rel=wanted), "href"))
 
 
 def plain_card(soup, url: str) -> dict | None:

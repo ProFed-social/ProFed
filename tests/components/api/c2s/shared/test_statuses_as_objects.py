@@ -924,15 +924,17 @@ async def test_an_object_without_links_only_clears(fake_pool, fake_conn):
 
 
 @pytest.mark.asyncio
-async def test_the_card_of_an_object_is_the_one_of_its_first_link_that_has_one(fake_pool, fake_conn):
-    fake_conn.fetch = AsyncMock(return_value=[{"object_url": "https://x/notes/5", "card": {"title": "T"}}])
+async def test_an_object_carries_the_cards_of_every_link_that_has_one(fake_pool, fake_conn):
+    fake_conn.fetch = AsyncMock(return_value=[{"object_url": "https://x/notes/5",
+                                               "cards": [{"title": "A"}, {"title": "B"}]}])
 
     assert await (await as_objects.storage()).cards_for(["https://x/notes/5"]) == \
-        {"https://x/notes/5": {"title": "T"}}
+        {"https://x/notes/5": [{"title": "A"}, {"title": "B"}]}
 
     sql, *args = fake_conn.fetch.await_args.args
-    assert "DISTINCT ON (l.object_url)" in sql
+    assert "array_agg(p.card ORDER BY l.position) AS cards" in sql
     assert "INNER JOIN api.link_previews" in sql
-    assert "l.position" in sql.split("ORDER BY")[1]
+    assert "GROUP BY" in sql
+    assert "DISTINCT ON" not in sql
     assert args == [["https://x/notes/5"]]
 

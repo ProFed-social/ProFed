@@ -43,9 +43,17 @@ def a_domain(monkeypatch):
     monkeypatch.setattr("profed.components.client.templating.domain", lambda: "example.com")
 
 
-def _render(card, **context):
+def _with_cards(cards):
+    return {**_status(cards[0]), "profed": {"cards": cards}}
+
+
+def _rendered(status, **context):
     environment = build_environment(STANDARD_TEMPLATES, None)
-    return environment.get_template("status.html").render(status=_status(card), **context)
+    return environment.get_template("status.html").render(status=status, **context)
+
+
+def _render(card, **context):
+    return _rendered(_status(card), **context)
 
 
 def _rendered_block(card):
@@ -145,4 +153,60 @@ def test_the_player_markup_of_the_api_is_not_put_into_the_page():
 
 def test_a_thread_part_carries_its_card_too():
     assert 'data-card-player="https://video.example/embed/1"' in _rendered_block(_player_card())
+
+
+def test_a_second_link_is_shown_compact_in_the_timeline():
+    html = _rendered(_with_cards([_card(), _card(url="https://blog.example/b", title="B story")]))
+
+    assert html.count('class="card card-link"') == 1
+    assert html.count('class="card card-compact"') == 1
+    assert "B story" in html
+
+
+def test_the_compact_entry_links_to_its_own_target():
+    html = _rendered(_with_cards([_card(), _card(url="https://blog.example/b", title="B story")]))
+
+    assert 'class="card card-compact" href="https://blog.example/b"' in html
+
+
+def test_the_compact_entry_leaks_neither_referrer_nor_opener():
+    html = _rendered(_with_cards([_card(), _card(url="https://blog.example/b")]))
+
+    assert html.count('rel="noopener noreferrer nofollow"') == 3
+
+
+def test_the_single_view_shows_every_card_in_full():
+    html = _rendered(_with_cards([_card(), _card(url="https://blog.example/b")]), cards_full=True)
+
+    assert html.count('class="card card-link"') == 2
+    assert "card-compact" not in html
+
+
+def test_a_single_link_is_shown_in_full_either_way():
+    html = _rendered(_with_cards([_card()]))
+
+    assert html.count('class="card card-link"') == 1
+    assert "card-compact" not in html
+
+
+def test_a_card_without_the_extension_is_still_shown():
+    html = _render(_card())
+
+    assert html.count('class="card card-link"') == 1
+    assert "card-compact" not in html
+
+
+def test_a_compact_entry_without_a_favicon_shows_no_image():
+    html = _rendered(_with_cards([_card(), _card(url="https://blog.example/b")]))
+
+    assert "card-icon" not in html
+
+
+def test_a_compact_entry_shows_the_favicon_it_has():
+    html = _rendered(_with_cards([_card(),
+                                  preview_card({"url": "https://blog.example/b",
+                                                "title": "B",
+                                                "icon_url": "https://blog.example/favicon.ico"})]))
+
+    assert 'class="card-icon" src="https://blog.example/favicon.ico"' in html
 

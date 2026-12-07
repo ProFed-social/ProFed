@@ -108,3 +108,17 @@ def test_a_page_without_open_graph_has_no_card(component):
     assert opengraph.card_from(soup("<title>Nur ein Titel</title>"), PAGE) is None
     assert opengraph.card_from(soup(a_tag("image", "/b.jpg")), PAGE) is None
 
+
+def test_the_favicon_of_the_page_comes_along(component):
+    card = opengraph.card_from(soup(a_tag("title", "Titel"), '<link rel="icon" href="/favicon.ico">'), PAGE)
+
+    assert card is not None
+    assert card["icon_url"] == "https://archive.example/favicon.ico"
+
+
+def test_a_page_without_a_favicon_carries_none(component):
+    card = opengraph.card_from(soup(a_tag("title", "Titel")), PAGE)
+
+    assert card is not None
+    assert "icon_url" not in card
+

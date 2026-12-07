@@ -1210,3 +1210,27 @@ body:has(.conversations-layout) .compose-open { display: none; }
   line-height: 1;
   cursor: pointer;
 }
+
+.card-compact {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  color: CanvasText;
+}
+.card-compact:hover { text-decoration: none; }
+.card-compact:hover .card-title { text-decoration: underline; }
+.card-compact .card-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-compact .card-provider { flex: 0 0 auto; }
+.card-icon {
+  flex: 0 0 auto;
+  align-self: center;
+  border-radius: 2px;
+}

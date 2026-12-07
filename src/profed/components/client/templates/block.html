@@ -1,4 +1,4 @@
-{% from "status.html" import visibility_icon, status_actions, media, link_card %}
+{% from "status.html" import visibility_icon, status_actions, media, link_cards %}
 {% macro timeline_block(block, own_acct=None) %}
 {% set parts = block.parts %}
 {% set head = parts[0] %}
@@ -40,7 +40,7 @@
       </div>
       <div class="e-content part-content">{{ part.content | sanitize | safe }}</div>
       {{ media(part) }}
-      {{ link_card(part) }}
+      {{ link_cards(part) }}
       {{ status_actions(part, uid=false, own_acct=own_acct) }}
     </div>
     {% endfor %}

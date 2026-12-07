@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence
 from profed.core.persistence.base_storage import BaseStorage, init_pool
 from profed.core.readiness import NotReady
 
@@ -873,7 +873,8 @@ class _storage(BaseStorage):
                              root_url: str,
                              max_depth: int,
                              break_on_author: bool,
-                             viewer: Optional[str] = None) -> List[dict]:
+                             viewer: Optional[str] = None,
+                             hide: Sequence[str] = ()) -> List[dict]:
         return await self.fetch_all("""
             WITH RECURSIVE thread AS
                     (SELECT
@@ -928,10 +929,11 @@ class _storage(BaseStorage):
                 private_access AS a ON a.object_url = o.url LEFT JOIN
                 follows AS f ON f.following = o.actor_url CROSS JOIN LATERAL
                 (SELECT
-                     o.visibility = 'public' OR
-                     o.actor_url IS NOT DISTINCT FROM $4 OR
-                     a.object_url IS NOT NULL OR
-                     (o.visibility = 'followers' AND f.following IS NOT NULL) AS visible) AS v CROSS JOIN LATERAL
+                     (o.visibility = 'public' OR
+                      o.actor_url IS NOT DISTINCT FROM $4 OR
+                      a.object_url IS NOT NULL OR
+                      (o.visibility = 'followers' AND f.following IS NOT NULL)) AND
+                     o.visibility::text <> ALL($5::text[]) AS visible) AS v CROSS JOIN LATERAL
                 (SELECT api.resolve_content(o.url) AS content) AS r
             WHERE
                 NOT th.is_cycle
@@ -940,10 +942,15 @@ class _storage(BaseStorage):
                                     root_url,
                                     max_depth,
                                     break_on_author,
-                                    viewer)
+                                    viewer,
+                                    list(hide))
 
-    async def thread_of(self, root_url: str, max_depth: int = 20, viewer: Optional[str] = None) -> List[dict]:
-        return await self.descendants_of(root_url, max_depth, True, viewer)
+    async def thread_of(self,
+                        root_url: str,
+                        max_depth: int = 20,
+                        viewer: Optional[str] = None,
+                        hide: Sequence[str] = ()) -> List[dict]:
+        return await self.descendants_of(root_url, max_depth, True, viewer, hide)
 
     async def discussion_of(self, root_url: str, max_depth: int = 20, viewer: Optional[str] = None) -> List[dict]:
         return await self.descendants_of(root_url, max_depth, False, viewer)

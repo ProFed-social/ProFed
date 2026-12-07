@@ -194,6 +194,9 @@ def media_attachments_from_attachment(attachment: list) -> list[dict]:
 
 
 def preview_card(card: dict) -> dict:
+    def ours(found):
+        return {"profed": found} if found else {}
+
     def player(source, width, height):
         return (f'<iframe src="{escape(source, quote=True)}" width="{width}" height="{height}" '
                 f'frameborder="0" loading="lazy" referrerpolicy="no-referrer" allowfullscreen></iframe>'
@@ -217,7 +220,7 @@ def preview_card(card: dict) -> dict:
             "image": card.get("thumbnail_url"),
             "embed_url": card.get("video_url", ""),
             "blurhash": None,
-            **({"profed": {"html_src": card["html_src"]}} if card.get("html_src") else {})}
+            **ours({name: card[name] for name in ("html_src", "icon_url") if card.get(name)})}
 
 
 class ReplyPreview(BaseModel):
@@ -256,6 +259,7 @@ class Status(BaseModel):
     muted: bool = False
     pinned: bool = False
     pleroma: dict[str, Any] = Field(default_factory=dict)
+    profed: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
     def from_activity(cls, activity: dict, *, id: str, account: "Account | None" = None) -> "Status":

@@ -43,8 +43,11 @@ def _make_status(row: dict,
         parent = row.get("parent_content")
         return account(accounts, parent["actor"]).acct if parent else None
 
-    def card(url):
-        return preview_card(cards[url]) if url in cards else None
+    def card_fields(url):
+        def fields(found):
+            return {"card": found[0], "profed": {"cards": found}} if found else {}
+
+        return fields([preview_card(entry) for entry in cards.get(url, [])])
 
     def content(row, accounts):
         status = row["content"]["status"]
@@ -52,7 +55,7 @@ def _make_status(row: dict,
         reaction = reactions.get(row["content"]["url"], {})
         return Status(**{**status,
                          "id": str(row["content"]["mastodon_id"]),
-                         "card": card(row["content"]["url"]),
+                         **card_fields(row["content"]["url"]),
                          "in_reply_to_id": replies.get(status.get("in_reply_to_id")),
                          "reply_to": reply(row, accounts),
                          "reblogs_count": stats.get("n_of_boosts", 0),
