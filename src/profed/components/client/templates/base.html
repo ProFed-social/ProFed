@@ -18,6 +18,8 @@
     <script src="/static/media_viewer.js" defer></script>
     <script src="/static/compose_reply.js" defer></script>
     <script src="/static/compose_media.js" defer></script>
+    <script src="/static/card_player.js" defer></script>
+    <script src="/static/client_errors.js" defer></script>
     <link rel="stylesheet" href="/static/style.css">
     {% block head_extra %}{% endblock %}
   </head>
@@ -47,6 +49,11 @@
       {% block content %}{% endblock %}
     </main>
     {% if current_username %}{% include "compose.html" %}{% endif %}
+    <div class="client-error" role="alert" data-client-error hidden>
+      <span class="client-error-text" data-client-error-text></span>
+      <button type="button" class="client-error-close" data-client-error-close
+              title="Dismiss" aria-label="Dismiss">&times;</button>
+    </div>
     <dialog class="media-viewer" data-media-viewer>
       <button type="button" class="media-viewer-close" data-media-viewer-close
               title="Close" aria-label="Close">&times;</button>

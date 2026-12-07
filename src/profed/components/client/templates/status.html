@@ -108,6 +108,31 @@
 </div>
 {% endif %}
 {% endmacro %}
+{% macro link_card(s) %}
+{% if s.card and s.card.url %}
+{% set preview = s.card %}
+<aside class="card card-{{ preview.type }}"
+       {% if preview.width and preview.height %}style="--ratio: {{ '%.4f' | format(preview.width / preview.height) }}"{% endif %}>
+  {% if preview.profed and preview.profed.html_src %}
+  <button type="button" class="card-player" data-card-player="{{ preview.profed.html_src }}"
+          data-card-title="{{ preview.title or preview.provider_name or 'Embedded player' }}"
+          aria-label="Play {{ preview.title or preview.url }}">
+    {% if preview.image %}<img src="{{ preview.image }}" alt="" loading="lazy">{% endif %}
+    <span class="card-play-badge" aria-hidden="true">&#9654;</span>
+  </button>
+  {% elif preview.image %}
+  <a class="card-media" href="{{ preview.url }}" target="_blank" rel="noopener noreferrer nofollow">
+    <img src="{{ preview.image }}" alt="" loading="lazy">
+  </a>
+  {% endif %}
+  <a class="card-body" href="{{ preview.url }}" target="_blank" rel="noopener noreferrer nofollow">
+    {% if preview.provider_name %}<span class="card-provider">{{ preview.provider_name }}</span>{% endif %}
+    <span class="card-title">{{ preview.title or preview.url }}</span>
+    {% if preview.description %}<span class="card-description">{{ preview.description }}</span>{% endif %}
+  </a>
+</aside>
+{% endif %}
+{% endmacro %}
 {% macro status_entry(s, booster=None, show_author=true, own_acct=None, media_rows_limit=3) %}
 <article class="h-entry status entry">
   <header class="status-head{% if not show_author %} meta-only{% endif %}">
@@ -139,6 +164,7 @@
   <button type="button" class="show-more">show more</button>
   <button type="button" class="show-less">show less</button>
   {{ media(s, media_rows_limit) }}
+  {{ link_card(s) }}
   {% if s.tags %}
   <ul class="tags">
     {% for tag in s.tags %}

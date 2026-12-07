@@ -216,7 +216,8 @@ def preview_card(card: dict) -> dict:
             "height": card.get("height", 0),
             "image": card.get("thumbnail_url"),
             "embed_url": card.get("video_url", ""),
-            "blurhash": None}
+            "blurhash": None,
+            **({"profed": {"html_src": card["html_src"]}} if card.get("html_src") else {})}
 
 
 class ReplyPreview(BaseModel):
