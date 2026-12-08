@@ -102,6 +102,12 @@ class LinkPreviewClaimEvent(BaseModel):
     attempt: int = Field(ge=0)
 
 
+class MeLinkClaimEvent(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    cycle: int = Field(ge=0)
+    attempt: int = Field(ge=0)
+
+
 class ServerObservationEvent(BaseModel):
     model_config = ConfigDict(extra="allow")
     activity_type: str = Field(min_length=1)

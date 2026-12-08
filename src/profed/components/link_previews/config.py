@@ -28,6 +28,7 @@ def parse(raw: dict, database: dict) -> dict:
                                          "ramp": timedelta(days=int(raw.get("ramp_days", 180))),
                                          "absent_wait": timedelta(seconds=int(raw.get("absent_wait", 86400))),
                                          "claim_timeout": timedelta(seconds=int(raw.get("claim_timeout", 300))),
+                                         "max_bytes": int(raw.get("max_bytes", 8388608)),
                                          "give_up_after": int(raw.get("give_up_after", 10)),
                                          "sweep_interval": float(raw.get("sweep_interval", 3600)),
                                          "oembed_endpoints": {**known_endpoints(), **raw.get("oembed_endpoints", {})},

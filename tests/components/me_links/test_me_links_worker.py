@@ -31,10 +31,19 @@ def _published(fake_bus):
     return [(msg["event_type"], msg["object_id"]) for msg in fake_bus.topic("me_links").published]
 
 
-async def _record(component, state, checked_at, stable_since, next_due_at, etag=None, content_hash=None):
+def _claims(fake_bus):
+    return [(msg["event_type"], msg["payload"]) for msg in fake_bus.topic("me_link_resolution").published]
+
+
+def _payloads(fake_bus):
+    return [msg["payload"] for msg in fake_bus.topic("me_links").published]
+
+
+async def _record(component, state, checked_at, stable_since, next_due_at, etag=None, content_hash=None, cycle=0):
     await component.record_verification(ACTOR,
                                         LINK,
                                         state,
+                                        cycle,
                                         checked_at,
                                         stable_since,
                                         next_due_at,
@@ -43,13 +52,32 @@ async def _record(component, state, checked_at, stable_since, next_due_at, etag=
                                         content_hash)
 
 
+async def _step(fake_bus, component, page, now=NOW):
+    async def _perform(*args, **kwargs):
+        return page
+
+    with patch.object(worker.fetch, "perform", _perform), \
+         patch.object(worker.instance_key, "signer", lambda: None), \
+         patch.object(worker, "datetime", _clock(now)):
+        return await worker.step((ACTOR, LINK), _queue(PROFILE))
+
+
+def _clock(now):
+    class Clock:
+        @staticmethod
+        def now(tz=None):
+            return now
+
+    return Clock
+
+
 async def _check(page, fake_bus, component, now=NOW):
     async def _perform(*args, **kwargs):
         return page
 
     with patch.object(worker.fetch, "perform", _perform), \
          patch.object(worker.instance_key, "signer", lambda: None):
-        return await worker.check(ACTOR, PROFILE, LINK, now)
+        return await worker.check(ACTOR, PROFILE, LINK, now, 0)
 
 
 @pytest.mark.asyncio
@@ -206,7 +234,7 @@ async def _check_local(fake_bus, component, now=NOW):
 
     with patch.object(worker.fetch, "perform", _never), \
          patch.object(worker.instance_key, "signer", lambda: None):
-        return await worker.check(ACTOR, PROFILE, LOCAL_LINK, now)
+        return await worker.check(ACTOR, PROFILE, LOCAL_LINK, now, 0)
 
 
 @pytest.mark.asyncio
@@ -235,6 +263,7 @@ async def test_an_unchanged_local_link_keeps_its_stability(fake_bus, component):
     await component.record_verification(ACTOR,
                                         LOCAL_LINK,
                                         "verified",
+                                        0,
                                         NOW - timedelta(days=5),
                                         stable_since,
                                         NOW,
@@ -245,4 +274,99 @@ async def test_an_unchanged_local_link_keeps_its_stability(fake_bus, component):
     await _check_local(fake_bus, component)
 
     assert fake_bus.topic("me_links").published[0]["payload"]["stable_since"] == stable_since.isoformat()
+
+
+def test_an_unclaimed_link_starts_at_the_first_attempt(component):
+    assert worker.next_attempt(None, 0, NOW) == 0
+
+
+def test_a_claim_of_an_older_cycle_does_not_block_the_next_one(component):
+    assert worker.next_attempt({"cycle": 0, "attempt": 2, "claimed_at": NOW}, 1, NOW) == 0
+
+
+def test_a_live_claim_of_the_same_cycle_blocks(component):
+    assert worker.next_attempt({"cycle": 1, "attempt": 0, "claimed_at": NOW - timedelta(minutes=1)}, 1, NOW) is None
+
+
+def test_an_expired_claim_is_taken_over_at_the_next_attempt(component):
+    assert worker.next_attempt({"cycle": 1, "attempt": 0, "claimed_at": NOW - timedelta(hours=1)}, 1, NOW) == 1
+
+
+def test_a_claim_of_a_later_cycle_blocks(component):
+    assert worker.next_attempt({"cycle": 2, "attempt": 0, "claimed_at": NOW - timedelta(hours=1)}, 1, NOW) is None
+
+
+@pytest.mark.asyncio
+async def test_only_one_instance_wins_a_claim(component, fake_bus):
+    assert await worker.claimed(ACTOR, LINK, 0, 0) is True
+    assert await worker.claimed(ACTOR, LINK, 0, 0) is False
+    assert await worker.claimed(ACTOR, LINK, 0, 1) is True
+    assert _claims(fake_bus) == [("claimed", {"cycle": 0, "attempt": 0}), ("claimed", {"cycle": 0, "attempt": 1})]
+
+
+@pytest.mark.asyncio
+async def test_the_claim_is_keyed_on_the_actor_as_well_as_the_link(component, fake_bus):
+    assert await worker.claimed(ACTOR, LINK, 0, 0) is True
+    assert await worker.claimed("https://p.test/users/bob", LINK, 0, 0) is True
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_link_is_claimed_before_it_is_fetched(fake_bus, component):
+    await _step(fake_bus, component, _page("read", [PROFILE]))
+
+    assert _claims(fake_bus) == [("claimed", {"cycle": 0, "attempt": 0})]
+    assert _published(fake_bus) == [("verified", f"{ACTOR}|{LINK}")]
+
+
+@pytest.mark.asyncio
+async def test_a_due_link_is_claimed_for_the_next_cycle(fake_bus, component):
+    await _record(component, "verified", NOW - timedelta(days=2), NOW - timedelta(days=2), NOW, cycle=3)
+
+    await _step(fake_bus, component, _page("read", [PROFILE]))
+
+    assert _claims(fake_bus) == [("claimed", {"cycle": 4, "attempt": 0})]
+    assert _payloads(fake_bus)[0]["cycle"] == 4
+
+
+@pytest.mark.asyncio
+async def test_a_link_another_instance_holds_is_not_fetched(fake_bus, component):
+    await component.record_claim(ACTOR, LINK, 0, 0, NOW - timedelta(minutes=1))
+
+    await _step(fake_bus, component, _page("read", [PROFILE]))
+
+    assert _claims(fake_bus) == []
+    assert _published(fake_bus) == []
+
+
+@pytest.mark.asyncio
+async def test_an_abandoned_claim_is_taken_over(fake_bus, component):
+    await component.record_claim(ACTOR, LINK, 0, 0, NOW - timedelta(hours=1))
+
+    await _step(fake_bus, component, _page("read", [PROFILE]))
+
+    assert _claims(fake_bus) == [("claimed", {"cycle": 0, "attempt": 1})]
+    assert _published(fake_bus) == [("verified", f"{ACTOR}|{LINK}")]
+
+
+@pytest.mark.asyncio
+async def test_a_lost_claim_fetches_nothing(fake_bus, component):
+    await worker.claimed(ACTOR, LINK, 0, 0)
+
+    assert await _step(fake_bus, component, _page("read", [PROFILE])) is None
+    assert _published(fake_bus) == []
+
+
+@pytest.mark.asyncio
+async def test_a_check_carries_the_configured_size_limit(fake_bus, component):
+    seen = {}
+
+    async def _perform(url, known=None, sign=None, max_bytes=None):
+        seen["max_bytes"] = max_bytes
+        return _page("read", [PROFILE])
+
+    with patch.object(worker.fetch, "perform", _perform), \
+         patch.object(worker.instance_key, "signer", lambda: None):
+        await worker.check(ACTOR, PROFILE, LINK, NOW, 0)
+
+    assert seen["max_bytes"] == 8388608
 

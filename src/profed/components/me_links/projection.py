@@ -18,32 +18,35 @@ def configure(config: dict) -> None:
     _config = config
 
 
-def _row(payload: dict) -> dict:
-    return {"checked_at": datetime.fromisoformat(payload["checked_at"]),
-            "stable_since": datetime.fromisoformat(payload["stable_since"]),
-            "last_modified": payload.get("last_modified")}
-
-
 def _checked(state: str):
-    async def _record(object_id: str, payload: dict) -> None:
-        actor_url, link_url = link_parts(object_id)
-        row = _row(payload)
-        await (await storage()).record_verification(actor_url,
-                                                    link_url,
-                                                    state,
-                                                    row["checked_at"],
-                                                    row["stable_since"],
-                                                    due_at(row, _config, row["checked_at"]),
-                                                    row["last_modified"],
-                                                    payload.get("etag"),
-                                                    payload.get("content_hash"))
+    async def record(object_id: str, payload: dict) -> None:
+        def r(payload: dict) -> dict:
+            return {"checked_at": datetime.fromisoformat(payload["checked_at"]),
+                    "stable_since": datetime.fromisoformat(payload["stable_since"]),
+                    "last_modified": payload.get("last_modified")}
 
-    return _record
+        async def verify(actor_url, link_url, row, payload):
+            await (await storage()).record_verification(actor_url,
+                                                        link_url,
+                                                        state,
+                                                        payload.get("cycle", 0),
+                                                        row["checked_at"],
+                                                        row["stable_since"],
+                                                        due_at(row, _config, row["checked_at"]),
+                                                        row["last_modified"],
+                                                        payload.get("etag"),
+                                                        payload.get("content_hash"))
+
+        await verify(*link_parts(object_id), r(payload), payload)
+
+    return record
 
 
 async def _deleted(object_id: str, payload: dict) -> None:
-    actor_url, link_url = link_parts(object_id)
-    await (await storage()).forget_verification(actor_url, link_url)
+    async def forget(actor_url, link_url):
+        await (await storage()).forget_verification(actor_url, link_url)
+
+    await forget(*link_parts(object_id))
 
 
 HANDLERS = dict({state: _checked(state) for state in CHECK_STATES}, deleted=_deleted)

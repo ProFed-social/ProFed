@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 from profed.http.client import HttpClient
 from profed.identity import domain
 from . import oembed, opengraph
+from .config import cfg
 from .markup import attribute, icon_of, text_of
 
 
@@ -93,7 +94,8 @@ async def request(url: str, known: dict | None, wanted: str):
                                   headers={"Accept": wanted,
                                            "User-Agent": user_agent(),
                                            **conditional_headers(known)},
-                                  raise_for_status=False)
+                                  raise_for_status=False,
+                                  max_bytes=cfg["max_bytes"])
 
 
 def offered(response, url: str) -> dict | None:

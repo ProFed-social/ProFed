@@ -106,3 +106,17 @@ def test_every_check_result_has_a_handler():
 def test_the_deletion_has_a_handler():
     assert "deleted" in projection.HANDLERS
 
+
+@pytest.mark.asyncio
+async def test_the_round_of_the_event_reaches_the_row(component):
+    await projection._checked("verified")(EDGE, dict(_payload(), cycle=4))
+
+    assert (await component.verification(ACTOR, LINK))["cycle"] == 4
+
+
+@pytest.mark.asyncio
+async def test_an_event_from_before_the_rounds_counts_as_the_first(component):
+    await projection._checked("verified")(EDGE, _payload())
+
+    assert (await component.verification(ACTOR, LINK))["cycle"] == 0
+

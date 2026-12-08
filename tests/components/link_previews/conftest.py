@@ -15,6 +15,7 @@ def settings() -> dict:
             "ramp": timedelta(days=180),
             "absent_wait": timedelta(days=1),
             "claim_timeout": timedelta(minutes=5),
+            "max_bytes": 8388608,
             "give_up_after": 3,
             "sweep_interval": 3600.0,
             "oembed_endpoints": known_endpoints(),

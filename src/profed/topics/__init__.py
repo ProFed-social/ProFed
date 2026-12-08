@@ -15,6 +15,7 @@ from profed.topics import (account_resolution_topic,
                            link_preview_resolution_topic,
                            link_previews_topic,
                            local_delivery_topic,
+                           me_link_resolution_topic,
                            me_links_topic,
                            media_topic,
                            oauth_apps_topic,
@@ -48,6 +49,7 @@ known_servers = known_servers_topic.topic
 link_preview_resolution = link_preview_resolution_topic.topic
 link_previews = link_previews_topic.topic
 local_delivery = local_delivery_topic.topic
+me_link_resolution = me_link_resolution_topic.topic
 me_links = me_links_topic.topic
 media = media_topic.topic
 oauth_apps = oauth_apps_topic.topic
@@ -82,6 +84,7 @@ def names():
             link_preview_resolution["name"],
             link_previews["name"],
             local_delivery["name"],
+            me_link_resolution["name"],
             me_links["name"],
             media["name"],
             oauth_apps["name"],

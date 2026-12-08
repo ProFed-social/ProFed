@@ -7,7 +7,11 @@ from profed.components.me_links import storage as storage_module
 from profed.components.me_links import worker
 
 
-CONFIG = {"min_wait": timedelta(days=1), "max_wait": timedelta(days=30), "ramp": timedelta(days=90)}
+CONFIG = {"min_wait": timedelta(days=1),
+          "max_wait": timedelta(days=30),
+          "ramp": timedelta(days=90),
+          "claim_timeout": timedelta(seconds=300),
+          "max_bytes": 8388608}
 
 
 class FakeStorage:
@@ -15,6 +19,7 @@ class FakeStorage:
         self.links = {}
         self.profiles = {}
         self.verifications = {}
+        self.claims = {}
 
     async def replace_links(self, actor_url, profile_url, link_urls):
         self.links[actor_url] = list(link_urls)
@@ -33,10 +38,21 @@ class FakeStorage:
                 if self.profiles.get(actor_url) == profile_url
                 for link in links]
 
+    async def record_claim(self, actor_url, link_url, cycle, attempt, claimed_at):
+        self.claims[(actor_url, link_url)] = {"actor_url": actor_url,
+                                              "link_url": link_url,
+                                              "cycle": cycle,
+                                              "attempt": attempt,
+                                              "claimed_at": claimed_at}
+
+    async def claim_of(self, actor_url, link_url):
+        return self.claims.get((actor_url, link_url))
+
     async def record_verification(self,
                                   actor_url,
                                   link_url,
                                   state,
+                                  cycle,
                                   checked_at,
                                   stable_since,
                                   next_due_at,
@@ -46,6 +62,7 @@ class FakeStorage:
         self.verifications[(actor_url, link_url)] = {"actor_url": actor_url,
                                                      "link_url": link_url,
                                                      "state": state,
+                                                     "cycle": cycle,
                                                      "checked_at": checked_at,
                                                      "stable_since": stable_since,
                                                      "next_due_at": next_due_at,

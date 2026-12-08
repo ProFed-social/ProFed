@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+from . import claims
 from . import instance_key
 from . import projection
 from . import remote_actors
@@ -26,7 +27,7 @@ async def MeLinks(config: dict) -> None:
     await store.ensure_schema()
 
     async def rebuild_state(store) -> None:
-        await asyncio.gather(person.person_rebuild(), remote_actors.rebuild(), projection.rebuild())
+        await asyncio.gather(person.person_rebuild(), remote_actors.rebuild(), projection.rebuild(), claims.rebuild())
         store.rebuild_finished()
 
     await asyncio.gather(instance_key.rebuild(), rebuild_state(store))
@@ -36,6 +37,7 @@ async def MeLinks(config: dict) -> None:
 
     await asyncio.gather(instance_key.handle_events(),
                          projection.handle_events(),
+                         claims.handle_events(),
                          person.person_handle_events(),
                          remote_actors.handle_events(),
                          watch(config))

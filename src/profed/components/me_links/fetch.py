@@ -63,12 +63,13 @@ def classify(response, url: str) -> Page:
                 content_hash=hashlib.sha256(response.content).hexdigest())
 
 
-async def perform(url: str, known: Optional[dict] = None, sign=None) -> Page:
+async def perform(url: str, known: Optional[dict] = None, sign=None, max_bytes=None) -> Page:
     try:
         return classify(await HttpClient().get(url,
                                                headers={"Accept": ACCEPT, **conditional_headers(known)},
                                                sign=sign,
-                                               raise_for_status=False),
+                                               raise_for_status=False,
+                                               max_bytes=max_bytes),
                         url)
     except Exception as exc:
         logger.warning("could not fetch %s: %r", url, exc)

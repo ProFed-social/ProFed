@@ -21,6 +21,7 @@ class _Storage(BaseStorage):
                                     (actor_url        TEXT        NOT NULL,
                                      link_url         TEXT        NOT NULL,
                                      state            TEXT        NOT NULL,
+                                     cycle            INTEGER     NOT NULL,
                                      checked_at       TIMESTAMPTZ NOT NULL,
                                      stable_since     TIMESTAMPTZ NOT NULL,
                                      next_due_at      TIMESTAMPTZ NOT NULL,
@@ -30,6 +31,14 @@ class _Storage(BaseStorage):
                                      PRIMARY KEY (actor_url, link_url))""")
         await self.execute("""CREATE INDEX IF NOT EXISTS verification_due
                               ON me_links.verification (next_due_at)""")
+        await self.execute("""CREATE TABLE IF NOT EXISTS
+                              me_links.claim
+                                    (actor_url  TEXT        NOT NULL,
+                                     link_url   TEXT        NOT NULL,
+                                     cycle      INTEGER     NOT NULL,
+                                     attempt    INTEGER     NOT NULL,
+                                     claimed_at TIMESTAMPTZ NOT NULL,
+                                     PRIMARY KEY (actor_url, link_url))""")
 
     async def replace_links(self, actor_url: str, profile_url: str, link_urls: List[str]) -> None:
         await self.execute("""DELETE FROM me_links.link
@@ -68,6 +77,7 @@ class _Storage(BaseStorage):
                                   actor_url: str,
                                   link_url: str,
                                   state: str,
+                                  cycle: int,
                                   checked_at,
                                   stable_since,
                                   next_due_at,
@@ -75,11 +85,20 @@ class _Storage(BaseStorage):
                                   etag: Optional[str],
                                   content_hash: Optional[str]) -> None:
         await self.execute("""INSERT INTO me_links.verification
-                                    (actor_url, link_url, state, checked_at, stable_since,
-                                     next_due_at, last_modified, etag, content_hash)
-                              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                                    (actor_url,
+                                     link_url,
+                                     state,
+                                     cyrle,
+                                     checked_at,
+                                     stable_since,
+                                     next_due_at,
+                                     last_modified,
+                                     etag,
+                                     content_hash)
+                              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                               ON CONFLICT (actor_url, link_url) DO UPDATE
                                   SET state = EXCLUDED.state,
+                                      cycle = EXCLUDED.cycle,
                                       checked_at = EXCLUDED.checked_at,
                                       stable_since = EXCLUDED.stable_since,
                                       next_due_at = EXCLUDED.next_due_at,
@@ -89,6 +108,7 @@ class _Storage(BaseStorage):
                            actor_url,
                            link_url,
                            state,
+                           cycle,
                            checked_at,
                            stable_since,
                            next_due_at,
@@ -103,28 +123,62 @@ class _Storage(BaseStorage):
                            link_url)
 
     async def verification(self, actor_url: str, link_url: str) -> Optional[dict]:
-        return await self.fetch_one("""SELECT actor_url, link_url, state, checked_at, stable_since,
-                                              next_due_at, last_modified, etag, content_hash
+        return await self.fetch_one("""SELECT
+                                            actor_url,
+                                            link_url,
+                                            state,
+                                            cycle,
+                                            checked_at,
+                                            stable_since,
+                                            next_due_at,
+                                            last_modified, etag,
+                                            content_hash
                                        FROM me_links.verification
                                        WHERE actor_url = $1 AND link_url = $2""",
                                     actor_url,
                                     link_url)
 
+    async def record_claim(self, actor_url: str, link_url: str, cycle: int, attempt: int, claimed_at) -> None:
+        await self.execute("""INSERT INTO me_links.claim
+                                    (actor_url, link_url, cycle, attempt, claimed_at)
+                              VALUES ($1, $2, $3, $4, $5)
+                              ON CONFLICT (actor_url, link_url) DO UPDATE
+                                  SET cycle = EXCLUDED.cycle,
+                                      attempt = EXCLUDED.attempt,
+                                      claimed_at = EXCLUDED.claimed_at""",
+                           actor_url,
+                           link_url,
+                           cycle,
+                           attempt,
+                           claimed_at)
+
+    async def claim_of(self, actor_url: str, link_url: str) -> Optional[dict]:
+        return await self.fetch_one("""SELECT actor_url, link_url, cycle, attempt, claimed_at
+                                       FROM me_links.claim
+                                       WHERE actor_url = $1 AND link_url = $2""",
+                                    actor_url,
+                                    link_url)
+
     async def unchecked(self) -> List[dict]:
-        return await self.fetch_all("""SELECT l.actor_url, l.profile_url, l.link_url
-                                       FROM me_links.link AS l
-                                       LEFT JOIN me_links.verification AS v
-                                              ON v.actor_url = l.actor_url
-                                             AND v.link_url = l.link_url
+        return await self.fetch_all("""SELECT
+                                            l.actor_url, l.profile_url, l.link_url
+                                       FROM
+                                            me_links.link AS l LEFT JOIN
+                                            me_links.verification AS v ON v.actor_url = l.actor_url AND
+                                                                          v.link_url = l.link_url
                                        WHERE v.link_url IS NULL""")
 
     async def due(self, now) -> List[dict]:
-        return await self.fetch_all("""SELECT v.actor_url, l.profile_url, v.link_url, v.state,
-                                              l.link_url IS NOT NULL AS still_listed
-                                       FROM me_links.verification AS v
-                                       LEFT JOIN me_links.link AS l
-                                              ON l.actor_url = v.actor_url
-                                             AND l.link_url = v.link_url
+        return await self.fetch_all("""SELECT
+                                            v.actor_url,
+                                            l.profile_url,
+                                            v.link_url,
+                                            v.state,
+                                            l.link_url IS NOT NULL AS still_listed
+                                       FROM
+                                            me_links.verification AS v LEFT JOIN
+                                            me_links.link AS l ON l.actor_url = v.actor_url AND
+                                                                  l.link_url = v.link_url
                                        WHERE v.next_due_at <= $1""",
                                     now)
 

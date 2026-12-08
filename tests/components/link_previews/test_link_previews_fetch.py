@@ -7,6 +7,8 @@ import pytest
 from bs4 import BeautifulSoup
 from unittest.mock import AsyncMock, patch
 from profed.components.link_previews import fetch
+from profed.components.link_previews.config import cfg
+from profed.http.client import ResponseTooLarge
 
 
 LINK = "https://news.example/a"
@@ -299,5 +301,26 @@ async def test_a_followed_announcement_is_asked_unconditionally(component):
 async def test_a_fetch_that_raises_is_a_failure(component):
     with patch("profed.components.link_previews.fetch.HttpClient.get",
                AsyncMock(side_effect=httpx.ConnectError("nope"))):
+        assert (await fetch.perform(LINK)).state == "failed"
+
+
+@pytest.mark.asyncio
+async def test_a_fetch_carries_the_configured_size_limit(component):
+    seen = {}
+
+    async def answer(url, **arguments):
+        seen.update(arguments)
+        return a_response(200, a_page())
+
+    with patch("profed.components.link_previews.fetch.HttpClient.get", AsyncMock(side_effect=answer)):
+        await fetch.perform(LINK)
+
+    assert seen["max_bytes"] == cfg["max_bytes"]
+
+
+@pytest.mark.asyncio
+async def test_a_body_over_the_limit_is_a_failure(component):
+    with patch("profed.components.link_previews.fetch.HttpClient.get",
+               AsyncMock(side_effect=ResponseTooLarge("too much"))):
         assert (await fetch.perform(LINK)).state == "failed"
 
