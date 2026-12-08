@@ -88,7 +88,7 @@ class _Storage(BaseStorage):
                                     (actor_url,
                                      link_url,
                                      state,
-                                     cyrle,
+                                     cycle,
                                      checked_at,
                                      stable_since,
                                      next_due_at,
