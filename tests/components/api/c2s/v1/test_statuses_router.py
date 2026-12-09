@@ -1179,7 +1179,10 @@ def test_the_note_declares_the_term_it_uses_for_the_filename(client, fake_bus):
     _post_with_media(client, ["m1"], [_media_row("m1", filename="bild.jpg")])
 
     context = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]["@context"]
-    assert {"profed": "https://profed.social/ns#", "filename": "profed:filename"} in context
+    terms = next(entry for entry in context if isinstance(entry, dict))
+
+    assert terms["profed"] == "https://profed.social/ns#"
+    assert terms["filename"] == "profed:filename"
 
 
 def test_a_status_without_media_federates_no_attachment(client, fake_bus):
@@ -1197,4 +1200,38 @@ def test_more_media_than_allowed_is_refused(client, fake_bus):
 
     assert response.status_code == 422
     assert fake_bus.topic("raw_activities").published == []
+
+
+def test_create_status_federates_the_sensitive_flag(client, fake_bus):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
+        client.post("/statuses", json={"status": "hi", "sensitive": True})
+
+    obj = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]
+    assert obj["sensitive"] is True
+
+
+def test_a_content_warning_federates_as_sensitive(client, fake_bus):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
+        client.post("/statuses", json={"status": "hi", "spoiler_text": "CW"})
+
+    obj = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]
+    assert obj["sensitive"] is True
+
+
+def test_an_ordinary_post_carries_no_sensitive_flag(client, fake_bus):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
+        client.post("/statuses", json={"status": "hi"})
+
+    obj = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]
+    assert "sensitive" not in obj
+
+
+def test_the_note_declares_the_sensitive_term_in_its_context(client, fake_bus):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
+        client.post("/statuses", json={"status": "hi", "sensitive": True})
+
+    obj = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]
+    terms = next(entry for entry in obj["@context"] if isinstance(entry, dict))
+
+    assert terms["sensitive"] == "https://www.w3.org/ns/activitystreams#sensitive"
 

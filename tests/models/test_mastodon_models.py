@@ -502,3 +502,55 @@ def test_a_media_file_is_offered_as_the_embed_url():
 
     assert card["embed_url"] == "https://archive.test/f.mp4"
 
+
+def test_from_activity_carries_the_content_warning():
+    activity = {"actor": "https://r.example/actors/dave",
+                "id": "https://r.example/notes/1#create",
+                "object": {"id": "https://r.example/notes/1",
+                           "content": "hi",
+                           "summary": "Spoiler zur Folge",
+                           "sensitive": True}}
+
+    status = Status.from_activity(activity, id="42")
+
+    assert status.spoiler_text == "Spoiler zur Folge"
+    assert status.sensitive is True
+
+
+def test_from_activity_marks_sensitive_media_without_a_warning():
+    activity = {"actor": "https://r.example/actors/dave", "object": {"content": "hi", "sensitive": True}}
+
+    status = Status.from_activity(activity, id="42")
+
+    assert status.sensitive is True
+    assert status.spoiler_text == ""
+
+
+def test_from_activity_leaves_an_ordinary_post_unmarked():
+    status = Status.from_activity({"actor": "https://r.example/actors/dave", "object": {"content": "hi"}}, id="42")
+
+    assert status.sensitive is False
+    assert status.spoiler_text == ""
+
+
+def test_a_content_warning_arrives_as_plain_text():
+    activity = {"actor": "https://r.example/actors/dave",
+                "object": {"content": "hi", "summary": "<b>Spoiler</b> <script>x</script>"}}
+
+    assert Status.from_activity(activity, id="42").spoiler_text == "Spoiler"
+
+
+def test_a_summary_that_is_not_text_is_no_warning():
+    activity = {"actor": "https://r.example/actors/dave", "object": {"content": "hi", "summary": {"de": "Spoiler"}}}
+
+    assert Status.from_activity(activity, id="42").spoiler_text == ""
+
+
+def test_a_boost_without_an_embedded_object_carries_no_warning():
+    activity = {"actor": "https://r.example/actors/dave", "object": "https://r.example/notes/1"}
+
+    status = Status.from_activity(activity, id="42")
+
+    assert status.spoiler_text == ""
+    assert status.sensitive is False
+

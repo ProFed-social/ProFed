@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 
+import pytest
+from pydantic import ValidationError
 from profed.models.activity_pub.activity_streams import ActivityStreamsObject, AnnounceReference, ReplyToReference
 from profed.models.activity_pub.object import Note
 from profed.models.activity_pub.person import Person
@@ -200,4 +202,14 @@ def test_nesting_below_the_direct_level_is_left_to_reprocessing():
                                  "type": "Note",
                                  "inReplyTo": "https://x.example/deep-parent"}})
     assert create.referenced_objects() == set()
+
+
+def test_a_note_carries_the_sensitive_flag_as_a_declared_field():
+    assert _note(sensitive=True).sensitive is True
+    assert _note().sensitive is None
+
+
+def test_a_sensitive_flag_that_is_not_a_boolean_is_refused():
+    with pytest.raises(ValidationError):
+        _note(sensitive="vielleicht")
 

@@ -152,6 +152,7 @@ async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(curr
                     attributedTo=actor_url,
                     content=content,
                     summary=sanitize_html(body.spoiler_text) or None,
+                    sensitive=body.sensitive or bool(body.spoiler_text) or None,
                     inReplyTo=in_reply_to["url"] if in_reply_to else None,
                     published=datetime.now(timezone.utc).isoformat(),
                     attachment=await attachments(),

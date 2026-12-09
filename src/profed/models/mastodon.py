@@ -9,7 +9,7 @@ from typing import Any
 from .media_object import MediaKind
 from .resume import Resume
 from profed.identity import account_id, heuristic_acct
-from profed.sanitize import sanitize_html
+from profed.sanitize import sanitize_html, strip_tags
 
 
 class Account(BaseModel):
@@ -267,6 +267,10 @@ class Status(BaseModel):
             o = activity.get("object", {})
             return {} if isinstance(o, str) else o
 
+        def warning(obj):
+            summary = obj.get("summary")
+            return strip_tags(summary).strip() if isinstance(summary, str) else ""
+
         def create_status(cls, id, account, activity, obj):
             tag = obj.get("tag", [])
             mentions = mentions_from_tag(tag)
@@ -274,6 +278,8 @@ class Status(BaseModel):
                        account=account,
                        created_at=obj.get("published", "1970-01-01T00:00:00.000Z"),
                        in_reply_to_id=_href(obj.get("inReplyTo")),
+                       sensitive=obj.get("sensitive") is True,
+                       spoiler_text=warning(obj),
                        visibility=_visibility(obj, activity, mentions),
                        uri=activity.get("id", ""),
                        url=_href(obj.get("url")) or activity.get("id", ""),
