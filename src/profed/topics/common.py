@@ -23,6 +23,10 @@ def validate_payload(model: Type[BaseModel],
         return None
 
 
+def resolution_states() -> set:
+    return {"attempting", "succeeded", "failed", "not_found", "tombstone"}
+
+
 def validate_verb(event_type: str, known_verbs: set, topic_name: str) -> bool:
     if event_type in known_verbs:
         return True
@@ -86,26 +90,19 @@ class MeLinkEvent(BaseModel):
 
 class LinkPreviewEvent(BaseModel):
     model_config = ConfigDict(extra="allow")
-    cycle: int = Field(ge=0, default=0)
     checked_at: str = Field(min_length=1)
     stable_since: str = Field(min_length=1)
-    failures: int = 0
     card: Optional[Dict] = None
     last_modified: Optional[str] = None
     etag: Optional[str] = None
     content_hash: Optional[str] = None
 
 
-class LinkPreviewClaimEvent(BaseModel):
+class RefreshResolutionEvent(BaseModel):
     model_config = ConfigDict(extra="allow")
-    cycle: int = Field(ge=0)
-    attempt: int = Field(ge=0)
-
-
-class MeLinkClaimEvent(BaseModel):
-    model_config = ConfigDict(extra="allow")
-    cycle: int = Field(ge=0)
-    attempt: int = Field(ge=0)
+    cycle: int = Field(ge=0, default=0)
+    attempt: int = Field(ge=0, default=0)
+    next_due_at: Optional[str] = None
 
 
 class ServerObservationEvent(BaseModel):
@@ -118,7 +115,6 @@ class ServerUpdateEvent(BaseModel):
     model_config = ConfigDict(extra="allow")
     checked_at: str = Field(min_length=1)
     stable_since: str = Field(min_length=1)
-    failures: int = 0
     software: Optional[str] = None
     features: List[str] = Field(default_factory=list)
     last_modified: Optional[str] = None

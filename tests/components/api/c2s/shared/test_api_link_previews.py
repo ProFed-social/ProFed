@@ -117,9 +117,9 @@ async def test_a_page_that_is_gone_takes_the_card_away(cards, fake_bus):
 
 
 @pytest.mark.asyncio
-async def test_a_given_up_link_takes_the_card_away(cards, fake_bus):
+async def test_a_link_without_anything_to_show_takes_the_card_away(cards, fake_bus):
     fake_bus.topic("link_previews").messages = [a_message("fetched", a_result(card=a_card()), 1),
-                                                a_message("lost", a_result(failures=3), 2)]
+                                                a_message("absent", a_result(), 2)]
 
     await projection.rebuild()
 
@@ -137,9 +137,9 @@ async def test_a_link_nobody_posts_any_more_takes_the_card_away(cards, fake_bus)
 
 
 @pytest.mark.asyncio
-async def test_a_failed_check_leaves_the_card_alone(cards, fake_bus):
+async def test_the_verbs_of_the_round_before_do_not_disturb_the_card(cards, fake_bus):
     fake_bus.topic("link_previews").messages = [a_message("fetched", a_result(card=a_card()), 1),
-                                                a_message("unreachable", a_result(failures=1), 2),
+                                                a_message("unreachable", a_result(), 2),
                                                 a_message("unchanged", a_result(), 3)]
 
     await projection.rebuild()

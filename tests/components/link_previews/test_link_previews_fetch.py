@@ -121,9 +121,12 @@ def test_a_card_carries_the_url_it_was_read_from(component):
     assert card is not None and card["url"] == "https://news.example/a?utm=1"
 
 
-def test_a_missing_page_is_gone(component):
-    assert fetch.classify(a_response(404), None).state == "gone"
-    assert fetch.classify(a_response(410), None).state == "gone"
+def test_a_missing_page_is_not_found(component):
+    assert fetch.classify(a_response(404), None).state == "not_found"
+
+
+def test_a_page_that_is_gone_for_good_is_a_tombstone(component):
+    assert fetch.classify(a_response(410), None).state == "tombstone"
 
 
 def test_an_unmodified_page_reports_no_card(component):
@@ -135,6 +138,14 @@ def test_an_unmodified_page_reports_no_card(component):
 def test_a_server_error_is_a_failure(component):
     assert fetch.classify(a_response(500), None).state == "failed"
     assert fetch.classify(a_response(403), None).state == "failed"
+
+
+def test_a_failure_carries_the_pause_the_server_asked_for(component):
+    assert fetch.classify(a_response(429, headers={"retry-after": "120"}), None).retry_after == "120"
+
+
+def test_an_answer_that_came_through_asks_for_no_pause(component):
+    assert fetch.classify(a_response(markup=a_page()), None).retry_after is None
 
 
 def test_a_read_page_carries_its_validators_and_a_body_hash(component):

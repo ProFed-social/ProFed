@@ -30,6 +30,7 @@ def validate_me_links_snapshot_item(item) -> Optional[Dict]:
 
 
 topic = {"name": "me_links",
+         "verbs": ME_LINK_STATES,
          "validate": validate_me_links_event,
          "snapshot_validate": validate_me_links_snapshot_item}
 

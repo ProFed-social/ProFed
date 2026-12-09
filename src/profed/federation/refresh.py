@@ -2,14 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from datetime import datetime, timedelta
-from email.utils import parsedate_to_datetime
-
-
-def parse_http_date(value) -> datetime | None:
-    try:
-        return parsedate_to_datetime(value) if value else None
-    except (TypeError, ValueError):
-        return None
+from profed.http.dates import parse_http_date
 
 
 def modified_at(row: dict, now: datetime) -> datetime:

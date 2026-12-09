@@ -6,7 +6,7 @@ from profed.topics.common import LinkPreviewEvent, validate_payload, validate_ve
 
 
 def check_states() -> set:
-    return {"fetched", "absent", "gone", "unreachable", "lost"}
+    return {"fetched", "absent", "gone"}
 
 
 def preview_states() -> set:
@@ -25,6 +25,7 @@ def validate_link_previews_snapshot_item(item) -> Optional[Dict]:
 
 
 topic = {"name": "link_previews",
+         "verbs": preview_states(),
          "validate": validate_link_previews_event,
          "snapshot_validate": validate_link_previews_snapshot_item}
 

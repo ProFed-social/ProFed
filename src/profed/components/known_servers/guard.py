@@ -3,7 +3,7 @@
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from profed.core.workers import jittered_sleep
 from .storage import storage
 from .worker import is_ours, workers
@@ -12,26 +12,17 @@ from .worker import is_ours, workers
 logger = logging.getLogger(__name__)
 
 
-async def submit_unchecked() -> int:
+async def submit_due(config: dict, now: datetime) -> int:
     def do_submit(rows):
         return len([workers().submit(row["host"], row["host"]) for row in rows])
 
     return do_submit((row
-                      for row in await (await storage()).unchecked()
-                      if not is_ours(row["host"])))
-
-
-async def visit_due(now: datetime) -> int:
-    def do_submit(rows):
-        return len([workers().submit(row["host"], row["host"]) for row in rows])
-
-    return do_submit((row
-                      for row in await (await storage()).due(now)
+                      for row in await (await storage()).due(now, timedelta(seconds=float(config.get("lease", 300))))
                       if not is_ours(row["host"])))
 
 
 async def sweep(config: dict) -> int:
-    return await submit_unchecked() + await visit_due(datetime.now(timezone.utc))
+    return await submit_due(config, datetime.now(timezone.utc))
 
 
 async def watch(config: dict, sleep=jittered_sleep) -> None:

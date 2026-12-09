@@ -25,9 +25,7 @@ async def forget(object_id: str, payload: dict) -> None:
 
 
 def handlers() -> dict:
-    return {**{state: forget for state in check_states() - {"fetched", "unchanged", "unreachable"}},
-            "fetched": remember,
-            "deleted": forget}
+    return {**{state: forget for state in check_states() - {"fetched"}}, "fetched": remember, "deleted": forget}
 
 
 handle_events, rebuild, _ = build_projection(topic=topic,

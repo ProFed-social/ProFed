@@ -19,22 +19,34 @@ def configure(config: dict) -> None:
     _config = config
 
 
-async def claim(object_url: str, collection_url: str, attempt: int) -> bool:
+async def claim(object_url: str, collection_url: str, cycle: int, attempt: int) -> bool:
     async with message_bus().topic("reactions_resolution").publish() as publish:
         return await publish(event_type="attempting",
                              object_id=object_url,
                              payload={"object_url": object_url,
                                       "collection_url": collection_url,
+                                      "cycle": cycle,
                                       "attempt": attempt},
-                             message_id=claim_id(object_url, attempt)) is not None
+                             message_id=claim_id(object_url, cycle, attempt)) is not None
+
+
+def next_round(state: str, cycle: int, attempt: int) -> tuple:
+    return ((cycle, attempt + 1)
+            if state in ("attempting", "failed") else
+            (cycle + 1, 0)
+            if state else
+            (0, 0))
 
 
 async def _on_requested(object_id: str, payload: dict) -> None:
+    async def taken(row: dict, cycle: int, attempt: int) -> None:
+        if await claim(row["object_url"], row["collection_url"], cycle, attempt):
+            await worker.enqueue(row["object_url"], row["collection_url"], cycle, attempt)
+
     for row in await (await storage()).due(payload["object_urls"],
                                            datetime.now(timezone.utc),
                                            _config["lease"]):
-        if await claim(row["object_url"], row["collection_url"], row["attempt"]):
-            await worker.enqueue(row["object_url"], row["collection_url"], row["attempt"])
+        await taken(row, *next_round(row["state"], row["cycle"], row["attempt"]))
 
 
 handle_events, rebuild, _ = build_projection(topic=reaction_refresh,

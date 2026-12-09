@@ -8,62 +8,81 @@ from profed.components.known_servers import guard, worker
 
 NOW = datetime(2026, 9, 13, 12, 0, tzinfo=timezone.utc)
 
+CONFIG = {"lease": 300.0}
 
-@pytest.mark.asyncio
-async def test_a_host_without_a_check_is_submitted(component):
-    await component.remember_host("a.test")
-
-    assert await guard.submit_unchecked() == 1
-    assert worker.workers().submitted == ["a.test"]
+HOST = "a.test"
 
 
-@pytest.mark.asyncio
-async def test_a_host_that_was_checked_is_not_submitted_again(component):
-    await component.remember_host("a.test")
-    await component.record_check("a.test", NOW, NOW, NOW + timedelta(days=1), 0, None, None, None)
+async def _claim(component, state, next_due_at, logged_at=NOW, host=HOST):
+    await component.record_resolution(host, 0, 0, "attempting", logged_at, None)
 
-    assert await guard.submit_unchecked() == 0
+    if state != "attempting":
+        await component.record_resolution(host, 0, 0, state, logged_at, next_due_at)
 
 
 @pytest.mark.asyncio
-async def test_a_due_host_is_submitted(component):
-    await component.remember_host("a.test")
-    await component.record_check("a.test", NOW, NOW, NOW, 0, None, None, None)
+async def test_a_host_nobody_looked_at_yet_is_submitted(component):
+    await component.remember_host(HOST)
 
-    assert await guard.visit_due(NOW) == 1
-    assert worker.workers().submitted == ["a.test"]
+    assert await guard.submit_due(CONFIG, NOW) == 1
+    assert worker.workers().submitted == [HOST]
 
 
 @pytest.mark.asyncio
-async def test_a_host_that_is_not_due_stays_alone(component):
-    await component.remember_host("a.test")
-    await component.record_check("a.test", NOW, NOW, NOW + timedelta(days=1), 0, None, None, None)
+async def test_a_host_that_waits_for_its_turn_is_not_submitted_again(component):
+    await component.remember_host(HOST)
+    await _claim(component, "succeeded", NOW + timedelta(days=1))
 
-    assert await guard.visit_due(NOW) == 0
+    assert await guard.submit_due(CONFIG, NOW) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_host_whose_turn_has_come_is_submitted(component):
+    await component.remember_host(HOST)
+    await _claim(component, "succeeded", NOW)
+
+    assert await guard.submit_due(CONFIG, NOW) == 1
+    assert worker.workers().submitted == [HOST]
+
+
+@pytest.mark.asyncio
+async def test_a_host_somebody_is_checking_is_left_alone(component):
+    await component.remember_host(HOST)
+    await _claim(component, "attempting", None, logged_at=NOW - timedelta(seconds=10))
+
+    assert await guard.submit_due(CONFIG, NOW) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_check_nobody_finished_is_submitted_again(component):
+    await component.remember_host(HOST)
+    await _claim(component, "attempting", None, logged_at=NOW - timedelta(hours=1))
+
+    assert await guard.submit_due(CONFIG, NOW) == 1
 
 
 @pytest.mark.asyncio
 async def test_a_lost_host_is_never_submitted_again(component):
-    await component.remember_host("a.test")
-    await component.record_check("a.test", NOW, NOW, NOW - timedelta(days=1), 3, None, None, None)
-    await component.forget_host("a.test")
+    await component.remember_host(HOST)
+    await _claim(component, "failed", NOW - timedelta(days=1))
+    await component.forget_host(HOST)
 
-    assert await guard.sweep({}) == 0
+    assert await guard.sweep(CONFIG) == 0
 
 
 @pytest.mark.asyncio
 async def test_our_own_host_is_never_submitted(component):
     await component.remember_host("example.com")
 
-    assert await guard.submit_unchecked() == 0
+    assert await guard.submit_due(CONFIG, NOW) == 0
     assert worker.workers().submitted == []
 
 
 @pytest.mark.asyncio
-async def test_our_own_host_is_not_visited_when_due(component):
+async def test_our_own_host_is_not_submitted_when_its_turn_has_come(component):
     await component.remember_host("example.com")
-    await component.record_check("example.com", NOW, NOW, NOW - timedelta(days=1), 0, None, None, None)
+    await _claim(component, "succeeded", NOW - timedelta(days=1), host="example.com")
 
-    assert await guard.visit_due(NOW) == 0
+    assert await guard.submit_due(CONFIG, NOW) == 0
     assert worker.workers().submitted == []
 

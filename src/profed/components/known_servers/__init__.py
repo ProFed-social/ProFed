@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+from . import claims
 from . import projection
 from . import worker
 from .guard import watch
@@ -16,14 +17,13 @@ using_schemata = ["known_servers"]
 
 async def KnownServers(config: dict) -> None:
     worker.configure(config)
-    projection.configure(config)
 
     await init_storage(config)
     await (await _storage()).ensure_schema()
-    await projection.rebuild()
-    logger.info("known_servers: projection rebuilt, tailing")
+    await asyncio.gather(projection.rebuild(), claims.rebuild())
+    logger.info("known_servers: projections rebuilt, tailing")
 
     worker.workers().start()
 
-    await asyncio.gather(projection.handle_events(), watch(config))
+    await asyncio.gather(projection.handle_events(), claims.handle_events(), watch(config))
 

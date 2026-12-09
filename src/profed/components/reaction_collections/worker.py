@@ -5,6 +5,7 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
+from typing import Optional
 from profed.core.message_bus import message_bus
 from profed.http.client import HttpClient
 from profed.http.retry import due_at
@@ -36,9 +37,11 @@ def message_id_of(reaction_url: str) -> uuid.UUID:
     return uuid.uuid5(uuid.NAMESPACE_URL, reaction_url)
 
 
-async def _document(url: str) -> dict:
-    response = await HttpClient().get(url, headers={"Accept": ACCEPT})
-    return response.json()
+async def _document(url: str) -> tuple:
+    response = await HttpClient().get(url, headers={"Accept": ACCEPT}, raise_for_status=False)
+    return (fetch.classify(response),
+            response.json() if response.is_success else {},
+            fetch.retry_hint(response))
 
 
 async def _hand_on(reaction: dict) -> None:
@@ -49,8 +52,12 @@ async def _hand_on(reaction: dict) -> None:
                            message_id_of(reaction["id"]))
 
 
-async def _read(object_url: str, collection_url: str) -> int:
-    collection = await _document(collection_url)
+async def _read(object_url: str, collection_url: str) -> tuple:
+    state, collection, asked = await _document(collection_url)
+
+    if state != "succeeded":
+        return (state, 0, asked)
+
     items, following = fetch.start_of(collection)
     total = fetch.total_of(collection)
     seen = 0
@@ -63,47 +70,58 @@ async def _read(object_url: str, collection_url: str) -> int:
         pages += 1
 
         if following is None or fetch.enough(seen, pages, total, _config["max_pages"]):
-            return seen
+            return ("succeeded", seen, None)
 
-        items, following = fetch.page_of(await _document(following))
+        state, document, asked = await _document(following)
+
+        if state != "succeeded":
+            return ("failed", seen, asked)
+
+        items, following = fetch.page_of(document)
 
 
-async def _report(state: str, object_url: str, next_due_at: datetime, attempt: int) -> None:
+async def _report(state: str, object_url: str, next_due_at: Optional[datetime], cycle: int, attempt: int) -> None:
     async with message_bus().topic("reactions_resolution").publish() as publish:
         await publish(event_type=state,
                       object_id=object_url,
                       payload={"object_url": object_url,
+                               "cycle": cycle,
                                "attempt": attempt,
-                               "next_due_at": next_due_at.isoformat()})
+                               "next_due_at": next_due_at.isoformat() if next_due_at is not None else None})
 
 
-async def _done(object_url: str, now: datetime) -> None:
-    await _report("succeeded", object_url, now + _config["refresh_after"], 0)
+def _next_due_at(state: str, now: datetime) -> Optional[datetime]:
+    return None if state == "tombstone" else now + _config["refresh_after"]
 
 
-async def _failed(object_url: str, attempt: int, now: datetime) -> None:
-    await _report("failed", object_url, due_at(now, attempt + 1, _config), attempt + 1)
+async def _failed(object_url: str, cycle: int, attempt: int, now: datetime, asked=None) -> None:
+    await _report("failed", object_url, due_at(now, attempt + 1, _config, asked), cycle, attempt)
 
 
-async def refresh(object_url: str, collection_url: str, attempt: int = 0) -> None:
+async def _settled(state: str, object_url: str, cycle: int, attempt: int, now: datetime, asked) -> None:
+    await (_failed(object_url, cycle, attempt, now, asked)
+           if state == "failed" else
+           _report(state, object_url, _next_due_at(state, now), cycle, 0))
+
+
+async def refresh(object_url: str, collection_url: str, cycle: int = 0, attempt: int = 0) -> None:
     now = _now()
     try:
-        logger.info("reaction_collections: read %d entries for %s",
-                    await _read(object_url, collection_url),
-                    object_url)
+        state, seen, asked = await _read(object_url, collection_url)
     except Exception:
         logger.warning("reaction_collections: could not read the reactions of %s", object_url, exc_info=True)
-        await _failed(object_url, attempt, now)
+        await _failed(object_url, cycle, attempt, now)
     else:
-        await _done(object_url, now)
+        logger.info("reaction_collections: read %d entries for %s and got %s", seen, object_url, state)
+        await _settled(state, object_url, cycle, attempt, now, asked)
 
 
-async def enqueue(object_url: str, collection_url: str, attempt: int = 0) -> None:
+async def enqueue(object_url: str, collection_url: str, cycle: int = 0, attempt: int = 0) -> None:
     try:
-        _queue.put_nowait((object_url, collection_url, attempt))
+        _queue.put_nowait((object_url, collection_url, cycle, attempt))
     except asyncio.QueueFull:
         logger.warning("reaction_collections: queue is full, dropping %s", object_url)
-        await _failed(object_url, attempt, _now())
+        await _failed(object_url, cycle, attempt, _now())
 
 
 async def run() -> None:

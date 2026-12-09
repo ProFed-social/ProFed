@@ -9,17 +9,10 @@ from profed.topics.me_links_topic import CHECK_STATES
 
 NOW = datetime(2026, 8, 30, 12, 0, tzinfo=timezone.utc)
 
-CONFIG = {"min_wait": timedelta(days=1), "max_wait": timedelta(days=30), "ramp": timedelta(days=90)}
-
 ACTOR = "https://p.test/users/alice"
 PROFILE = "https://p.test/@alice"
 LINK = "https://a.test/"
 EDGE = f"{ACTOR}|{LINK}"
-
-
-@pytest.fixture(autouse=True)
-def configured():
-    projection.configure(dict(CONFIG))
 
 
 def _payload(checked_at=NOW, stable_since=NOW, **rest):
@@ -61,17 +54,26 @@ async def test_the_freshness_headers_are_kept(component):
 
 
 @pytest.mark.asyncio
-async def test_a_fresh_page_is_due_after_the_minimum(component):
+async def test_the_row_carries_no_schedule_of_its_own(component):
     await projection._checked("verified")(EDGE, _payload())
 
-    assert (await component.verification(ACTOR, LINK))["next_due_at"] == NOW + timedelta(days=1)
+    assert set(await component.verification(ACTOR, LINK)) == {"actor_url",
+                                                              "link_url",
+                                                              "state",
+                                                              "checked_at",
+                                                              "stable_since",
+                                                              "last_modified",
+                                                              "etag",
+                                                              "content_hash"}
 
 
 @pytest.mark.asyncio
-async def test_a_stable_page_is_due_much_later(component):
+async def test_the_time_of_the_look_and_the_age_of_the_page_are_kept(component):
     await projection._checked("verified")(EDGE, _payload(stable_since=NOW - timedelta(days=60)))
 
-    assert (await component.verification(ACTOR, LINK))["next_due_at"] > NOW + timedelta(days=15)
+    stored = await component.verification(ACTOR, LINK)
+
+    assert (stored["checked_at"], stored["stable_since"]) == (NOW, NOW - timedelta(days=60))
 
 
 @pytest.mark.asyncio
@@ -108,15 +110,8 @@ def test_the_deletion_has_a_handler():
 
 
 @pytest.mark.asyncio
-async def test_the_round_of_the_event_reaches_the_row(component):
+async def test_a_round_in_an_older_event_is_simply_ignored(component):
     await projection._checked("verified")(EDGE, dict(_payload(), cycle=4))
 
-    assert (await component.verification(ACTOR, LINK))["cycle"] == 4
-
-
-@pytest.mark.asyncio
-async def test_an_event_from_before_the_rounds_counts_as_the_first(component):
-    await projection._checked("verified")(EDGE, _payload())
-
-    assert (await component.verification(ACTOR, LINK))["cycle"] == 0
+    assert "cycle" not in await component.verification(ACTOR, LINK)
 

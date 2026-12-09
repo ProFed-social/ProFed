@@ -4,14 +4,22 @@
 import uuid
 from typing import Optional, Dict
 from profed.core.message_bus.source_key import source_key
-from profed.topics.common import AccountResolutionEvent, validate_payload, validate_verb
+from profed.topics.common import AccountResolutionEvent, resolution_states, validate_payload, validate_verb
 
 
-REQUEST_STATES = {"attempting", "request_succeeded", "request_failed", "request_not_found", "request_tombstone"}
+def request_states() -> set:
+    def named(state) -> str:
+        return state if state == "attempting" else f"request_{state}"
 
-PROCESS_STATES = {"resolved", "unresolved"}
+    return {named(state) for state in resolution_states()}
 
-ACCOUNT_RESOLUTION_STATES = REQUEST_STATES | PROCESS_STATES
+
+def process_states() -> set:
+    return {"resolved", "unresolved"}
+
+
+def account_resolution_states() -> set:
+    return request_states() | process_states()
 
 
 def request_id(source: str, sequence_id: int, kind: str, ordinal: int, attempt: int, state: str) -> uuid.UUID:
@@ -24,7 +32,7 @@ def process_id(source: str, sequence_id: int) -> uuid.UUID:
 
 def validate_account_resolution_event(event_type: str, payload: Dict) -> Optional[Dict]:
     return (validate_payload(AccountResolutionEvent, payload, "account_resolution")
-            if validate_verb(event_type, ACCOUNT_RESOLUTION_STATES, "account_resolution") else
+            if validate_verb(event_type, account_resolution_states(), "account_resolution") else
             None)
 
 
@@ -33,6 +41,7 @@ def validate_account_resolution_snapshot_item(item) -> Optional[Dict]:
 
 
 topic = {"name": "account_resolution",
+         "verbs": account_resolution_states(),
          "validate": validate_account_resolution_event,
          "snapshot_validate": validate_account_resolution_snapshot_item}
 

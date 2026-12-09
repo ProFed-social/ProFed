@@ -4,6 +4,7 @@
 from datetime import datetime
 from profed.core.persistence.projections import build_projection, with_emitted_at, with_event_type
 from profed.topics import reactions_resolution
+from profed.topics.common import resolution_states
 from profed.util import noop
 from .storage import storage
 
@@ -17,6 +18,7 @@ async def _on_state(event_type: str, object_id: str, payload: dict, emitted_at: 
                                    event_type,
                                    emitted_at,
                                    _due_at(payload),
+                                   payload.get("cycle", 0),
                                    payload.get("attempt", 0))
 
 
@@ -29,8 +31,6 @@ handle_events, rebuild, _ = build_projection(topic=reactions_resolution,
                                              rebuild_finished=_rebuild_finished,
                                              on_snapshot_item=noop,
                                              on_message_type={state: _on_state
-                                                              for state in ("attempting",
-                                                                            "succeeded",
-                                                                            "failed")},
+                                                              for state in resolution_states()},
                                              event_handler_signature=with_event_type & with_emitted_at)
 

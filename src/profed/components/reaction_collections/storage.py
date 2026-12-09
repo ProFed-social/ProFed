@@ -23,6 +23,7 @@ class _Storage(BaseStorage):
                                      state       TEXT        NOT NULL,
                                      checked_at  TIMESTAMPTZ NOT NULL,
                                      next_due_at TIMESTAMPTZ NOT NULL,
+                                     cycle       INT         NOT NULL DEFAULT 0,
                                      attempt     INT         NOT NULL DEFAULT 0,
                                      PRIMARY KEY (object_url))""")
 
@@ -50,6 +51,8 @@ class _Storage(BaseStorage):
             SELECT
                 c.object_url,
                 c.collection_url,
+                COALESCE(i.state, '') AS state,
+                COALESCE(i.cycle, 0) AS cycle,
                 COALESCE(i.attempt, 0) AS attempt
             FROM
                 reaction_collections.collection AS c LEFT JOIN
@@ -58,7 +61,7 @@ class _Storage(BaseStorage):
                 c.object_url = ANY($1::text[]) AND
                 (i.object_url IS NULL OR
                  (i.state = 'attempting' AND i.checked_at < $2::timestamptz - $3::interval) OR
-                 (i.state <> 'attempting' AND i.next_due_at <= $2::timestamptz))""",
+                 (i.state NOT IN ('attempting', 'tombstone') AND i.next_due_at <= $2::timestamptz))""",
                                     object_urls,
                                     now,
                                     lease)
@@ -68,17 +71,19 @@ class _Storage(BaseStorage):
                      state: str,
                      checked_at: datetime,
                      next_due_at: Optional[datetime],
+                     cycle: int,
                      attempt: int) -> None:
         await self.execute("""INSERT INTO
                                   reaction_collections.inspection
-                                      (object_url, state, checked_at, next_due_at, attempt)
+                                      (object_url, state, checked_at, next_due_at, cycle, attempt)
                               VALUES
-                                  ($1, $2, $3::timestamptz, COALESCE($4::timestamptz, $3::timestamptz), $5)
+                                  ($1, $2, $3::timestamptz, COALESCE($4::timestamptz, $3::timestamptz), $5, $6)
                               ON CONFLICT (object_url) DO UPDATE
                                   SET
                                       state = EXCLUDED.state,
                                       checked_at = EXCLUDED.checked_at,
                                       next_due_at = EXCLUDED.next_due_at,
+                                      cycle = EXCLUDED.cycle,
                                       attempt = EXCLUDED.attempt
                                   WHERE
                                       reaction_collections.inspection.checked_at <= EXCLUDED.checked_at""",
@@ -86,6 +91,7 @@ class _Storage(BaseStorage):
                            state,
                            checked_at,
                            next_due_at,
+                           cycle,
                            attempt)
 
 

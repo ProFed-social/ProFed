@@ -11,6 +11,7 @@ from profed.topics import (account_resolution_topic,
                            incoming_activities_topic,
                            instance_topic,
                            known_accounts_topic,
+                           known_server_resolution_topic,
                            known_servers_topic,
                            link_preview_resolution_topic,
                            link_previews_topic,
@@ -45,6 +46,7 @@ followers = followers_topic.topic
 incoming_activities = incoming_activities_topic.topic
 instance = instance_topic.topic
 known_accounts = known_accounts_topic.topic
+known_server_resolution = known_server_resolution_topic.topic
 known_servers = known_servers_topic.topic
 link_preview_resolution = link_preview_resolution_topic.topic
 link_previews = link_previews_topic.topic
@@ -80,6 +82,7 @@ def names():
             incoming_activities["name"],
             instance["name"],
             known_accounts["name"],
+            known_server_resolution["name"],
             known_servers["name"],
             link_preview_resolution["name"],
             link_previews["name"],

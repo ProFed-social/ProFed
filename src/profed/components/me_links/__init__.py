@@ -20,7 +20,6 @@ using_schemata = ["me_links"]
 
 async def MeLinks(config: dict) -> None:
     worker.configure(config)
-    projection.configure(config)
 
     await init_storage(config)
     store = await _storage()

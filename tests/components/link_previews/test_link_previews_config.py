@@ -24,7 +24,10 @@ def test_the_waiting_times_become_durations():
     assert parsed["max_wait"] == timedelta(days=30)
     assert parsed["ramp"] == timedelta(days=180)
     assert parsed["absent_wait"] == timedelta(days=1)
-    assert parsed["claim_timeout"] == timedelta(minutes=5)
+
+
+def test_a_claim_is_leased_for_the_time_the_other_components_use():
+    assert parse({}, a_database())["lease"] == 300.0
 
 
 def test_a_card_is_looked_at_again_sooner_than_a_profile_page():
@@ -45,8 +48,7 @@ def test_every_waiting_time_can_be_configured_in_seconds():
                     "max_wait": "600",
                     "ramp_days": "7",
                     "absent_wait": "120",
-                    "claim_timeout": "30",
-                    "give_up_after": "2",
+                    "lease": "30",
                     "sweep_interval": "90"},
                    a_database())
 
@@ -54,8 +56,12 @@ def test_every_waiting_time_can_be_configured_in_seconds():
     assert parsed["max_wait"] == timedelta(seconds=600)
     assert parsed["ramp"] == timedelta(days=7)
     assert parsed["absent_wait"] == timedelta(seconds=120)
-    assert parsed["claim_timeout"] == timedelta(seconds=30)
-    assert (parsed["give_up_after"], parsed["sweep_interval"]) == (2, 90.0)
+    assert (parsed["lease"], parsed["sweep_interval"]) == (30.0, 90.0)
+
+
+def test_the_retry_values_are_left_to_the_shared_defaults():
+    assert set(parse({}, a_database())) & {"initial_retry", "max_total"} == set()
+    assert parse({"max_total": "600"}, a_database())["max_total"] == "600"
 
 
 def test_the_known_refusers_are_there_without_configuration():

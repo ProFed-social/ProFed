@@ -5,7 +5,10 @@ import logging
 from datetime import datetime, timezone
 from profed.core.message_bus import message_bus
 from profed.core.workers import KeyedWorkers
-from profed.topics.link_preview_resolution_topic import claim_id
+from profed.federation.refresh import due_at as refresh_due_at
+from profed.http.retry import due_at as retry_due_at, exhausted, leased
+from profed.topics.common import resolution_states
+from profed.topics.link_preview_resolution_topic import resolution_id
 from . import fetch
 from .config import cfg
 from .storage import storage
@@ -28,20 +31,45 @@ async def publish(event_type: str, link_url: str, payload: dict) -> None:
         await emit(event_type=event_type, object_id=link_url, payload=payload)
 
 
-async def claimed(link_url: str, cycle: int, attempt: int) -> bool:
+async def resolved(state: str, link_url: str, cycle: int, attempt: int, next_due_at=None) -> bool:
     async with message_bus().topic("link_preview_resolution").publish() as emit:
-        return (await emit(event_type="claimed",
+        return (await emit(event_type=state,
                            object_id=link_url,
-                           payload={"cycle": cycle, "attempt": attempt},
-                           message_id=claim_id(link_url, cycle, attempt))) is not None
+                           payload={"cycle": cycle,
+                                    "attempt": attempt,
+                                    "next_due_at": next_due_at.isoformat() if next_due_at is not None else None},
+                           message_id=resolution_id(link_url, cycle, attempt, state))) is not None
 
 
-def next_attempt(claim: dict | None, cycle: int, now: datetime) -> int | None:
-    return (0
-            if claim is None or claim["cycle"] < cycle else
+def process_verb(result) -> str:
+    return result.state if result.state in resolution_states() else "succeeded"
+
+
+def next_round(claim: dict | None, now: datetime) -> tuple | None:
+    def continued(claim) -> tuple:
+        return (claim["cycle"], claim["attempt"] + 1)
+
+    def waiting(claim) -> bool:
+        return claim["next_due_at"] is not None and claim["next_due_at"] > now
+
+    def retried(claim) -> bool:
+        return claim["state"] == "failed" and not exhausted(claim["first_attempt_at"], now, cfg)
+
+    return ((0, 0)
+            if claim is None else
+            (None if leased(claim["attempted_at"], now, cfg) else continued(claim))
+            if claim["state"] == "attempting" else
             None
-            if claim["cycle"] > cycle or claim["claimed_at"] + cfg["claim_timeout"] > now else
-            claim["attempt"] + 1)
+            if waiting(claim) else
+            continued(claim)
+            if retried(claim) else
+            (claim["cycle"] + 1, 0))
+
+
+def started_at(claim: dict | None, cycle: int, now: datetime) -> datetime:
+    return (claim["first_attempt_at"]
+            if claim is not None and claim["cycle"] == cycle and claim["first_attempt_at"] is not None else
+            now)
 
 
 def stable_since(result, known: dict | None, now: datetime) -> datetime:
@@ -55,10 +83,8 @@ def stable_since(result, known: dict | None, now: datetime) -> datetime:
             now)
 
 
-def carried(result, known: dict | None, now: datetime, cycle: int, failures: int) -> dict:
-    return {"cycle": cycle,
-            "failures": failures,
-            "checked_at": now.isoformat(),
+def carried(result, known: dict | None, now: datetime) -> dict:
+    return {"checked_at": now.isoformat(),
             "stable_since": stable_since(result, known, now).isoformat(),
             "card": result.card,
             "last_modified": result.last_modified or (known or {}).get("last_modified"),
@@ -66,58 +92,77 @@ def carried(result, known: dict | None, now: datetime, cycle: int, failures: int
             "content_hash": result.content_hash or (known or {}).get("content_hash")}
 
 
-def verb_of(result) -> str:
+def content_verb(result) -> str | None:
     return ("gone"
-            if result.state == "gone" else
-            "unchanged"
-            if result.state == "unchanged" else
+            if result.state in ("not_found", "tombstone") else
+            None
+            if result.state in ("failed", "unchanged") else
             "fetched"
             if result.card is not None else
             "absent")
 
 
-async def failed(link_url: str, known: dict | None, now: datetime, cycle: int) -> None:
-    async def report(failures, payload):
-        await publish("unreachable", link_url, payload)
-
-        if failures >= int(cfg["give_up_after"]):
-            await publish("lost", link_url, payload)
-
-    async def with_failures(failures):
-        await report(failures, carried(fetch.Fetched("failed"), known, now, cycle, failures))
-
-    await with_failures((known or {}).get("failures", 0) + 1)
+def content_due_at(result, known: dict | None, now: datetime) -> datetime:
+    return refresh_due_at({"checked_at": now,
+                           "stable_since": stable_since(result, known, now),
+                           "last_modified": result.last_modified or (known or {}).get("last_modified")},
+                          cfg,
+                          now)
 
 
-async def check(link_url: str, known: dict | None, now: datetime, cycle: int) -> None:
-    async def publish_result(result):
-        if result.state == "failed":
-            await failed(link_url, known, now, cycle)
-        else:
-            await publish(verb_of(result), link_url, carried(result, known, now, cycle, 0))
+def next_due_at(result, known: dict | None, now: datetime, attempt: int, first_attempt_at: datetime) -> datetime:
+    return (now + cfg["absent_wait"]
+            if result.state == "failed" and exhausted(first_attempt_at, now, cfg) else
+            retry_due_at(now, attempt + 1, cfg, result.retry_after)
+            if result.state == "failed" else
+            now + cfg["absent_wait"]
+            if content_verb(result) in ("absent", "gone") else
+            content_due_at(result, known, now))
 
-    await publish_result(await fetch.perform(link_url, known))
+
+async def check(link_url: str,
+                known: dict | None,
+                now: datetime,
+                cycle: int,
+                attempt: int,
+                first_attempt_at: datetime) -> None:
+    async def report(result, verb):
+        if verb is not None:
+            await publish(verb, link_url, carried(result, known, now))
+
+        await resolved(process_verb(result),
+                       link_url,
+                       cycle,
+                       attempt,
+                       next_due_at(result, known, now, attempt, first_attempt_at))
+
+    async def reported(result):
+        await report(result, content_verb(result))
+
+    await reported(await fetch.perform(link_url, known))
 
 
 async def step(key, queue) -> float | None:
-    def next_cycle(known):
-        return 0 if known is None else known["cycle"] + 1
+    async def claim_and_check(claim, now, cycle, attempt):
+        if await resolved("attempting", key, cycle, attempt):
+            await check(key,
+                        await (await storage()).preview_of(key),
+                        now,
+                        cycle,
+                        attempt,
+                        started_at(claim, cycle, now))
 
-    async def claim_and_check(known, now, cycle, attempt):
-        if attempt is not None and await claimed(key, cycle, attempt):
-            await check(key, known, now, cycle)
+    async def due(claim, now, round_):
+        if round_ is not None:
+            await claim_and_check(claim, now, *round_)
 
-    async def claim_for(known, now, cycle):
-        await claim_and_check(known, now, cycle, next_attempt(await (await storage()).claim_of(key), cycle, now))
-
-    async def due(known, now):
-        if known is None or known["next_due_at"] <= now:
-            await claim_for(known, now, next_cycle(known))
+    async def visit(claim, now):
+        await due(claim, now, next_round(claim, now))
 
     while not queue.empty():
         queue.get_nowait()
 
-    await due(await (await storage()).preview_of(key), datetime.now(timezone.utc))
+    await visit(await (await storage()).claim_of(key), datetime.now(timezone.utc))
 
     return None
 

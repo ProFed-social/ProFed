@@ -4,18 +4,9 @@
 from datetime import datetime
 from profed.core.persistence.projections import build_projection
 from profed.topics import me_links as topic
-from profed.federation.refresh import due_at
 from profed.topics.me_links_topic import CHECK_STATES, link_parts
 from profed.util import noop
 from .storage import storage
-
-
-_config = {}
-
-
-def configure(config: dict) -> None:
-    global _config
-    _config = config
 
 
 def _checked(state: str):
@@ -29,10 +20,8 @@ def _checked(state: str):
             await (await storage()).record_verification(actor_url,
                                                         link_url,
                                                         state,
-                                                        payload.get("cycle", 0),
                                                         row["checked_at"],
                                                         row["stable_since"],
-                                                        due_at(row, _config, row["checked_at"]),
                                                         row["last_modified"],
                                                         payload.get("etag"),
                                                         payload.get("content_hash"))

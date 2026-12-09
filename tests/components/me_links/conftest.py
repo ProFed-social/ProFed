@@ -10,7 +10,7 @@ from profed.components.me_links import worker
 CONFIG = {"min_wait": timedelta(days=1),
           "max_wait": timedelta(days=30),
           "ramp": timedelta(days=90),
-          "claim_timeout": timedelta(seconds=300),
+          "lease": 300.0,
           "max_bytes": 8388608}
 
 
@@ -38,12 +38,25 @@ class FakeStorage:
                 if self.profiles.get(actor_url) == profile_url
                 for link in links]
 
-    async def record_claim(self, actor_url, link_url, cycle, attempt, claimed_at):
+    async def record_resolution(self, actor_url, link_url, cycle, attempt, state, logged_at, next_due_at):
+        def of_the_cycle():
+            known = self.claims.get((actor_url, link_url)) or {}
+            return known if known.get("cycle") == cycle else {}
+
+        def times(before, started, settled):
+            return {"first_attempt_at": before.get("first_attempt_at") or started,
+                    "attempted_at": started or before.get("attempted_at"),
+                    "settled_at": settled or before.get("settled_at"),
+                    "next_due_at": next_due_at or before.get("next_due_at")}
+
         self.claims[(actor_url, link_url)] = {"actor_url": actor_url,
                                               "link_url": link_url,
                                               "cycle": cycle,
                                               "attempt": attempt,
-                                              "claimed_at": claimed_at}
+                                              "state": state,
+                                              **times(of_the_cycle(),
+                                                      logged_at if state == "attempting" else None,
+                                                      None if state == "attempting" else logged_at)}
 
     async def claim_of(self, actor_url, link_url):
         return self.claims.get((actor_url, link_url))
@@ -52,20 +65,16 @@ class FakeStorage:
                                   actor_url,
                                   link_url,
                                   state,
-                                  cycle,
                                   checked_at,
                                   stable_since,
-                                  next_due_at,
                                   last_modified,
                                   etag,
                                   content_hash):
         self.verifications[(actor_url, link_url)] = {"actor_url": actor_url,
                                                      "link_url": link_url,
                                                      "state": state,
-                                                     "cycle": cycle,
                                                      "checked_at": checked_at,
                                                      "stable_since": stable_since,
-                                                     "next_due_at": next_due_at,
                                                      "last_modified": last_modified,
                                                      "etag": etag,
                                                      "content_hash": content_hash}
@@ -76,18 +85,21 @@ class FakeStorage:
     async def verification(self, actor_url, link_url):
         return self.verifications.get((actor_url, link_url))
 
-    async def unchecked(self):
+    async def orphaned(self):
+        return [{"actor_url": row["actor_url"], "link_url": row["link_url"]}
+                for row in self.verifications.values()
+                if row["link_url"] not in self.links.get(row["actor_url"], [])]
+
+    async def due(self, now, lease):
+        def waiting(claim):
+            return (claim["attempted_at"] > now - lease
+                    if claim["state"] == "attempting" else
+                    (claim["next_due_at"] or now) > now)
+
         return [{"actor_url": actor_url, "profile_url": self.profiles.get(actor_url), "link_url": link_url}
                 for actor_url, urls in self.links.items()
                 for link_url in urls
-                if (actor_url, link_url) not in self.verifications]
-
-    async def due(self, now):
-        return [dict(row,
-                     profile_url=self.profiles.get(row["actor_url"]),
-                     still_listed=row["link_url"] in self.links.get(row["actor_url"], []))
-                for row in self.verifications.values()
-                if row["next_due_at"] <= now]
+                if self.claims.get((actor_url, link_url)) is None or not waiting(self.claims[(actor_url, link_url)])]
 
 
 class FakeWorkers:

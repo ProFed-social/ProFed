@@ -24,6 +24,7 @@ class Fetched:
     last_modified: str | None = None
     etag: str | None = None
     content_hash: str | None = None
+    retry_after: str | None = None
 
 
 def accept() -> str:
@@ -73,14 +74,17 @@ def is_markup(response) -> bool:
 
 
 def classify(response, card: dict | None) -> Fetched:
-    if response.status_code in (404, 410):
-        return Fetched("gone")
+    if response.status_code == 404:
+        return Fetched("not_found")
+
+    if response.status_code == 410:
+        return Fetched("tombstone")
 
     if response.status_code == 304:
         return Fetched("unchanged")
 
     if not response.is_success:
-        return Fetched("failed")
+        return Fetched("failed", retry_after=response.headers.get("retry-after"))
 
     return Fetched("read",
                    card=card,

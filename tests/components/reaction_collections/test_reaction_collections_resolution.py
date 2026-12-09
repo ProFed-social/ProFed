@@ -5,6 +5,7 @@ import pytest
 from datetime import datetime, timedelta, timezone
 from profed.components.reaction_collections import resolution
 from profed.components.reaction_collections import storage as storage_module
+from profed.topics.common import resolution_states
 
 
 NOTE = "https://remote.example/notes/7"
@@ -18,11 +19,12 @@ class FakeStorage:
     def __init__(self):
         self.recorded = []
 
-    async def record(self, object_url, state, checked_at, next_due_at, attempt):
+    async def record(self, object_url, state, checked_at, next_due_at, cycle, attempt):
         self.recorded.append({"object_url": object_url,
                               "state": state,
                               "checked_at": checked_at,
                               "next_due_at": next_due_at,
+                              "cycle": cycle,
                               "attempt": attempt})
 
 
@@ -42,6 +44,7 @@ async def test_a_claim_is_written_down(store):
                                "state": "attempting",
                                "checked_at": NOW,
                                "next_due_at": None,
+                               "cycle": 0,
                                "attempt": 0}]
 
 
@@ -64,6 +67,22 @@ async def test_a_failure_carries_its_attempt(store):
     assert store.recorded[0]["state"] == "failed"
     assert store.recorded[0]["attempt"] == 3
     assert store.recorded[0]["next_due_at"] == LATER
+
+
+@pytest.mark.asyncio
+async def test_every_result_of_the_resolution_vocabulary_is_written_down(store):
+    for state in resolution_states():
+        await resolution._on_state(state, NOTE, {"object_url": NOTE, "cycle": 1, "attempt": 0}, NOW)
+
+    assert {row["state"] for row in store.recorded} == resolution_states()
+    assert resolution.handle_events.verbs == resolution_states()
+
+
+@pytest.mark.asyncio
+async def test_a_report_carries_its_round(store):
+    await resolution._on_state("succeeded", NOTE, {"object_url": NOTE, "cycle": 4, "attempt": 0}, NOW)
+
+    assert store.recorded[0]["cycle"] == 4
 
 
 @pytest.mark.asyncio

@@ -21,24 +21,26 @@ class _Storage(BaseStorage):
                                     (actor_url        TEXT        NOT NULL,
                                      link_url         TEXT        NOT NULL,
                                      state            TEXT        NOT NULL,
-                                     cycle            INTEGER     NOT NULL,
                                      checked_at       TIMESTAMPTZ NOT NULL,
                                      stable_since     TIMESTAMPTZ NOT NULL,
-                                     next_due_at      TIMESTAMPTZ NOT NULL,
                                      last_modified    TEXT,
                                      etag             TEXT,
                                      content_hash     TEXT,
                                      PRIMARY KEY (actor_url, link_url))""")
-        await self.execute("""CREATE INDEX IF NOT EXISTS verification_due
-                              ON me_links.verification (next_due_at)""")
         await self.execute("""CREATE TABLE IF NOT EXISTS
                               me_links.claim
-                                    (actor_url  TEXT        NOT NULL,
-                                     link_url   TEXT        NOT NULL,
-                                     cycle      INTEGER     NOT NULL,
-                                     attempt    INTEGER     NOT NULL,
-                                     claimed_at TIMESTAMPTZ NOT NULL,
+                                    (actor_url        TEXT        NOT NULL,
+                                     link_url         TEXT        NOT NULL,
+                                     cycle            INTEGER     NOT NULL,
+                                     attempt          INTEGER     NOT NULL,
+                                     state            TEXT        NOT NULL,
+                                     first_attempt_at TIMESTAMPTZ,
+                                     attempted_at     TIMESTAMPTZ,
+                                     settled_at       TIMESTAMPTZ,
+                                     next_due_at      TIMESTAMPTZ,
                                      PRIMARY KEY (actor_url, link_url))""")
+        await self.execute("""CREATE INDEX IF NOT EXISTS claim_due
+                              ON me_links.claim (next_due_at)""")
 
     async def replace_links(self, actor_url: str, profile_url: str, link_urls: List[str]) -> None:
         await self.execute("""DELETE FROM me_links.link
@@ -77,10 +79,8 @@ class _Storage(BaseStorage):
                                   actor_url: str,
                                   link_url: str,
                                   state: str,
-                                  cycle: int,
                                   checked_at,
                                   stable_since,
-                                  next_due_at,
                                   last_modified: Optional[str],
                                   etag: Optional[str],
                                   content_hash: Optional[str]) -> None:
@@ -88,30 +88,24 @@ class _Storage(BaseStorage):
                                     (actor_url,
                                      link_url,
                                      state,
-                                     cycle,
                                      checked_at,
                                      stable_since,
-                                     next_due_at,
                                      last_modified,
                                      etag,
                                      content_hash)
-                              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                               ON CONFLICT (actor_url, link_url) DO UPDATE
                                   SET state = EXCLUDED.state,
-                                      cycle = EXCLUDED.cycle,
                                       checked_at = EXCLUDED.checked_at,
                                       stable_since = EXCLUDED.stable_since,
-                                      next_due_at = EXCLUDED.next_due_at,
                                       last_modified = EXCLUDED.last_modified,
                                       etag = EXCLUDED.etag,
                                       content_hash = EXCLUDED.content_hash""",
                            actor_url,
                            link_url,
                            state,
-                           cycle,
                            checked_at,
                            stable_since,
-                           next_due_at,
                            last_modified,
                            etag,
                            content_hash)
@@ -127,10 +121,8 @@ class _Storage(BaseStorage):
                                             actor_url,
                                             link_url,
                                             state,
-                                            cycle,
                                             checked_at,
                                             stable_since,
-                                            next_due_at,
                                             last_modified, etag,
                                             content_hash
                                        FROM me_links.verification
@@ -138,49 +130,106 @@ class _Storage(BaseStorage):
                                     actor_url,
                                     link_url)
 
-    async def record_claim(self, actor_url: str, link_url: str, cycle: int, attempt: int, claimed_at) -> None:
+    async def record_resolution(self,
+                                actor_url: str,
+                                link_url: str,
+                                cycle: int,
+                                attempt: int,
+                                state: str,
+                                logged_at,
+                                next_due_at) -> None:
         await self.execute("""INSERT INTO me_links.claim
-                                    (actor_url, link_url, cycle, attempt, claimed_at)
-                              VALUES ($1, $2, $3, $4, $5)
+                                    (actor_url,
+                                     link_url,
+                                     cycle,
+                                     attempt,
+                                     state,
+                                     first_attempt_at,
+                                     attempted_at,
+                                     settled_at,
+                                     next_due_at)
+                              VALUES
+                                    ($1,
+                                     $2,
+                                     $3,
+                                     $4,
+                                     $5,
+                                     CASE WHEN $5 = 'attempting' THEN $6::timestamptz END,
+                                     CASE WHEN $5 = 'attempting' THEN $6::timestamptz END,
+                                     CASE WHEN $5 <> 'attempting' THEN $6::timestamptz END,
+                                     $7::timestamptz)
                               ON CONFLICT (actor_url, link_url) DO UPDATE
-                                  SET cycle = EXCLUDED.cycle,
-                                      attempt = EXCLUDED.attempt,
-                                      claimed_at = EXCLUDED.claimed_at""",
+                                  SET cycle            = EXCLUDED.cycle,
+                                      attempt          = EXCLUDED.attempt,
+                                      state            = EXCLUDED.state,
+                                      first_attempt_at = CASE
+                                                             WHEN claim.cycle = EXCLUDED.cycle THEN
+                                                                 COALESCE(claim.first_attempt_at,
+                                                                          EXCLUDED.first_attempt_at)
+                                                             ELSE EXCLUDED.first_attempt_at
+                                                         END,
+                                      attempted_at     = CASE
+                                                             WHEN claim.cycle = EXCLUDED.cycle THEN
+                                                                 COALESCE(EXCLUDED.attempted_at, claim.attempted_at)
+                                                             ELSE EXCLUDED.attempted_at
+                                                         END,
+                                      settled_at       = CASE
+                                                             WHEN claim.cycle = EXCLUDED.cycle THEN
+                                                                 COALESCE(EXCLUDED.settled_at, claim.settled_at)
+                                                             ELSE EXCLUDED.settled_at
+                                                         END,
+                                      next_due_at      = CASE
+                                                             WHEN claim.cycle = EXCLUDED.cycle THEN
+                                                                 COALESCE(EXCLUDED.next_due_at, claim.next_due_at)
+                                                             ELSE EXCLUDED.next_due_at
+                                                         END""",
                            actor_url,
                            link_url,
                            cycle,
                            attempt,
-                           claimed_at)
+                           state,
+                           logged_at,
+                           next_due_at)
 
     async def claim_of(self, actor_url: str, link_url: str) -> Optional[dict]:
-        return await self.fetch_one("""SELECT actor_url, link_url, cycle, attempt, claimed_at
+        return await self.fetch_one("""SELECT
+                                           actor_url,
+                                           link_url,
+                                           cycle,
+                                           attempt,
+                                           state,
+                                           first_attempt_at,
+                                           attempted_at,
+                                           settled_at,
+                                           next_due_at
                                        FROM me_links.claim
                                        WHERE actor_url = $1 AND link_url = $2""",
                                     actor_url,
                                     link_url)
 
-    async def unchecked(self) -> List[dict]:
+    async def orphaned(self) -> List[dict]:
         return await self.fetch_all("""SELECT
-                                            l.actor_url, l.profile_url, l.link_url
-                                       FROM
-                                            me_links.link AS l LEFT JOIN
-                                            me_links.verification AS v ON v.actor_url = l.actor_url AND
-                                                                          v.link_url = l.link_url
-                                       WHERE v.link_url IS NULL""")
-
-    async def due(self, now) -> List[dict]:
-        return await self.fetch_all("""SELECT
-                                            v.actor_url,
-                                            l.profile_url,
-                                            v.link_url,
-                                            v.state,
-                                            l.link_url IS NOT NULL AS still_listed
+                                            v.actor_url, v.link_url
                                        FROM
                                             me_links.verification AS v LEFT JOIN
                                             me_links.link AS l ON l.actor_url = v.actor_url AND
                                                                   l.link_url = v.link_url
-                                       WHERE v.next_due_at <= $1""",
-                                    now)
+                                       WHERE l.link_url IS NULL""")
+
+    async def due(self, now, lease) -> List[dict]:
+        return await self.fetch_all("""SELECT
+                                            l.actor_url, l.profile_url, l.link_url
+                                       FROM
+                                            me_links.link AS l LEFT JOIN
+                                            me_links.claim AS c ON c.actor_url = l.actor_url AND
+                                                                   c.link_url = l.link_url
+                                       WHERE c.link_url IS NULL OR
+                                             (c.state = 'attempting' AND
+                                              c.attempted_at <= $1::timestamptz - $2::interval) OR
+                                             (c.state <> 'attempting' AND
+                                              COALESCE(c.next_due_at, $1::timestamptz) <= $1::timestamptz)""",
+                                    now,
+                                    lease)
 
 
 _instance: Optional[_Storage] = None

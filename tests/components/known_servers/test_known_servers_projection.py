@@ -28,24 +28,25 @@ async def test_an_update_records_the_check(component):
 
     assert component.checks[HOST]["checked_at"] == NOW
     assert component.checks[HOST]["etag"] == '"a"'
-    assert component.checks[HOST]["failures"] == 0
 
 
 @pytest.mark.asyncio
-async def test_a_stable_host_is_asked_again_later_than_a_fresh_one(component):
+async def test_the_age_of_the_document_is_kept(component):
     await projection._checked(HOST, _payload(stable_since=(NOW - timedelta(days=90)).isoformat()))
-    patient = component.checks[HOST]["next_due_at"]
 
+    assert component.checks[HOST]["stable_since"] == NOW - timedelta(days=90)
+
+
+@pytest.mark.asyncio
+async def test_the_row_carries_no_schedule_and_no_counters(component):
     await projection._checked(HOST, _payload())
 
-    assert component.checks[HOST]["next_due_at"] < patient
-
-
-@pytest.mark.asyncio
-async def test_a_failed_check_keeps_its_failure_count(component):
-    await projection._checked(HOST, _payload(failures=2))
-
-    assert component.checks[HOST]["failures"] == 2
+    assert set(component.checks[HOST]) == {"host",
+                                           "checked_at",
+                                           "stable_since",
+                                           "last_modified",
+                                           "etag",
+                                           "content_hash"}
 
 
 @pytest.mark.asyncio

@@ -28,6 +28,7 @@ class NodeInfo:
     last_modified: Optional[str] = None
     etag: Optional[str] = None
     content_hash: Optional[str] = None
+    retry_after: Optional[str] = None
 
 
 def conditional_headers(known: Optional[dict]) -> dict:
@@ -82,7 +83,7 @@ def classify(response) -> NodeInfo:
             if response.status_code == 304 else
             _described(response)
             if response.is_success else
-            NodeInfo("failed"))
+            NodeInfo("failed", retry_after=response.headers.get("retry-after")))
 
 
 async def _get(url: str, headers: Optional[dict] = None):

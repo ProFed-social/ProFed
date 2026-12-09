@@ -21,6 +21,7 @@ class Page:
     last_modified: Optional[str] = None
     etag: Optional[str] = None
     content_hash: Optional[str] = None
+    retry_after: Optional[str] = None
 
 
 def conditional_headers(known: Optional[dict]) -> dict:
@@ -47,14 +48,17 @@ def points_back(links: list, profile_url: str) -> bool:
 
 
 def classify(response, url: str) -> Page:
-    if response.status_code in (404, 410):
-        return Page("gone", [])
+    if response.status_code == 404:
+        return Page("not_found", [])
+
+    if response.status_code == 410:
+        return Page("tombstone", [])
 
     if response.status_code == 304:
         return Page("unchanged", [])
 
     if not response.is_success:
-        return Page("failed", [])
+        return Page("failed", [], retry_after=response.headers.get("retry-after"))
 
     return Page("read",
                 me_links_of(response.text, url),

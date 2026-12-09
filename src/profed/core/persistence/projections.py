@@ -180,5 +180,10 @@ def build_projection(topic: Dict,
         nonlocal last_seen
         last_seen = new_last_seen
 
-    return handle_events, rebuild, reset_last_seen
+    def described(handler):
+        setattr(handler, "verbs", frozenset(on_message_type))
+        setattr(handler, "topic", topic["name"])
+        return handler
+
+    return described(handle_events), rebuild, reset_last_seen
 

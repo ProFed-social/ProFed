@@ -4,17 +4,12 @@
 from typing import Dict, Optional
 from urllib.parse import urlsplit
 
-from profed.topics.common import (ServerObservationEvent,
-                                  ServerUpdateEvent,
-                                  validate_payload,
-                                  validate_verb)
+from profed.topics.common import ServerObservationEvent, ServerUpdateEvent, validate_payload, validate_verb
 
 
 DEFAULT_PORTS = {"http": "80", "https": "443"}
 
-PAYLOAD_MODELS = {"observed": ServerObservationEvent,
-                  "updated": ServerUpdateEvent,
-                  "unreachable": ServerUpdateEvent}
+PAYLOAD_MODELS = {"observed": ServerObservationEvent, "updated": ServerUpdateEvent}
 
 KNOWN_SERVER_STATES = {"discovered", "lost"} | set(PAYLOAD_MODELS)
 
@@ -56,6 +51,7 @@ def validate_known_servers_snapshot_item(item) -> Optional[Dict]:
 
 
 topic = {"name": "known_servers",
+         "verbs": KNOWN_SERVER_STATES,
          "validate": validate_known_servers_event,
          "snapshot_validate": validate_known_servers_snapshot_item}
 

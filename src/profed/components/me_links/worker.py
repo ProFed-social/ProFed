@@ -6,8 +6,11 @@ import hashlib
 from datetime import datetime, timezone
 from profed.core.message_bus import message_bus
 from profed.core.workers import KeyedWorkers
+from profed.federation.refresh import due_at as refresh_due_at
+from profed.http.retry import due_at as retry_due_at, exhausted, leased
 from profed.identity import is_local_url
-from profed.topics.me_link_resolution_topic import claim_id
+from profed.topics.common import resolution_states
+from profed.topics.me_link_resolution_topic import resolution_id
 from profed.topics.me_links_topic import link_id
 from . import fetch, instance_key
 from .storage import storage
@@ -36,44 +39,75 @@ async def publish(event_type: str, actor_url: str, link_url: str, payload: dict)
         await emit(event_type=event_type, object_id=link_id(actor_url, link_url), payload=payload)
 
 
-async def claimed(actor_url: str, link_url: str, cycle: int, attempt: int) -> bool:
+async def resolved(state: str, actor_url: str, link_url: str, cycle: int, attempt: int, next_due_at=None) -> bool:
     async with message_bus().topic("me_link_resolution").publish() as emit:
-        return (await emit(event_type="claimed",
+        return (await emit(event_type=state,
                            object_id=link_id(actor_url, link_url),
-                           payload={"cycle": cycle, "attempt": attempt},
-                           message_id=claim_id(actor_url, link_url, cycle, attempt))) is not None
+                           payload={"cycle": cycle,
+                                    "attempt": attempt,
+                                    "next_due_at": next_due_at.isoformat() if next_due_at is not None else None},
+                           message_id=resolution_id(actor_url, link_url, cycle, attempt, state))) is not None
 
 
-def next_attempt(claim: dict | None, cycle: int, now: datetime) -> int | None:
-    return (0
-            if claim is None or claim["cycle"] < cycle else
+def process_verb(page) -> str:
+    return page.state if page.state in resolution_states() else "succeeded"
+
+
+def next_round(claim: dict | None, now: datetime) -> tuple | None:
+    def continued(claim) -> tuple:
+        return (claim["cycle"], claim["attempt"] + 1)
+
+    def waiting(claim) -> bool:
+        return claim["next_due_at"] is not None and claim["next_due_at"] > now
+
+    def retried(claim) -> bool:
+        return claim["state"] == "failed" and not exhausted(claim["first_attempt_at"], now, _config)
+
+    return ((0, 0)
+            if claim is None else
+            (None if leased(claim["attempted_at"], now, _config) else continued(claim))
+            if claim["state"] == "attempting" else
             None
-            if claim["cycle"] > cycle or claim["claimed_at"] + _config["claim_timeout"] > now else
-            claim["attempt"] + 1)
+            if waiting(claim) else
+            continued(claim)
+            if retried(claim) else
+            (claim["cycle"] + 1, 0))
+
+
+def started_at(claim: dict | None, cycle: int, now: datetime) -> datetime:
+    return (claim["first_attempt_at"]
+            if claim is not None and claim["cycle"] == cycle and claim["first_attempt_at"] is not None else
+            now)
 
 
 def _stable_since(page, known: dict | None, now: datetime) -> datetime:
-    def stable(known, now, unchanged, same_body):
-        return known["stable_since"] if (unchanged or same_body) else now
+    def kept(value, previous):
+        return value is not None and value == previous
 
-    return stable(known,
-                  now,
-                  unchanged=(known is not None and page.etag is not None and page.etag == known.get("etag")),
-                  same_body=(known is not None and
-                             page.content_hash is not None and
-                             page.content_hash == known.get("content_hash")))
+    return (known["stable_since"]
+            if known is not None and (page.state != "read" or
+                                      kept(page.etag, known.get("etag")) or
+                                      kept(page.content_hash, known.get("content_hash"))) else
+            now)
 
 
-async def _publish_result(actor_url, profile_url, link_url, state, page, known, now, cycle) -> None:
+def next_due_at(page, known: dict | None, now: datetime, attempt: int, first_attempt_at: datetime) -> datetime:
+    return (retry_due_at(now, attempt + 1, _config, page.retry_after)
+            if page.state == "failed" and not exhausted(first_attempt_at, now, _config) else
+            refresh_due_at({"checked_at": now,
+                            "stable_since": _stable_since(page, known, now),
+                            "last_modified": page.last_modified or (known or {}).get("last_modified")},
+                           _config,
+                           now))
+
+
+async def _publish_result(actor_url, profile_url, link_url, state, page, known, now) -> None:
     await publish(state,
                   actor_url,
                   link_url,
                   {"profile_url": profile_url,
-                   "cycle": cycle,
                    "checked_at": now.isoformat(),
-                   "stable_since": (known["stable_since"]
-                                    if page.state == "unchanged" else
-                                    _stable_since(page, known, now)).isoformat(),
+                   "stable_since": _stable_since(page, known, now).isoformat(),
                    "last_modified": page.last_modified or (known or {}).get("last_modified"),
                    "etag": page.etag or (known or {}).get("etag"),
                    "content_hash": page.content_hash or (known or {}).get("content_hash")})
@@ -81,11 +115,9 @@ async def _publish_result(actor_url, profile_url, link_url, state, page, known, 
 
 def _state_of(page, known, profile_url: str) -> str | None:
     return (None
-            if page.state == "failed" else
+            if page.state in ("failed", "unchanged") else
             "gone"
-            if page.state == "gone" else
-            (known or {}).get("state", "unverified")
-            if page.state == "unchanged" else
+            if page.state in ("not_found", "tombstone") else
             "verified"
             if fetch.points_back(page.links, profile_url) else
             "unverified")
@@ -98,7 +130,13 @@ async def _local_page(link_url: str) -> fetch.Page:
     return fetch_page(link_url, links=sorted(await (await storage()).links_from_profile(link_url)))
 
 
-async def check(actor_url: str, profile_url: str, link_url: str, now: datetime, cycle: int) -> bool:
+async def check(actor_url: str,
+                profile_url: str,
+                link_url: str,
+                now: datetime,
+                cycle: int,
+                attempt: int,
+                first_attempt_at: datetime) -> None:
     async def f_known(actor_url, link_url):
         return link_url, (await (await storage()).verification(actor_url, link_url))
 
@@ -114,37 +152,37 @@ async def check(actor_url: str, profile_url: str, link_url: str, now: datetime, 
     page, known, state = await state_page_and_known(*(await page_and_known(*(await f_known(actor_url, link_url)))),
                                                     profile_url)
 
-    if state is None:
-        return False
+    if state is not None:
+        await _publish_result(actor_url, profile_url, link_url, state, page, known, now)
 
-    await _publish_result(actor_url, profile_url, link_url, state, page, known, now, cycle)
-    return True
+    await resolved(process_verb(page),
+                   actor_url,
+                   link_url,
+                   cycle,
+                   attempt,
+                   next_due_at(page, known, now, attempt, first_attempt_at))
 
 
 async def step(key, queue) -> float | None:
     actor_url, link_url = key
 
-    async def attempted(profile_url, now, cycle, attempt):
-        return (True
-                if attempt is None or not await claimed(actor_url, link_url, cycle, attempt) else
-                await check(actor_url, profile_url, link_url, now, cycle))
+    async def claim_and_check(profile_url, claim, now, cycle, attempt):
+        if await resolved("attempting", actor_url, link_url, cycle, attempt):
+            await check(actor_url, profile_url, link_url, now, cycle, attempt, started_at(claim, cycle, now))
 
-    async def claim_for(profile_url, known, now, cycle):
-        return await attempted(profile_url,
-                               now,
-                               cycle,
-                               next_attempt(await (await storage()).claim_of(actor_url, link_url), cycle, now))
+    async def due(profile_url, claim, now, round_):
+        if round_ is not None:
+            await claim_and_check(profile_url, claim, now, *round_)
+
+    async def visit(profile_url, claim, now):
+        await due(profile_url, claim, now, next_round(claim, now))
 
     profile_url = None
     while not queue.empty():
         profile_url = queue.get_nowait()
 
-    known = await (await storage()).verification(actor_url, link_url)
-    now = datetime.now(timezone.utc)
-    if profile_url is None or (known is not None and known["next_due_at"] > now):
-        return None
+    if profile_url is not None:
+        await visit(profile_url, await (await storage()).claim_of(actor_url, link_url), datetime.now(timezone.utc))
 
-    return (None
-            if await claim_for(profile_url, known, now, 0 if known is None else known["cycle"] + 1) else
-            float(_config.get("retry_wait", 300)))
+    return None
 

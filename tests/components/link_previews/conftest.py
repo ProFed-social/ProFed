@@ -14,9 +14,8 @@ def settings() -> dict:
             "max_wait": timedelta(days=30),
             "ramp": timedelta(days=180),
             "absent_wait": timedelta(days=1),
-            "claim_timeout": timedelta(minutes=5),
+            "lease": 300.0,
             "max_bytes": 8388608,
-            "give_up_after": 3,
             "sweep_interval": 3600.0,
             "oembed_endpoints": known_endpoints(),
             "embed_hosts": known_embed_hosts()}
@@ -37,41 +36,15 @@ class FakeStorage:
     async def links_of(self, object_url):
         return sorted(self.links.get(object_url, []))
 
-    async def record_preview(self,
-                             link_url,
-                             state,
-                             cycle,
-                             card,
-                             checked_at,
-                             stable_since,
-                             next_due_at,
-                             last_modified,
-                             etag,
-                             content_hash):
+    async def record_preview(self, link_url, state, card, checked_at, stable_since, last_modified, etag, chash):
         self.previews[link_url] = {"link_url": link_url,
                                    "state": state,
-                                   "cycle": cycle,
                                    "card": card,
                                    "checked_at": checked_at,
                                    "stable_since": stable_since,
-                                   "next_due_at": next_due_at,
-                                   "failures": 0,
                                    "last_modified": last_modified,
                                    "etag": etag,
-                                   "content_hash": content_hash}
-
-    async def record_failure(self, link_url, state, cycle, checked_at, next_due_at, failures):
-        self.previews[link_url] = {**self.previews.get(link_url, {"link_url": link_url,
-                                                                  "state": state,
-                                                                  "card": None,
-                                                                  "stable_since": checked_at,
-                                                                  "last_modified": None,
-                                                                  "etag": None,
-                                                                  "content_hash": None}),
-                                   "cycle": cycle,
-                                   "checked_at": checked_at,
-                                   "next_due_at": next_due_at,
-                                   "failures": failures}
+                                   "content_hash": chash}
 
     async def forget_preview(self, link_url):
         self.previews.pop(link_url, None)
@@ -79,23 +52,41 @@ class FakeStorage:
     async def preview_of(self, link_url):
         return self.previews.get(link_url)
 
-    async def record_claim(self, link_url, cycle, attempt, claimed_at):
-        self.claims[link_url] = {"link_url": link_url, "cycle": cycle, "attempt": attempt, "claimed_at": claimed_at}
+    async def record_resolution(self, link_url, cycle, attempt, state, logged_at, next_due_at):
+        def of_the_cycle():
+            return (self.claims.get(link_url) or {}) if (self.claims.get(link_url) or {}).get("cycle") == cycle else {}
+
+        def times(before, started, settled):
+            return {"first_attempt_at": before.get("first_attempt_at") or started,
+                    "attempted_at": started or before.get("attempted_at"),
+                    "settled_at": settled or before.get("settled_at"),
+                    "next_due_at": next_due_at or before.get("next_due_at")}
+
+        self.claims[link_url] = {"link_url": link_url,
+                                 "cycle": cycle,
+                                 "attempt": attempt,
+                                 "state": state,
+                                 **times(of_the_cycle(),
+                                         logged_at if state == "attempting" else None,
+                                         None if state == "attempting" else logged_at)}
 
     async def claim_of(self, link_url):
         return self.claims.get(link_url)
 
-    async def unchecked(self):
+    async def orphaned(self):
+        return [{"link_url": link_url}
+                for link_url in sorted(self.previews)
+                if not any(link_url in links for links in self.links.values())]
+
+    async def due(self, now, lease):
+        def waiting(claim):
+            return (claim["attempted_at"] > now - lease
+                    if claim["state"] == "attempting" else
+                    (claim["next_due_at"] or now) > now)
+
         return [{"link_url": link_url}
                 for link_url in sorted({link for links in self.links.values() for link in links})
-                if link_url not in self.previews]
-
-    async def due(self, now):
-        return [{"link_url": row["link_url"],
-                 "cycle": row["cycle"],
-                 "still_linked": any(row["link_url"] in links for links in self.links.values())}
-                for row in self.previews.values()
-                if row["next_due_at"] <= now]
+                if self.claims.get(link_url) is None or not waiting(self.claims[link_url])]
 
 
 class FakeWorkers:

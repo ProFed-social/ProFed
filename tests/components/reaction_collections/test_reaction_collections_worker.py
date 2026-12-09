@@ -60,9 +60,13 @@ def fresh():
 
 def _documents(pages):
     async def _get(url):
-        return pages[url]
+        return ("succeeded", pages[url], None)
 
     return patch.object(worker, "_document", AsyncMock(side_effect=_get))
+
+
+def _answer(state, retry_after=None):
+    return patch.object(worker, "_document", AsyncMock(return_value=(state, {}, retry_after)))
 
 
 def test_the_message_id_follows_the_reaction_url():
@@ -109,15 +113,81 @@ async def test_a_finished_read_is_reported_as_succeeded(fake_bus, store):
 
 
 @pytest.mark.asyncio
+async def test_a_collection_that_is_not_there_is_reported_as_not_found(fake_bus, store):
+    store()
+
+    with _answer("not_found"):
+        await worker.refresh(NOTE, REACTIONS, cycle=3)
+
+    state, payload = _reported(fake_bus)[0]
+    assert state == "not_found"
+    assert (payload["cycle"], payload["attempt"]) == (3, 0)
+    assert payload["next_due_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_a_collection_that_is_gone_is_reported_as_a_tombstone_without_a_next_turn(fake_bus, store):
+    store()
+
+    with _answer("tombstone"):
+        await worker.refresh(NOTE, REACTIONS)
+
+    state, payload = _reported(fake_bus)[0]
+    assert state == "tombstone"
+    assert payload["next_due_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_refused_collection_is_reported_as_failed(fake_bus, store):
+    store()
+
+    with _answer("failed"):
+        await worker.refresh(NOTE, REACTIONS, cycle=2, attempt=1)
+
+    state, payload = _reported(fake_bus)[0]
+    assert state == "failed"
+    assert (payload["cycle"], payload["attempt"]) == (2, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_page_that_disappears_in_the_middle_lets_the_round_try_again(fake_bus, store):
+    store()
+    second = f"{REACTIONS}?page=true&before=1"
+
+    async def _get(url):
+        return (("succeeded", {"totalItems": 9, "first": {"orderedItems": [_like(1)], "next": second}}, None)
+                if url == REACTIONS else
+                ("not_found", {}, None))
+
+    with patch.object(worker, "_document", AsyncMock(side_effect=_get)):
+        await worker.refresh(NOTE, REACTIONS)
+
+    assert _reported(fake_bus)[0][0] == "failed"
+    assert len(fake_bus.topic("incoming_activities").published) == 1
+
+
+@pytest.mark.asyncio
 async def test_a_failed_read_counts_up_and_waits(fake_bus, store):
     store()
 
     with patch.object(worker, "_document", AsyncMock(side_effect=RuntimeError("boom"))):
-        await worker.refresh(NOTE, REACTIONS, attempt=2)
+        await worker.refresh(NOTE, REACTIONS, cycle=1, attempt=2)
 
     state, payload = _reported(fake_bus)[0]
     assert state == "failed"
-    assert payload["attempt"] == 3
+    assert payload["attempt"] == 2
+    assert payload["cycle"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_asks_for_a_pause_gets_it(fake_bus, store):
+    store()
+    frozen = datetime(2026, 9, 15, 12, 0, tzinfo=timezone.utc)
+
+    with _answer("failed", retry_after="3600"), patch.object(worker, "_now", lambda: frozen):
+        await worker.refresh(NOTE, REACTIONS)
+
+    assert _reported(fake_bus)[0][1]["next_due_at"] == (frozen + timedelta(hours=1)).isoformat()
 
 
 @pytest.mark.asyncio
@@ -165,36 +235,70 @@ async def test_reading_stops_when_the_announced_total_is_reached(fake_bus, store
 async def test_a_full_queue_lets_the_object_try_again_later(fake_bus, store):
     store()
     for n in range(worker.QUEUE_SIZE):
-        worker._queue.put_nowait((f"https://r/{n}", REACTIONS, 0))
+        worker._queue.put_nowait((f"https://r/{n}", REACTIONS, 0, 0))
 
     await worker.enqueue(NOTE, REACTIONS)
 
     state, payload = _reported(fake_bus)[0]
     assert state == "failed"
-    assert payload["attempt"] == 1
+    assert payload["attempt"] == 0
 
 
 @pytest.mark.asyncio
 async def test_a_due_object_is_claimed_and_queued(fake_bus, store):
-    store([{"object_url": NOTE, "collection_url": REACTIONS, "attempt": 2}])
+    store([{"object_url": NOTE, "collection_url": REACTIONS, "state": "failed", "cycle": 1, "attempt": 2}])
     translator.configure({"lease": timedelta(minutes=5)})
 
     await translator._on_requested(NOTE, {"object_urls": [NOTE]})
 
     assert _reported(fake_bus)[0][0] == "attempting"
-    assert worker._queue.get_nowait() == (NOTE, REACTIONS, 2)
+    assert worker._queue.get_nowait() == (NOTE, REACTIONS, 1, 3)
+
+
+@pytest.mark.asyncio
+async def test_the_claim_of_a_due_object_carries_its_round(fake_bus, store):
+    store([{"object_url": NOTE, "collection_url": REACTIONS, "state": "succeeded", "cycle": 1, "attempt": 0}])
+    translator.configure({"lease": timedelta(minutes=5)})
+
+    await translator._on_requested(NOTE, {"object_urls": [NOTE]})
+
+    payload = _reported(fake_bus)[0][1]
+    assert (payload["cycle"], payload["attempt"]) == (2, 0)
+    assert worker._queue.get_nowait() == (NOTE, REACTIONS, 2, 0)
+
+
+def test_a_settled_object_opens_a_new_round():
+    assert translator.next_round("succeeded", 1, 0) == (2, 0)
+    assert translator.next_round("not_found", 1, 0) == (2, 0)
+    assert translator.next_round("tombstone", 1, 0) == (2, 0)
+
+
+def test_a_retry_stays_in_the_round_it_belongs_to():
+    assert translator.next_round("failed", 1, 2) == (1, 3)
+
+
+def test_a_claim_nobody_finished_is_taken_over_with_the_next_attempt():
+    assert translator.next_round("attempting", 1, 2) == (1, 3)
+
+
+def test_an_object_nobody_looked_at_yet_starts_at_the_beginning():
+    assert translator.next_round("", 0, 0) == (0, 0)
 
 
 def test_the_claim_is_the_same_for_every_instance():
-    assert claim_id(NOTE, 2) == claim_id(NOTE, 2)
+    assert claim_id(NOTE, 1, 2) == claim_id(NOTE, 1, 2)
 
 
 def test_a_later_attempt_is_a_new_claim():
-    assert claim_id(NOTE, 2) != claim_id(NOTE, 3)
+    assert claim_id(NOTE, 1, 2) != claim_id(NOTE, 1, 3)
+
+
+def test_a_later_round_is_a_new_claim():
+    assert claim_id(NOTE, 1, 2) != claim_id(NOTE, 2, 2)
 
 
 def test_another_object_is_another_claim():
-    assert claim_id(NOTE, 2) != claim_id("https://r/8", 2)
+    assert claim_id(NOTE, 1, 2) != claim_id("https://r/8", 1, 2)
 
 
 @pytest.mark.asyncio
@@ -221,7 +325,7 @@ async def test_the_whole_batch_is_offered_for_claiming(store):
 @pytest.mark.asyncio
 async def test_the_runner_takes_work_from_the_queue(fake_bus, store):
     store()
-    worker._queue.put_nowait((NOTE, REACTIONS, 0))
+    worker._queue.put_nowait((NOTE, REACTIONS, 0, 0))
 
     with _documents({REACTIONS: {"totalItems": 0, "orderedItems": []}}):
         task = asyncio.create_task(worker.run())

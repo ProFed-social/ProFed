@@ -4,6 +4,7 @@
 import pytest
 from datetime import datetime, timedelta, timezone
 from profed.components.link_previews import previews
+from profed.topics.link_previews_topic import check_states
 
 
 LINK = "https://news.example/a"
@@ -16,7 +17,7 @@ def a_card() -> dict:
 
 
 def a_result(**extra) -> dict:
-    return {"cycle": 0, "failures": 0, "checked_at": NOW.isoformat(), "stable_since": NOW.isoformat(), **extra}
+    return {"checked_at": NOW.isoformat(), "stable_since": NOW.isoformat(), **extra}
 
 
 def a_message(event_type, payload, sequence_id=1):
@@ -28,92 +29,55 @@ async def handle(event_type, payload):
 
 
 @pytest.mark.asyncio
-async def test_a_fetched_card_is_stored_with_its_cycle(component):
-    await handle("fetched", a_result(cycle=3, card=a_card(), etag='"a"', content_hash="h"))
+async def test_a_fetched_card_is_stored_with_what_it_was_read_with(component):
+    await handle("fetched", a_result(card=a_card(), etag='"a"', content_hash="h"))
 
     row = component.previews[LINK]
-    assert (row["state"], row["cycle"], row["card"], row["etag"]) == ("fetched", 3, a_card(), '"a"')
+    assert (row["state"], row["card"], row["etag"], row["content_hash"]) == ("fetched", a_card(), '"a"', "h")
+    assert (row["checked_at"], row["stable_since"]) == (NOW, NOW)
 
 
 @pytest.mark.asyncio
-async def test_a_fresh_card_is_due_after_the_minimum_wait(component):
-    await handle("fetched", a_result(card=a_card()))
-
-    assert component.previews[LINK]["next_due_at"] == NOW + timedelta(hours=1)
-
-
-@pytest.mark.asyncio
-async def test_a_card_of_a_page_that_has_not_changed_for_long_is_due_later(component):
+async def test_a_page_that_has_not_changed_for_long_keeps_the_time_it_last_changed(component):
     await handle("fetched", a_result(card=a_card(), stable_since=(NOW - timedelta(days=90)).isoformat()))
 
-    assert component.previews[LINK]["next_due_at"] > NOW + timedelta(days=7)
+    assert component.previews[LINK]["stable_since"] == NOW - timedelta(days=90)
 
 
 @pytest.mark.asyncio
-async def test_a_tombstone_carries_no_card_and_its_own_expiry(component):
+async def test_a_tombstone_carries_no_card(component):
     await handle("absent", a_result())
 
     row = component.previews[LINK]
     assert (row["state"], row["card"]) == ("absent", None)
-    assert row["next_due_at"] == NOW + timedelta(days=1)
-
-
-@pytest.mark.asyncio
-async def test_a_tombstone_outlives_a_stale_card(component):
-    await handle("absent", a_result())
-    absent = component.previews[LINK]["next_due_at"]
-    await handle("fetched", a_result(card=a_card()))
-
-    assert absent > component.previews[LINK]["next_due_at"]
 
 
 @pytest.mark.asyncio
 async def test_a_page_that_is_gone_loses_its_card(component):
     await handle("fetched", a_result(card=a_card()))
-    await handle("gone", a_result(cycle=1))
+    await handle("gone", a_result())
 
     row = component.previews[LINK]
     assert (row["state"], row["card"]) == ("gone", None)
-    assert row["next_due_at"] == NOW + timedelta(days=1)
 
 
 @pytest.mark.asyncio
-async def test_a_given_up_link_loses_its_card_but_stays_known(component):
+async def test_the_table_carries_no_schedule_of_its_own(component):
     await handle("fetched", a_result(card=a_card()))
-    await handle("lost", a_result(cycle=1, failures=3))
 
-    row = component.previews[LINK]
-    assert (row["state"], row["card"], row["failures"]) == ("lost", None, 0)
-    assert row["next_due_at"] == NOW + timedelta(days=1)
-
-
-@pytest.mark.asyncio
-async def test_an_unreachable_page_keeps_its_card_and_counts_the_failure(component):
-    await handle("fetched", a_result(card=a_card()))
-    await handle("unreachable", a_result(cycle=1, failures=2))
-
-    row = component.previews[LINK]
-    assert (row["card"], row["failures"], row["cycle"]) == (a_card(), 2, 1)
-    assert row["state"] == "fetched"
+    assert set(component.previews[LINK]) == {"link_url",
+                                             "state",
+                                             "card",
+                                             "checked_at",
+                                             "stable_since",
+                                             "last_modified",
+                                             "etag",
+                                             "content_hash"}
 
 
 @pytest.mark.asyncio
-async def test_an_unchanged_page_keeps_its_card_and_clears_the_failures(component):
-    await handle("fetched", a_result(card=a_card()))
-    await handle("unreachable", a_result(cycle=1, failures=2))
-    await handle("unchanged", a_result(cycle=2))
-
-    row = component.previews[LINK]
-    assert (row["card"], row["failures"], row["cycle"]) == (a_card(), 0, 2)
-
-
-@pytest.mark.asyncio
-async def test_a_first_failure_without_a_card_is_remembered_anyway(component):
-    await handle("unreachable", a_result(failures=1))
-
-    row = component.previews[LINK]
-    assert (row["state"], row["card"], row["failures"]) == ("unreachable", None, 1)
-    assert row["next_due_at"] == NOW + timedelta(hours=1)
+async def test_every_result_of_a_look_has_a_handler(component):
+    assert set(previews.handlers()) == check_states() | {"deleted"}
 
 
 @pytest.mark.asyncio

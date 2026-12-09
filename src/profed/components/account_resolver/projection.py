@@ -4,7 +4,7 @@
 import json
 from profed.core.persistence.projections import build_projection, with_event_type, with_emitted_at
 from profed.topics import account_resolution
-from profed.topics.account_resolution_topic import PROCESS_STATES
+from profed.topics.account_resolution_topic import process_states
 from profed.util import noop
 from .resolve import Known
 from .storage import storage
@@ -41,7 +41,7 @@ async def _process(state, object_id, payload, emitted_at) -> None:
 
 
 async def _record(event_type, object_id, payload, emitted_at) -> None:
-    await (_process if event_type in PROCESS_STATES else _request)(event_type, object_id, payload, emitted_at)
+    await (_process if event_type in process_states() else _request)(event_type, object_id, payload, emitted_at)
 
 
 def known_from(rows) -> Known:

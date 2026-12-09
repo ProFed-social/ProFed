@@ -52,16 +52,24 @@ def test_no_links_do_not_point_back():
     assert points_back([], PROFILE) is False
 
 
-def test_a_missing_page_is_gone():
-    assert classify(_response(404), "https://a.test/").state == "gone"
+def test_a_missing_page_is_not_found():
+    assert classify(_response(404), "https://a.test/").state == "not_found"
 
 
-def test_a_removed_page_is_gone():
-    assert classify(_response(410), "https://a.test/").state == "gone"
+def test_a_removed_page_is_a_tombstone():
+    assert classify(_response(410), "https://a.test/").state == "tombstone"
 
 
 def test_an_unmodified_page_is_unchanged():
     assert classify(_response(304), "https://a.test/").state == "unchanged"
+
+
+def test_a_failure_carries_the_pause_the_server_asked_for():
+    assert classify(_response(503, headers={"retry-after": "60"}), "https://a.test/").retry_after == "60"
+
+
+def test_an_answer_that_came_through_asks_for_no_pause():
+    assert classify(_response(200, text="<html></html>"), "https://a.test/").retry_after is None
 
 
 def test_a_server_error_is_a_failure():

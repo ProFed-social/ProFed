@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import httpx
 from profed.components.reaction_collections import fetch
 
 
@@ -132,4 +133,28 @@ def test_reading_goes_on_without_a_total_below_the_limit():
 
 def test_more_than_announced_also_stops_the_reading():
     assert fetch.enough(seen=9, pages=1, total=7, max_pages=500) is True
+
+
+def test_an_answer_that_came_through_is_a_success():
+    assert fetch.classify(httpx.Response(200)) == "succeeded"
+
+
+def test_a_collection_that_is_not_there_is_not_found():
+    assert fetch.classify(httpx.Response(404)) == "not_found"
+
+
+def test_a_collection_that_is_gone_is_a_tombstone():
+    assert fetch.classify(httpx.Response(410)) == "tombstone"
+
+
+def test_everything_else_is_a_failure():
+    assert [fetch.classify(httpx.Response(status)) for status in (401, 429, 500, 503)] == ["failed"] * 4
+
+
+def test_a_failure_carries_the_pause_the_server_asked_for():
+    assert fetch.retry_hint(httpx.Response(429, headers={"retry-after": "120"})) == "120"
+
+
+def test_an_answer_that_came_through_asks_for_no_pause():
+    assert fetch.retry_hint(httpx.Response(200, headers={"retry-after": "120"})) is None
 

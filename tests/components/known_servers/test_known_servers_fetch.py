@@ -112,6 +112,14 @@ async def test_an_unchanged_document_says_so():
         assert (await fetch.perform("a.test", {"etag": '"a"'})).state == "unchanged"
 
 
+def test_a_failure_carries_the_pause_the_server_asked_for():
+    assert fetch.classify(_response(503, headers={"retry-after": "60"})).retry_after == "60"
+
+
+def test_an_answer_that_came_through_asks_for_no_pause():
+    assert fetch.classify(_response(200, {"software": {"name": "profed"}})).retry_after is None
+
+
 @pytest.mark.asyncio
 async def test_a_server_error_is_a_failure():
     with _fetching(_response(200, INDEX), _response(503)):

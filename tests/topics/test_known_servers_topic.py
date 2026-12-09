@@ -33,7 +33,6 @@ def test_an_observation_without_an_activity_is_rejected():
 
 def test_an_update_passes_and_defaults_to_no_features():
     assert validate_known_servers_event("updated", UPDATED) == dict(UPDATED,
-                                                                    failures=0,
                                                                     software=None,
                                                                     features=[],
                                                                     last_modified=None,
@@ -41,9 +40,12 @@ def test_an_update_passes_and_defaults_to_no_features():
                                                                     content_hash=None)
 
 
-def test_a_failed_check_is_validated_like_an_update():
-    assert validate_known_servers_event("unreachable", dict(UPDATED, failures=3))["failures"] == 3
+def test_an_update_carries_no_counters():
+    assert "failures" not in validate_known_servers_event("updated", UPDATED)
 
+
+def test_the_verb_of_a_failed_check_is_gone():
+    assert validate_known_servers_event("unreachable", UPDATED) is None
 
 
 def test_an_update_keeps_software_and_features():

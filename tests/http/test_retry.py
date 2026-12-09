@@ -67,3 +67,43 @@ def test_the_lease_is_configurable():
 def test_without_an_attempt_there_is_no_lease():
     assert not retry.leased(None, NOW, {})
 
+
+def test_a_wait_in_seconds_is_counted_from_now():
+    assert retry.retry_after("120", NOW, {}) == NOW + timedelta(seconds=120)
+
+
+def test_a_wait_as_a_date_is_taken_as_it_stands():
+    assert retry.retry_after("Tue, 25 Aug 2026 12:30:00 GMT", NOW, {}) == NOW + timedelta(minutes=30)
+
+
+def test_a_wait_in_the_past_is_now():
+    assert retry.retry_after("Tue, 25 Aug 2026 11:00:00 GMT", NOW, {}) == NOW
+
+
+def test_a_wait_longer_than_the_maximum_is_capped():
+    assert retry.retry_after("999999", NOW, {}) == NOW + timedelta(seconds=retry.MAX_RETRY)
+    assert retry.retry_after("999999", NOW, {"max_retry": 60}) == NOW + timedelta(seconds=60)
+
+
+def test_a_missing_or_unreadable_wait_is_no_wait():
+    assert retry.retry_after(None, NOW, {}) is None
+    assert retry.retry_after("", NOW, {}) is None
+    assert retry.retry_after("soon", NOW, {}) is None
+    assert retry.retry_after("-30", NOW, {}) is None
+
+
+def test_a_server_that_asks_for_longer_than_the_backoff_is_obeyed():
+    assert retry.due_at(NOW, 1, {}, "3600") == NOW + timedelta(hours=1)
+
+
+def test_a_server_that_asks_for_less_than_the_backoff_still_waits_the_backoff():
+    assert retry.due_at(NOW, 1, {}, "5") == NOW + timedelta(seconds=retry.INITIAL_RETRY)
+
+
+def test_a_server_that_asks_for_longer_than_the_maximum_waits_the_maximum():
+    assert retry.due_at(NOW, 1, {"max_retry": 600}, "999999") == NOW + timedelta(seconds=600)
+
+
+def test_a_request_nobody_answered_falls_back_to_the_backoff():
+    assert retry.due_at(NOW, 2, {}, None) == retry.due_at(NOW, 2, {})
+

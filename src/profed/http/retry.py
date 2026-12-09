@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from datetime import datetime, timedelta
+from typing import Optional
+from profed.http.dates import parse_http_date
 
 
 INITIAL_RETRY = 300
@@ -17,8 +19,26 @@ def backoff(attempt: int, config: dict) -> float:
                int(config.get("max_retry", MAX_RETRY)))
 
 
-def due_at(failed_at: datetime, attempt: int, config: dict) -> datetime:
-    return failed_at + timedelta(seconds=backoff(attempt, config))
+def asked_for(value, now: datetime) -> Optional[datetime]:
+    def seconds(value):
+        return now + timedelta(seconds=int(value)) if str(value).strip().lstrip("+").isdigit() else None
+
+    return None if not value else (seconds(value) or parse_http_date(value))
+
+
+def retry_after(value, now: datetime, config: dict) -> Optional[datetime]:
+    def capped(asked):
+        return min(max(asked, now), now + timedelta(seconds=int(config.get("max_retry", MAX_RETRY))))
+
+    def of(asked):
+        return None if asked is None else capped(asked)
+
+    return of(asked_for(value, now))
+
+
+def due_at(failed_at: datetime, attempt: int, config: dict, asked=None) -> datetime:
+    return max(failed_at + timedelta(seconds=backoff(attempt, config)),
+               retry_after(asked, failed_at, config) or failed_at)
 
 
 def exhausted(first_attempt_at: datetime, now: datetime, config: dict) -> bool:

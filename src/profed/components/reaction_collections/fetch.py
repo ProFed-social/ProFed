@@ -21,6 +21,20 @@ def collection_url(obj: dict) -> Optional[str]:
     return next((url for url in (_link(obj.get(name)) for name in PREFERRED) if url), None)
 
 
+def classify(response) -> str:
+    return ("succeeded"
+            if response.is_success else
+            "tombstone"
+            if response.status_code == 410 else
+            "not_found"
+            if response.status_code == 404 else
+            "failed")
+
+
+def retry_hint(response) -> Optional[str]:
+    return None if response.is_success else response.headers.get("retry-after")
+
+
 def total_of(collection: dict) -> Optional[int]:
     total = collection.get("totalItems")
     return total if isinstance(total, int) and total >= 0 else None
