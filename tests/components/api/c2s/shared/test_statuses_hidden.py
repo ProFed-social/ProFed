@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from datetime import datetime, timezone
+
 from profed.components.api.c2s.shared.statuses.hidden import HIDDEN_CONTENT, as_rows, collapse
 
 
@@ -9,7 +11,7 @@ def _row(url, parent, visible, mastodon_id=None):
             "in_reply_to": parent,
             "visible": visible,
             "mastodon_id": mastodon_id or f"id-{url}",
-            "emitted_at": "2026-10-01T12:00:00+00:00"}
+            "emitted_at": datetime(2026, 10, 1, 12, 0, tzinfo=timezone.utc)}
 
 
 def test_a_tree_without_anything_hidden_stays_as_it_is():
@@ -112,7 +114,7 @@ def test_a_visible_post_keeps_its_parent_when_nothing_is_hidden_above_it():
 def _placeholder(**over):
     return {"mastodon_id": "4711",
             "url": "https://r/hidden",
-            "emitted_at": "2026-10-01T12:00:00+00:00",
+            "emitted_at": datetime(2026, 10, 1, 12, 0, tzinfo=timezone.utc),
             "in_reply_to": "https://r/root",
             **over}
 
@@ -139,8 +141,18 @@ def test_a_placeholder_row_hangs_below_its_visible_ancestor(domain):
     assert as_rows([_placeholder()])[0]["content"]["status"]["in_reply_to_id"] == "https://r/root"
 
 
-def test_a_placeholder_row_is_dated_by_our_own_clock(domain):
+def test_a_placeholder_row_is_dated_by_the_stored_timestamp(domain):
     assert as_rows([_placeholder()])[0]["content"]["status"]["created_at"] == "2026-10-01T12:00:00+00:00"
+
+
+def test_a_placeholder_row_takes_a_timestamp_that_is_already_text(domain):
+    row = as_rows([_placeholder(emitted_at="2026-10-01T12:00:00+00:00")])[0]
+
+    assert row["content"]["status"]["created_at"] == "2026-10-01T12:00:00+00:00"
+
+
+def test_a_placeholder_row_without_a_stored_timestamp_is_not_dated(domain):
+    assert "created_at" not in as_rows([_placeholder(emitted_at=None)])[0]["content"]["status"]
 
 
 def test_a_placeholder_row_is_not_a_boost(domain):

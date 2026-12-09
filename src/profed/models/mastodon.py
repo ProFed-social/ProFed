@@ -12,6 +12,10 @@ from profed.identity import account_id, heuristic_acct
 from profed.sanitize import sanitize_html, strip_tags
 
 
+def iso_timestamp(value):
+    return value.isoformat() if hasattr(value, "isoformat") else value
+
+
 class Account(BaseModel):
     id: str
     username: str
@@ -49,10 +53,7 @@ class Account(BaseModel):
         image = actor.get("image", {}).get("url") if isinstance(actor.get("image"), dict) else None
         resume = actor.get("resume")
 
-        raw_created = created_at if created_at is not None else actor.get("published")
-        created = (raw_created.isoformat()
-                   if hasattr(raw_created, "isoformat") else
-                   raw_created)
+        created = iso_timestamp(created_at if created_at is not None else actor.get("published"))
 
         return cls(id=account_id(acct),
                    username=username,

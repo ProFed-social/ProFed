@@ -3,6 +3,7 @@
 
 from typing import List, Optional, Tuple
 from profed.identity import instance_actor_url
+from profed.models.mastodon import iso_timestamp
 
 
 HIDDEN_CONTENT = "<p>hidden subtree</p>"
@@ -46,6 +47,9 @@ def collapse(rows: List[dict]) -> Tuple[List[dict], List[dict]]:
 
 
 def as_rows(placeholders: List[dict]) -> List[dict]:
+    def dated(emitted_at):
+        return {"created_at": iso_timestamp(emitted_at)} if emitted_at is not None else {}
+
     def row(placeholder):
         return {"mastodon_id": placeholder["mastodon_id"],
                 "url": placeholder["url"],
@@ -56,7 +60,7 @@ def as_rows(placeholders: List[dict]) -> List[dict]:
                             "actor": instance_actor_url(),
                             "status": {"uri": placeholder["url"],
                                        "url": placeholder["url"],
-                                       "created_at": placeholder["emitted_at"],
+                                       **dated(placeholder["emitted_at"]),
                                        "content": HIDDEN_CONTENT,
                                        "visibility": "public",
                                        "in_reply_to_id": placeholder["in_reply_to"]}}}

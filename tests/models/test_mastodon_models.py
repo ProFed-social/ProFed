@@ -13,6 +13,7 @@ from profed.models.mastodon import (Account,
                                     MediaAttachment,
                                     MediaAttachmentMeta,
                                     MediaAttachmentMetadata,
+                                    iso_timestamp,
                                     placeholder_account,
                                     preview_card)
 
@@ -553,4 +554,16 @@ def test_a_boost_without_an_embedded_object_carries_no_warning():
 
     assert status.spoiler_text == ""
     assert status.sensitive is False
+
+
+def test_iso_timestamp_formats_a_datetime():
+    assert iso_timestamp(datetime(2026, 10, 1, 12, 0, tzinfo=timezone.utc)) == "2026-10-01T12:00:00+00:00"
+
+
+def test_iso_timestamp_leaves_text_alone():
+    assert iso_timestamp("2026-10-01T12:00:00+00:00") == "2026-10-01T12:00:00+00:00"
+
+
+def test_iso_timestamp_keeps_a_missing_timestamp_missing():
+    assert iso_timestamp(None) is None
 

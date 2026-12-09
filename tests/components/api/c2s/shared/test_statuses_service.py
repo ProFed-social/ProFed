@@ -4,8 +4,9 @@
 import pytest
 from unittest.mock import AsyncMock, patch
 import os
+from datetime import datetime, timezone
 from profed.core.config import config as profed_config, raw
-from profed.components.api.c2s.shared.statuses import service
+from profed.components.api.c2s.shared.statuses import hidden, service
 
 
 class Cfg:
@@ -474,4 +475,20 @@ async def test_the_cards_are_asked_for_once_for_every_content_url(fake_bus):
         await service.make_statuses([_row({"id": "5"}), _row({"id": "6"}, url="https://x/notes/6")])
 
     assert sorted(store.cards_for.await_args.args[0]) == ["https://x/notes/5", "https://x/notes/6"]
+
+
+@pytest.mark.asyncio
+async def test_make_statuses_dates_a_placeholder_from_the_stored_timestamp(fake_bus):
+    rows = hidden.as_rows([{"mastodon_id": "4711",
+                            "url": "https://x/notes/9",
+                            "emitted_at": datetime(2026, 10, 1, 12, 0, tzinfo=timezone.utc),
+                            "in_reply_to": "https://x/notes/1"}])
+    store = _store(mastodon_ids_for=AsyncMock(return_value={}))
+    cached, storage = _patches(store)
+
+    with cached, storage:
+        result = await service.make_statuses(rows)
+
+    assert result[0].created_at == "2026-10-01T12:00:00+00:00"
+    assert result[0].content == hidden.HIDDEN_CONTENT
 
