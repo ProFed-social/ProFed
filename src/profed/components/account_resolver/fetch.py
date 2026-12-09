@@ -40,11 +40,12 @@ def classify(response) -> tuple:
             ("request_failed", None))
 
 
-async def perform(kind: str, name: str, sign=None) -> tuple:
+async def perform(kind: str, name: str, sign=None, max_bytes=None) -> tuple:
     try:
         return classify(await HttpClient().get(url_for(kind, name),
                                                headers={"Accept": _ACCEPT[kind]},
                                                sign=sign,
+                                               max_bytes=max_bytes,
                                                raise_for_status=False))
     except Exception as exc:
         logger.warning("%s request for %s failed: %r", kind, name, exc)

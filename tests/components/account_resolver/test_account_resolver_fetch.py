@@ -4,6 +4,7 @@
 import pytest
 from unittest.mock import AsyncMock, Mock, patch
 from profed.components.account_resolver import fetch
+from profed.http.client import ResponseTooLarge
 
 
 JRD = {"subject": "acct:alice@a.test"}
@@ -110,4 +111,20 @@ async def test_the_signer_is_handed_to_the_client():
         await fetch.perform("jrd", "alice@a.test", signer)
 
     assert client.get.await_args.kwargs["sign"] is signer
+
+
+@pytest.mark.asyncio
+async def test_the_size_limit_is_handed_to_the_client():
+    patcher, client = _client(_response(200, JRD))
+    with patcher:
+        await fetch.perform("jrd", "alice@a.test", None, 4096)
+
+    assert client.get.await_args.kwargs["max_bytes"] == 4096
+
+
+@pytest.mark.asyncio
+async def test_a_body_over_the_limit_becomes_a_failure():
+    patcher, _ = _client(error=ResponseTooLarge("too much"))
+    with patcher:
+        assert await fetch.perform("actor", "https://a.test/a", None, 4096) == ("request_failed", None)
 

@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 from profed.components.activity_resolver import fetcher
 from profed.components.activity_resolver import storage as storage_module
+from profed.http.client import ResponseTooLarge
 from profed.components.activity_resolver.fetcher import (_backfeed,
                                                          _claim,
                                                          _decide,
@@ -50,7 +51,7 @@ def _raises(error):
 
 @pytest.fixture(autouse=True)
 def reset_registry():
-    fetcher._config = {}
+    fetcher._config = {"max_bytes": 8388608}
     fetcher._queues = {}
     fetcher._tasks = {}
     fetcher._started = False
@@ -357,4 +358,18 @@ async def test_run_resolves_a_reference_backfeeds_then_exits(fake_bus, monkeypat
     assert "attempting" in types
     assert "succeeded" in types
     assert fake_bus.topic("local_delivery").published[0]["event_type"] == "Update"
+
+
+async def test_the_size_limit_comes_from_the_configuration():
+    fetcher._config = {"max_bytes": 1024}
+
+    with _responds(200, True, {"id": "https://r/1", "type": "Note"}) as client:
+        await _fetch("https://r/1")
+
+    assert client.return_value.get.await_args.kwargs["max_bytes"] == 1024
+
+
+async def test_a_body_over_the_limit_classifies_as_failed():
+    with _raises(ResponseTooLarge("too much")):
+        assert await _fetch("https://r/1") == ("failed", None, None)
 

@@ -54,7 +54,7 @@ def plain_card(soup, url: str) -> dict | None:
                  "url": url,
                  "provider_name": urlsplit(url).hostname,
                  **{name: value for name, value in fields.items() if value is not None}}
-                if fields["title"] is not None or fields["description"] is not None else
+                if fields["description"] is not None else
                 None)
 
     return card(described())

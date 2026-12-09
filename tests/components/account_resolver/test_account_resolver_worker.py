@@ -37,7 +37,7 @@ class FakeStorage:
 def component():
     backup = storage_module._instance
     storage_module._instance = FakeStorage()
-    worker.configure({})
+    worker.configure({"max_bytes": 8388608})
     gate.init({"resolution_cache": timedelta(seconds=300), "unresolved_cache": UNRESOLVED})
     with patch.object(identity, "domain", lambda: "local.test"):
         yield storage_module._instance
@@ -404,4 +404,18 @@ async def test_a_second_visit_takes_the_entry_from_the_stored_process(fake_bus, 
 
     with _at(NOW):
         assert await worker.step(("unknown_actors", 7), _queue()) is not None
+
+
+@pytest.mark.asyncio
+async def test_a_request_carries_the_configured_size_limit(fake_bus, component):
+    seen = {}
+
+    async def _perform(kind, name, sign=None, max_bytes=None):
+        seen["max_bytes"] = max_bytes
+        return ("request_succeeded", JRD)
+
+    with _at(NOW), patch.object(worker.fetch, "perform", _perform):
+        await worker.step(("unknown_actors", 7), _queue("alice@a.test"))
+
+    assert seen["max_bytes"] == 8388608
 

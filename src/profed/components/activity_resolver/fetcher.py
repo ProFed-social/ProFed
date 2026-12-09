@@ -88,6 +88,7 @@ async def _fetch(url, sign=None) -> tuple:
                                           headers={"Accept": "application/activity+json"},
                                           timeout=REQUEST_TIMEOUT,
                                           sign=sign,
+                                          max_bytes=_config["max_bytes"],
                                           raise_for_status=False)
 
         return (_from_object(response.json(), url, _max_age(response))

@@ -17,6 +17,17 @@ WATCH = "https://www.youtube.com/watch?v=abc"
 
 OEMBED = "https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Dabc&format=json"
 
+CHALLENGE = ('<!doctype html><meta charset=utf-8>'
+             '<meta content="1; url=?trans-rights=human-rights" http-equiv=refresh>'
+             '<meta content="light dark" name=color-scheme>'
+             '<meta content="width=device-width,initial-scale=1.0" name=viewport>'
+             "<title>Cookie monster!</title><body><p>This is an automated check to get rid of most bots. "
+             "If you have JavaScript enabled, it should redirect to the real page soon. If you don't, it "
+             'still should redirect soon, but you can <a href="?trans-rights=human-rights">click here</a> '
+             "if you're fast.</p>"
+             '<script>document.cookie="x-robot-challenge-berlin=passed;path=/";window.location.reload();'
+             "</script>")
+
 
 def a_response(status_code=200, markup="", headers=None, url=LINK) -> httpx.Response:
     return httpx.Response(status_code,
@@ -67,11 +78,24 @@ def test_a_page_with_title_and_description_becomes_a_card(component):
                     "icon_url": "https://news.example/i.png"}
 
 
-def test_a_title_alone_is_enough_for_a_card(component):
-    card = fetch.plain_card(soup("<html><head><title>T</title></head></html>"), LINK)
+def test_a_title_alone_is_not_enough_for_a_card(component):
+    assert fetch.plain_card(soup("<html><head><title>T</title></head></html>"), LINK) is None
 
-    assert card is not None
-    assert "description" not in card and "icon_url" not in card
+
+def test_a_title_with_an_icon_but_no_description_is_still_no_card(component):
+    markup = '<html><head><title>T</title><link rel="icon" href="/i.png"></head></html>'
+
+    assert fetch.plain_card(soup(markup), LINK) is None
+
+
+def test_the_challenge_page_of_a_bot_check_has_no_card(component):
+    assert fetch.plain_card(soup(CHALLENGE), LINK) is None
+
+
+def test_a_description_alone_is_a_card(component):
+    card = fetch.plain_card(soup('<html><head><meta name="description" content="D"></head></html>'), LINK)
+
+    assert card is not None and card["description"] == "D" and "title" not in card
 
 
 def test_a_page_without_title_and_description_has_no_card(component):
@@ -80,7 +104,7 @@ def test_a_page_without_title_and_description_has_no_card(component):
 
 
 def test_whitespace_in_the_title_is_collapsed(component):
-    card = fetch.plain_card(soup("<html><head><title>  Ein\n  Titel  </title></head></html>"), LINK)
+    card = fetch.plain_card(soup(a_page(title="  Ein\n  Titel  ")), LINK)
 
     assert card is not None and card["title"] == "Ein Titel"
 
@@ -109,10 +133,8 @@ def test_a_stylesheet_is_not_an_icon(component):
     assert card is not None and "icon_url" not in card
 
 
-def test_an_empty_description_is_left_out(component):
-    card = fetch.plain_card(soup(a_page(description="")), LINK)
-
-    assert card is not None and "description" not in card
+def test_an_empty_description_does_not_count_as_a_description(component):
+    assert fetch.plain_card(soup(a_page(description="")), LINK) is None
 
 
 def test_a_card_carries_the_url_it_was_read_from(component):

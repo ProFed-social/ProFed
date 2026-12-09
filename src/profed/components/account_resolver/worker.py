@@ -72,7 +72,7 @@ async def _finish(state, source, sequence_id, entry, event_time) -> None:
 
 async def _run_request(source, sequence_id, entry, kind, name, ordinal, attempt) -> None:
     if await _emit_request("attempting", source, sequence_id, entry, kind, ordinal, attempt, name, None):
-        state, document = await fetch.perform(kind, name, instance_key.signer())
+        state, document = await fetch.perform(kind, name, instance_key.signer(), _config["max_bytes"])
         await _emit_request(state, source, sequence_id, entry, kind, ordinal, attempt, name, document)
 
 
