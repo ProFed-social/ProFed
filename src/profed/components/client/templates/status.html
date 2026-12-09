@@ -40,6 +40,34 @@
   {% if uid %}<data class="u-uid" value="{{ s.uri }}"></data>{% endif %}
 </footer>
 {% endmacro %}
+{% macro warned(s) %}
+{%- if s.spoiler_text -%}
+<details class="warning">
+  <summary class="warning-summary">
+    <span class="warning-text">{{ s.spoiler_text }}</span>
+    <span class="warning-more">show more</span>
+    <span class="warning-less">show less</span>
+  </summary>
+  <div class="warning-body">{{ caller() }}</div>
+</details>
+{%- else -%}
+{{ caller() }}
+{%- endif -%}
+{% endmacro %}
+{% macro covered(s) %}
+{%- if s.sensitive and not s.spoiler_text and s.media_attachments -%}
+<input class="sensitive-switch" id="sensitive-{{ s.id }}" type="checkbox">
+<div class="sensitive-cover">
+  <label class="sensitive-label" for="sensitive-{{ s.id }}">
+    <span class="sensitive-cue">Sensitive content</span>
+    <span class="sensitive-hide">hide</span>
+  </label>
+  {{ caller() }}
+</div>
+{%- else -%}
+{{ caller() }}
+{%- endif -%}
+{% endmacro %}
 {% macro media_figure(entry) %}
 <figure class="media-item media-{{ entry.flavour }}" style="--ratio: {{ '%.4f' | format(entry.ratio) }}">
   {% if entry.flavour == 'document' %}
@@ -169,11 +197,13 @@
             title="{{ s.created_at | local_minutes }}">{{ s.created_at | relative_time }}</time>
     </span>
   </header>
+  {% call warned(s) %}
   <div class="e-content not-expandable">{{ s.content | sanitize | safe }}</div>
   <button type="button" class="show-more">show more</button>
   <button type="button" class="show-less">show less</button>
-  {{ media(s, media_rows_limit) }}
+  {% call covered(s) %}{{ media(s, media_rows_limit) }}{% endcall %}
   {{ link_cards(s, cards_full) }}
+  {% endcall %}
   {% if s.tags %}
   <ul class="tags">
     {% for tag in s.tags %}

@@ -1,4 +1,4 @@
-{% from "status.html" import visibility_icon, status_actions, media, link_cards %}
+{% from "status.html" import visibility_icon, status_actions, media, link_cards, warned, covered %}
 {% macro timeline_block(block, own_acct=None) %}
 {% set parts = block.parts %}
 {% set head = parts[0] %}
@@ -38,9 +38,11 @@
                 title="{{ part.created_at | local_minutes }}">{{ part.created_at | relative_time }}</time>
         </span>
       </div>
+      {% call warned(part) %}
       <div class="e-content part-content">{{ part.content | sanitize | safe }}</div>
-      {{ media(part) }}
+      {% call covered(part) %}{{ media(part) }}{% endcall %}
       {{ link_cards(part) }}
+      {% endcall %}
       {{ status_actions(part, uid=false, own_acct=own_acct) }}
     </div>
     {% endfor %}
