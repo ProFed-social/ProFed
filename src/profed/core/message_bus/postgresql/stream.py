@@ -7,6 +7,7 @@ from asyncpg import Connection, Pool
 from datetime import datetime, UTC
 import logging
 
+from profed.core.persistence.db_connections import held
 from .gaps import GapTracker, gap_timeout
 from .queries import Row, fetch_page, present_count, window_size
 
@@ -56,7 +57,7 @@ def Stream(pool: Pool, config: dict[str, str], topic: str, since: int):
             if until is not None and self.position >= until:
                 return []
 
-            async with pool.acquire() as conn:
+            async with held(pool) as conn:
                 found = await fetch_page(conn, schema, topic, self.position, window)
                 await checked(conn)
 
@@ -73,7 +74,7 @@ def Stream(pool: Pool, config: dict[str, str], topic: str, since: int):
             return taken
 
         async def audit(self) -> None:
-            async with pool.acquire() as conn:
+            async with held(pool) as conn:
                 await checked(conn)
 
     return _Stream()

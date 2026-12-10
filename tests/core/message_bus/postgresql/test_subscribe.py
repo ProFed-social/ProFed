@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import pytest
+from profed.core.persistence.db_connections import held
 from tests.core.message_bus.postgresql import fake_asyncpg
 
 
@@ -14,11 +15,7 @@ async def test_messages_are_yielded_in_order(topic, db):
 
     subscriber = topic.subscribe()
 
-    messages = [
-        await subscriber.__anext__(),
-        await subscriber.__anext__(),
-        await subscriber.__anext__(),
-    ]
+    messages = [await subscriber.__anext__(), await subscriber.__anext__(), await subscriber.__anext__(), ]
 
     assert [m[4]["v"] for m in messages] == ["a", "b", "c"]
 
@@ -103,4 +100,22 @@ async def test_a_single_poll_reads_at_most_one_window(topic, db):
         fake_asyncpg.FakeConnection.fetch = original_fetch
 
     assert sizes == [200]
+
+
+@pytest.mark.asyncio
+async def test_what_a_handler_does_goes_on_the_connection_of_its_page(topic, db):
+    for value in ("a", "b", "c", "d"):
+        db.insert_message("public.test", {"v": value})
+
+    subscriber = topic.subscribe()
+    await subscriber.__anext__()
+    taken = len(db.connections)
+
+    for _ in range(3):
+        await subscriber.__anext__()
+        async with held(topic._pool):
+            pass
+
+    assert len(db.connections) == taken, \
+        "a page holds one connection, so what its events do must not take one each"
 

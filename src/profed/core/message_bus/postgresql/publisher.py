@@ -5,6 +5,7 @@
 from typing import Callable, Dict, Any, Coroutine
 from asyncpg import Pool, Connection
 from asyncpg.transaction import Transaction
+from profed.core.persistence.db_connections import held
 
 
 def _publish(conn: Connection, topic: str, schema: str) \
@@ -39,7 +40,7 @@ class Publisher:
 
     async def __aenter__(self) \
             -> Callable[[str, str, Dict[str, Any] | None, int | None], Coroutine[Any, Any, int | None]]:
-        self._context = self._pool.acquire()
+        self._context = held(self._pool)
         self._conn = await self._context.__aenter__()
         self._tx = self._conn.transaction()
         await self._tx.start()

@@ -4,6 +4,7 @@
 from typing import Callable, Dict, Any, Awaitable
 from asyncpg import Connection, Pool
 from asyncpg.transaction import Transaction
+from profed.core.persistence.db_connections import held
 
 def _publish_snapshot(conn: Connection, topic: str, schema: str) \
         -> Callable[[Dict[str, Any], int], Awaitable[None]]:
@@ -27,7 +28,7 @@ class SnapshotPublisher:
         self._tx: Transaction | None = None
 
     async def __aenter__(self) -> Callable[[Dict[str, Any], int], Awaitable[None]]:
-        self._context = self._pool.acquire()
+        self._context = held(self._pool)
         self._conn = await self._context.__aenter__()
         self._tx = self._conn.transaction()
         await self._tx.start()
@@ -46,7 +47,7 @@ class SnapshotPublisher:
 
 
 async def last_snapshot(pool: Pool, schema: str, topic: str):
-    async with pool.acquire() as conn:
+    async with held(pool) as conn:
         row = await conn.fetchrow(f"""
                                   SELECT last_event_id, payload
                                   FROM {schema}.{topic}_snapshots
@@ -57,7 +58,7 @@ async def last_snapshot(pool: Pool, schema: str, topic: str):
 
 
 async def last_snapshot_id(pool: Pool, schema: str, topic: str) -> int:
-    async with pool.acquire() as conn:
+    async with held(pool) as conn:
         row = await conn.fetchrow(f"""
                                   SELECT MAX(last_event_id) AS last_event_id
                                   FROM {schema}.{topic}_snapshots

@@ -3,6 +3,9 @@
 
 import json
 import asyncpg
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from typing import AsyncIterator
 
 
 def _json_default(obj):
@@ -28,3 +31,29 @@ async def fetch_pool(**kwargs) -> asyncpg.Pool:
         _pools[key] = await asyncpg.create_pool(**kwargs, init=_init_connection)
     return _pools[key]
 
+
+def create_held():
+    h: ContextVar[dict] = ContextVar("held_connections", default={})
+
+    def held_connection(pool: asyncpg.Pool):
+        return h.get().get(pool)
+
+    @asynccontextmanager
+    async def held(pool: asyncpg.Pool) -> AsyncIterator[asyncpg.Connection]:
+        already = held_connection(pool)
+
+        if already is not None:
+            yield already
+            return
+
+        async with pool.acquire() as conn:
+            token = h.set({**h.get(), pool: conn})
+            try:
+                yield conn
+            finally:
+                h.reset(token)
+
+    return held_connection, held
+
+
+held_connection, held = create_held()

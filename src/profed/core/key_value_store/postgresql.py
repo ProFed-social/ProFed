@@ -7,6 +7,7 @@ import logging
 from profed.core.config import config
 from profed.core.config.database import with_database_defaults
 from profed.core.persistence.base_storage import init_pool
+from profed.core.persistence.db_connections import held
 
 
 logger = logging.getLogger(__name__)
@@ -32,7 +33,7 @@ class _PostgresKeyValueStore:
         return self
 
     async def _ensure_schema(self) -> None:
-        async with self._pool.acquire() as conn:
+        async with held(self._pool) as conn:
             await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
             await conn.execute(f"""CREATE TABLE IF NOT EXISTS {TABLE} (key        TEXT        PRIMARY KEY,
                                                                        value      JSONB       NOT NULL,

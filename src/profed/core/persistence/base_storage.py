@@ -4,20 +4,19 @@
 from typing import Any, Optional
 import asyncpg
 
-from profed.core.persistence.db_connections import fetch_pool
+from profed.core.persistence.db_connections import fetch_pool, held
 
 
 class BaseStorage:
-    def __init__(self,
-                 pool: asyncpg.Pool):
+    def __init__(self, pool: asyncpg.Pool):
         self._pool = pool
 
     async def execute(self, sql: str, *args: Any) -> None:
-        async with self._pool.acquire() as conn:
+        async with held(self._pool) as conn:
             await conn.execute(sql, *args)
 
     async def write_row(self, sql: str, *args: Any) -> Optional[dict]:
-        async with self._pool.acquire() as conn:
+        async with held(self._pool) as conn:
             row = await conn.fetchrow(sql, *args)
 
         return dict(row) if row is not None else None
@@ -26,13 +25,13 @@ class BaseStorage:
         return await self.write_row(sql, *args)
 
     async def fetch_all(self, sql: str, *args: Any) -> list[dict]:
-        async with self._pool.acquire() as conn:
+        async with held(self._pool) as conn:
             rows = await conn.fetch(sql, *args)
 
         return [dict(row) for row in rows]
 
     async def stream(self, sql: str, *args: Any):
-        async with self._pool.acquire() as conn:
+        async with held(self._pool) as conn:
             async with conn.transaction():
                 async for row in conn.cursor(sql, *args):
                     yield dict(row)
