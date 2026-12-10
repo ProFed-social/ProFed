@@ -4,7 +4,6 @@
 from typing import Dict
 from .bus import MessageBus
 from profed.core.persistence.db_connections import fetch_pool
-from profed.core.persistence.db_connections import held
 
 
 
@@ -16,7 +15,7 @@ async def init(config: Dict[str, str], topic_names):
                             password=config["password"],
                             min_size=int(config["pool_min_size"]),
                             max_size=int(config["pool_max_size"]))
-    async with held(pool) as conn:
+    async with pool.acquire() as conn:
         for name in topic_names:
             await conn.execute(f"""
                 CREATE TABLE IF NOT EXISTS {config['schema']}.{name} (
@@ -48,4 +47,3 @@ async def init(config: Dict[str, str], topic_names):
             """)
 
     return MessageBus(config, pool)
-

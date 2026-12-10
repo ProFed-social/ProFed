@@ -8,7 +8,6 @@ from asyncpg import Pool
 from .publisher import Publisher
 from .snapshot import SnapshotPublisher, last_snapshot, last_snapshot_id
 from .subscriber import head, subscribe
-from profed.core.persistence.db_connections import held
 
 class Topic:
     def __init__(self, pool: Pool, config: Dict[str, str], name: str):
@@ -38,7 +37,7 @@ class Topic:
 
 class MessageIdLookupTopic(Topic):
     async def exists(self, message_id) -> bool:
-        async with held(self._pool) as conn:
+        async with self._pool.acquire() as conn:
             return await conn.fetchval(f"""SELECT EXISTS
                                                (SELECT 1
                                                 FROM {self._config['schema']}.{self._name}

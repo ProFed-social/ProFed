@@ -5,7 +5,6 @@ from typing import Dict
 import asyncpg
 
 from .topic import Topic, MessageIdLookupTopic
-from profed.core.persistence.db_connections import held
 
 
 class MessageBus:
@@ -19,6 +18,6 @@ class MessageBus:
                 else Topic)(self._pool, self._config, name)
 
     async def health_check(self):
-        async with held(self._pool) as conn:
+        async with self._pool.acquire() as conn:
             await conn.fetchval("SELECT 1")
 

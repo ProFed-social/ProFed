@@ -8,7 +8,6 @@ import logging
 from . import notifications
 from .queries import Row, max_id
 from .stream import Stream
-from profed.core.persistence.db_connections import held
 
 
 logger = logging.getLogger(__name__)
@@ -102,7 +101,7 @@ def Reader(pool: Pool, config: dict[str, str], topic: str):
         async def register(self, own) -> Subscription:
             nonlocal stream, task
             if stream is None:
-                async with held(pool) as conn:
+                async with pool.acquire() as conn:
                     stream = Stream(pool, config, topic, await max_id(conn, schema, topic))
 
             subscription = Subscription(own, size)

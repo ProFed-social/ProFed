@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from profed.core.persistence.db_connections import fetch_pool
-from profed.core.persistence.db_connections import held
 
 
 async def reset_schemata(schemata, config):
@@ -17,7 +16,7 @@ async def reset_schemata(schemata, config):
                             min_size=int(config["pool_min_size"]),
                             max_size=int(config["pool_max_size"]))
 
-    async with held(pool) as conn:
+    async with pool.acquire() as conn:
         for schema in schemata:
             await conn.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
             await conn.execute(f"CREATE SCHEMA {schema}")
