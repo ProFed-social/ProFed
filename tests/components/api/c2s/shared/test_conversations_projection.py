@@ -29,9 +29,6 @@ class RecordingStorage:
     async def record(self, *args) -> None:
         self.records.append(args)
 
-    def rebuild_finished(self) -> None:
-        pass
-
 
 @pytest.fixture
 def fake_conversations():

@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
 import sys
 from types import ModuleType
 from pytest import fixture, mark, raises
@@ -11,23 +12,24 @@ from profed.core.component_manager import run, Component, collect_component_hook
 def mock_module():
     mod = ModuleType("profed.components.example")
     sys.modules["profed.components.example"] = mod
-    exec("async def Example(cfg):\n"
-         "    assert(cfg[\"foo\"] == \"bar\")\n",
+    exec("async def Example(cfg, ready):\n"
+         "    assert(cfg[\"foo\"] == \"bar\")\n"
+         "    ready()\n",
          mod.__dict__)
 
 
 def test_component_manager_with_main(mock_module):
-    run({"example": {"foo": "bar"}, "profed": {"run": ["example"]}})
+    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}})
 
 
 def test_component_manager_without_main(mock_module):
-    run({"example": {"foo": "bar"}, "profed": {"run": ["example"]}})
+    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}})
 
 
 @mark.asyncio
 async def test_component(mock_module):
     cmp = Component("example")
-    await cmp({"foo": "bar"})
+    await cmp({"foo": "bar"}, lambda: None)
 
 
 @fixture
@@ -97,17 +99,17 @@ def test_collect_component_hooks_raises_for_unimportable_component():
 
 def test_run_executes_services_alongside_components(mock_module):
     ran = []
-    async def service():
+    async def service(readiness):
         ran.append("service")
 
-    run({"example": {"foo": "bar"}, "profed": {"run": ["example"]}},
+    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}},
         services=[service])
 
     assert ran == ["service"]
 
 
 def test_run_with_empty_services(mock_module):
-    run({"example": {"foo": "bar"}, "profed": {"run": ["example"]}},
+    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}},
         services=[])
 
 
@@ -115,11 +117,55 @@ def test_run_runs_services_after_init(mock_module):
     order = []
     async def init_fn():
         order.append("init")
-    async def service():
+    async def service(readiness):
         order.append("service")
 
-    run({"example": {"foo": "bar"}, "profed": {"run": ["example"]}},
+    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}},
         init=[init_fn], services=[service])
 
     assert order == ["init", "service"]
+
+
+def test_run_reports_a_component_without_an_entry_as_ready(fake_components):
+    fake_components("delta", Delta=None)
+    seen = []
+
+    async def service(readiness):
+        await asyncio.wait_for(readiness.opened.wait(), 1)
+        seen.append("open")
+
+    run({"profed": {"run": ["delta"], "readiness_timeout": 30}}, services=[service])
+
+    assert seen == ["open"]
+
+
+def test_run_hands_the_readiness_to_the_services(mock_module):
+    seen = []
+
+    async def service(readiness):
+        await asyncio.wait_for(readiness.opened.wait(), 1)
+        seen.append(sorted(readiness.pending()))
+
+    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}},
+        services=[service])
+
+    assert seen == [[]]
+
+
+def test_run_keeps_the_barrier_closed_until_a_component_reports(fake_components):
+    started = asyncio.Event()
+    pending = []
+
+    async def entry(config, ready):
+        started.set()
+
+    async def service(readiness):
+        await asyncio.wait_for(started.wait(), 1)
+        pending.append(sorted(readiness.pending()))
+
+    fake_components("epsilon", Epsilon=entry)
+
+    run({"profed": {"run": ["epsilon"], "readiness_timeout": 30}}, services=[service])
+
+    assert pending == [["epsilon"]]
 

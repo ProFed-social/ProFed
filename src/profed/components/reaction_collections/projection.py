@@ -30,13 +30,8 @@ async def _on_delete(object_id: str, payload: dict) -> None:
     await (await storage()).forget(object_id)
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_events, rebuild, _ = build_projection(topic=resolved_activities,
                                              init=noop,
-                                             rebuild_finished=_rebuild_finished,
                                              on_snapshot_item=noop,
                                              on_message_type={"Create": _on_object,
                                                               "Update": _on_object,

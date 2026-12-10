@@ -29,13 +29,8 @@ async def _variants_added(object_id: str, payload: dict) -> None:
         await (await storage()).note_variant(object_id, variant)
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_events, rebuild, _ = build_projection(topic=media,
                                              init=_init,
-                                             rebuild_finished=_rebuild_finished,
                                              on_snapshot_item=noop,
                                              on_message_type={"uploaded": _uploaded,
                                                               "deleted": _deleted,

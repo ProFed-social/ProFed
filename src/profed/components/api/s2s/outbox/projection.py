@@ -11,8 +11,7 @@ async def init(config: dict) -> None:
     await init_storage(config)
 
 
-_ALL_AP_VERBS = ("Create", "Update", "Delete", "Follow", "Accept",
-                 "Reject", "Undo", "Like", "Announce", "Block")
+_ALL_AP_VERBS = ("Create", "Update", "Delete", "Follow", "Accept", "Reject", "Undo", "Like", "Announce", "Block")
 
 
 async def _init() -> None:
@@ -35,14 +34,9 @@ async def _store_activity(event_type: str, object_id: str, payload: dict) -> Non
     await _add(payload["username"], {"id": object_id, "type": event_type, **payload["activity"]})
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_user_events, rebuild, reset_last_seen = \
         build_projection(topic=deliverable_activities,
                          init=_init,
-                         rebuild_finished=_rebuild_finished,
                          on_snapshot_item=_apply_item,
                          on_message_type={verb: _store_activity for verb in _ALL_AP_VERBS},
                          event_handler_signature=with_event_type)

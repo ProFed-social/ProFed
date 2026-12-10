@@ -1,9 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
 from fastapi import FastAPI
 from starlette.routing import Match
 from unittest.mock import AsyncMock, patch
+from profed.components import client as client_component
 from profed.components.client import Client, mount_endpoints, api_client
 from profed.components.client.errors import ClientError
 from profed.core.component_manager import Component, collect_component_hooks
@@ -14,8 +16,19 @@ def _serves(app, path):
     return any(route.matches(scope)[0] == Match.FULL for route in app.routes)
 
 
-async def test_entry_is_a_no_op():
-    assert await Client({}) is None
+async def test_the_entry_reports_ready_once_the_endpoints_are_mounted():
+    client_component._mounted.clear()
+    reported = []
+    entry = asyncio.create_task(Client({}, lambda: reported.append("ready")))
+
+    await asyncio.sleep(0)
+    assert reported == []
+
+    with patch("profed.components.client.init_key_value_store", AsyncMock()):
+        await mount_endpoints(FastAPI(), {})
+
+    await entry
+    assert reported == ["ready"]
 
 
 async def test_mount_endpoints_binds_the_api_client_and_mounts_the_profile_route():

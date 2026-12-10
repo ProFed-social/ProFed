@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+from profed.core.readiness import Ready
 from .translator import handle_events
 
 
-async def LocalAccounts(config: dict) -> None:
+async def LocalAccounts(config: dict, ready: Ready) -> None:
     asyncio.create_task(handle_events(), name="local_accounts")
+    ready()
 

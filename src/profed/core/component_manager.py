@@ -8,6 +8,7 @@ import importlib
 from contextlib import asynccontextmanager
 
 from profed.core.persistence.schemata import reset_schemata
+from profed.core.readiness import Readiness, Ready
 from profed.core.util import extract_component_names
 
 class ComponentError(Exception):
@@ -25,19 +26,19 @@ class Component:
         except Exception as e:
             raise ComponentError(f"Error in component {self.name}: {e}")
 
-    async def __call__(self, cfg) -> None:
+    async def __call__(self, cfg, ready: Ready) -> None:
         await reset_schemata(self.using_schemata, cfg)
 
-        if self.entry is not None:
-            await (self.entry(cfg))
+        if self.entry is None:
+            ready()
+        else:
+            await (self.entry(cfg, ready))
 
 
 def run(config, init=None, services=None):
     @asynccontextmanager
     async def _lifecycle(init):
-        shutdowns = ([sd
-                      for sd in await asyncio.gather(*(fn() for fn in init))
-                      if sd is not None]
+        shutdowns = ([sd for sd in await asyncio.gather(*(fn() for fn in init)) if sd is not None]
                      if init is not None else
                      [])
 
@@ -50,10 +51,16 @@ def run(config, init=None, services=None):
         async with _lifecycle(init):
             components = [Component(name)
                           for name in extract_component_names(config["profed"]["run"])]
+            readiness = Readiness(component.name for component in components)
+            watcher = asyncio.create_task(readiness.watch(config["profed"]["readiness_timeout"]))
 
-            await asyncio.gather(*(component(config.get(component.name, {}))
-                                   for component in components),
-                                 *(service() for service in (services or [])))
+            try:
+                await asyncio.gather(*(component(config.get(component.name, {}), readiness.reporter(component.name))
+                                       for component in components),
+                                     *(service(readiness) for service in (services or [])))
+            finally:
+                watcher.cancel()
+                await asyncio.gather(watcher, return_exceptions=True)
 
     asyncio.run(main())
 

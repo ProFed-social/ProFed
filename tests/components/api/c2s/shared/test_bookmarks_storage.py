@@ -33,7 +33,6 @@ def fake_pool(fake_conn, monkeypatch):
 async def _storage(fake_pool):
     await module.init({})
     store = await module.storage()
-    store.rebuild_finished()
     return store
 
 

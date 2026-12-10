@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+from profed.core.readiness import Ready
 from . import gate
 from . import instance_key
 from . import projection
@@ -15,15 +16,14 @@ logger = logging.getLogger(__name__)
 using_schemata = ["account_resolver"]
 
 
-async def AccountResolver(config: dict) -> None:
+async def AccountResolver(config: dict, ready: Ready) -> None:
     worker.configure(config)
     gate.init(config)
 
     await init_storage(config)
-    store = await _storage()
-    await store.ensure_schema()
-    store.rebuild_finished()
+    await (await _storage()).ensure_schema()
     await asyncio.gather(instance_key.rebuild(), projection.rebuild())
+    ready()
 
     unknown_actors.workers().start()
     logger.info("account_resolver: %d unfinished processes resumed", await unknown_actors.resume())

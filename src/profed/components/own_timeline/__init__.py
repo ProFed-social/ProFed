@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+from profed.core.readiness import Ready
 from .translator import handle_events
 
 
-async def OwnTimeline(config: dict) -> None:
+async def OwnTimeline(config: dict, ready: Ready) -> None:
+    ready()
     await handle_events()
 

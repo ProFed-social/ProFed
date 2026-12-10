@@ -101,15 +101,9 @@ async def _on_delete(object_id: str, payload: dict) -> None:
     await (await user_timeline.storage()).remove_object(url)
 
 
-async def _rebuild_finished() -> None:
-    (await as_objects.storage()).rebuild_finished()
-    (await user_timeline.storage()).rebuild_finished()
-
-
 handle_events, rebuild, _ = \
     build_projection(topic=timeline,
                      init=_init,
-                     rebuild_finished=_rebuild_finished,
                      on_snapshot_item=_apply_item,
                      on_message_type={"Create": _on_store,
                                       "Update": _on_update,

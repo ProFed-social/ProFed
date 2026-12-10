@@ -37,13 +37,8 @@ async def _on_delete(object_id: str, payload: dict) -> None:
     await (await storage()).forget(payload["status_id"])
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_events, rebuild, _ = build_projection(topic=topic,
                                              init=_init,
-                                             rebuild_finished=_rebuild_finished,
                                              on_snapshot_item=noop,
                                              on_message_type={"Like": _on_react,
                                                               "Delete": _on_delete})

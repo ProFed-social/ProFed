@@ -49,9 +49,6 @@ class RecordingStorage:
     async def remove_object(self, *a):
         self.calls.append(("remove_object", a))
 
-    def rebuild_finished(self) -> None:
-        self.calls.append(("rebuild_finished", ()))
-
 
 @pytest.fixture
 def fake_objects():
@@ -137,16 +134,6 @@ async def test_snapshot_item_without_an_actor_url_stores_an_empty_one(fake_objec
     await projection._apply_item({"username": "alice", "status_id": NOTE_ID, "status": STATUS})
 
     assert ("upsert", ("424242", NOTE_ID, "", STATUS, "content", None, None)) in fake_objects.calls
-
-
-@pytest.mark.asyncio
-async def test_rebuild_signals_both_storages(fake_bus, fake_objects, fake_memberships):
-    fake_bus.topic("timeline").messages = []
-
-    await projection.rebuild()
-
-    assert ("rebuild_finished", ()) in fake_objects.calls
-    assert ("rebuild_finished", ()) in fake_memberships.calls
 
 
 @pytest.mark.asyncio

@@ -22,9 +22,7 @@ async def _store_key(actor_url: str,
     public_key_pem = actor_data.get("publicKey", {}).get("publicKeyPem")
     if public_key_pem is None:
         return
-    last = (datetime.fromisoformat(last_webfinger_at)
-            if isinstance(last_webfinger_at, str) else
-            last_webfinger_at)
+    last = (datetime.fromisoformat(last_webfinger_at) if isinstance(last_webfinger_at, str) else last_webfinger_at)
     await (await storage()).upsert(actor_url, acct, public_key_pem, last)
 
 
@@ -44,13 +42,8 @@ async def _discovered_snapshot(item: dict) -> None:
                               datetime.now(timezone.utc).isoformat()))
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_user_events, rebuild, reset_last_seen = \
         build_projection(topic=remote_actors,
                          init=_init,
-                         rebuild_finished=_rebuild_finished,
                          on_snapshot_item=_discovered_snapshot,
                          on_message_type={"discovered": _discovered})

@@ -29,13 +29,8 @@ async def _snapshot(item: dict) -> None:
         await (await storage()).add_edge(item["following"], item["follower"])
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_user_events, rebuild, reset_last_seen = build_projection(topic=followers,
                                                                 init=_init,
-                                                                rebuild_finished=_rebuild_finished,
                                                                 on_snapshot_item=_snapshot,
                                                                 on_message_type={"accepted": _accepted,
                                                                                  "deleted": _deleted})

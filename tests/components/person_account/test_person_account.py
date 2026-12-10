@@ -31,9 +31,6 @@ class _FakeStore:
         self.edges = set()
         self.statuses = set()
 
-    def rebuild_finished(self):
-        pass
-
     async def add_edge(self, follower, following):
         if (follower, following) in self.edges:
             return False

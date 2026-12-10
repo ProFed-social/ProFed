@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+from profed.core.readiness import Ready
 from . import projection
 from . import resolution
 from . import translator
@@ -15,13 +16,14 @@ logger = logging.getLogger(__name__)
 using_schemata = ["reaction_collections"]
 
 
-async def ReactionCollections(config: dict) -> None:
+async def ReactionCollections(config: dict, ready: Ready) -> None:
     translator.configure(config)
     worker.configure(config)
 
     await init_storage(config)
     await (await _storage()).ensure_schema()
     await asyncio.gather(projection.rebuild(), resolution.rebuild())
+    ready()
     logger.info("reaction_collections: projection rebuilt, tailing")
 
     await asyncio.gather(projection.handle_events(),

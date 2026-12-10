@@ -51,13 +51,8 @@ async def _snapshot(item: dict) -> None:
     await _store(int(item["id"]), item)
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_events, rebuild, _ = build_projection(topic=known_accounts,
                                              init=_init,
-                                             rebuild_finished=_rebuild_finished,
                                              on_snapshot_item=_snapshot,
                                              on_message_type={"created":           _created,
                                                               "updated":           _updated,

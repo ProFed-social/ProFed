@@ -40,14 +40,9 @@ async def _snapshot(item: dict) -> None:
                                    item.get("language"))
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_events, rebuild, reset_last_seen = \
     build_projection(topic=preferences_topic,
                      init=_init,
-                     rebuild_finished=_rebuild_finished,
                      on_snapshot_item=_snapshot,
                      on_message_type={"updated": _updated})
 

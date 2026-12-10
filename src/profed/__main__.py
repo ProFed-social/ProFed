@@ -9,12 +9,14 @@ from functools import partial
 import uvicorn
 from fastapi import FastAPI
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import JSONResponse
 from starlette.responses import Response as StarletteResponse
 
 from profed.core.config import config
 from profed.core.component_manager import run, collect_component_hooks
 from profed.core.message_bus import init_message_bus
 from profed.core.persistence import projections
+from profed.core.readiness import NOT_READY_BODY, RETRY_AFTER
 from profed.sanitize import sanitize_as_object
 from profed.topics import names
 
@@ -47,6 +49,19 @@ STANDARD_COMPONENTS = ["api",
                        "accept_handler"]
 
 
+class _ReadinessMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app, opened: asyncio.Event):
+        super().__init__(app)
+        self._opened = opened
+
+    async def dispatch(self, request, call_next):
+        return (await call_next(request)
+                if self._opened.is_set() else
+                JSONResponse(NOT_READY_BODY,
+                             status_code=503,
+                             headers={"Retry-After": RETRY_AFTER}))
+
+
 class _ProxyAuthMiddleware(BaseHTTPMiddleware):
     def __init__(self, app, proxy_token: str):
         super().__init__(app)
@@ -62,7 +77,18 @@ class _ProxyAuthMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
-async def web_service():
+async def mounted_app(mounts, cfg, proxy_token: str, opened: asyncio.Event) -> FastAPI:
+    app = FastAPI()
+    app.add_middleware(_ReadinessMiddleware, opened=opened)
+    app.add_middleware(_ProxyAuthMiddleware, proxy_token=proxy_token)
+
+    await asyncio.gather(*(hook(app, cfg.get(name, {}))
+                           for name, hook in mounts.items()))
+
+    return app
+
+
+async def web_service(readiness):
     cfg = config()
 
     mounts = collect_component_hooks(cfg["profed"]["run"], "mount_endpoints")
@@ -74,11 +100,7 @@ async def web_service():
         raise RuntimeError('proxy_token is required in [web_server] config. '
                            'Set to empty string ("") to disable the token check.')
 
-    app = FastAPI()
-    app.add_middleware(_ProxyAuthMiddleware, proxy_token=web["proxy_token"])
-
-    await asyncio.gather(*(hook(app, cfg.get(name, {}))
-                           for name, hook in mounts.items()))
+    app = await mounted_app(mounts, cfg, web["proxy_token"], readiness.opened)
 
     server = uvicorn.Server(uvicorn.Config(app,
                                            host=web.get("listen_host", "127.0.0.1"),
@@ -89,7 +111,8 @@ async def web_service():
 
 if __name__ == "__main__":
     config.set_defaults({"profed": {"run": STANDARD_COMPONENTS,
-                                    "http_client_timeout": 5}})
+                                    "http_client_timeout": 5,
+                                    "readiness_timeout": 30}})
     cfg = config()
 
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")

@@ -19,9 +19,6 @@ class FakeStore:
     async def ensure_schema(self):
         pass
 
-    def rebuild_finished(self):
-        pass
-
     async def upsert(self, username, privacy, sensitive, language):
         if language is not None and language not in self.known:
             raise ForeignKeyViolationError("unknown language")

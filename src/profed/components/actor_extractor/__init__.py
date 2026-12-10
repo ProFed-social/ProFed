@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+from profed.core.readiness import Ready
 from .storage import init as init_storage, storage as _storage
 from .translator import (incoming_handle_events,
                          person_handle_events,
@@ -16,13 +17,12 @@ logger = logging.getLogger(__name__)
 using_schemata = ["actor_extractor"]
 
 
-async def ActorExtractor(config: dict) -> None:
+async def ActorExtractor(config: dict, ready: Ready) -> None:
     await init_storage(config)
-    store = await _storage()
-    await store.ensure_schema()
-    store.rebuild_finished()
+    await (await _storage()).ensure_schema()
     await remote_actors_rebuild()
     await person_rebuild()
+    ready()
     logger.info("actor_extractor: projections rebuilt, tailing")
 
     await asyncio.gather(remote_actors_handle_events(),

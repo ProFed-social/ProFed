@@ -32,23 +32,7 @@ async def _noop():
     pass
 
 
-async def test_rebuild_calls_rebuild_finished(monkeypatch):
-    monkeypatch.setattr(projections, "message_bus", lambda: _FakeBus())
-    called = []
-
-    async def _spy():
-        called.append(True)
-
-    _, rebuild, _ = projections.build_projection(topic=_TOPIC,
-                                                 init=_noop,
-                                                 on_snapshot_item=_noop,
-                                                 on_message_type={},
-                                                 rebuild_finished=_spy)
-    await rebuild()
-    assert called == [True]
-
-
-async def test_rebuild_finished_defaults_to_noop(monkeypatch):
+async def test_rebuild_returns_once_it_has_caught_up(monkeypatch):
     monkeypatch.setattr(projections, "message_bus", lambda: _FakeBus())
 
     _, rebuild, _ = projections.build_projection(topic=_TOPIC,

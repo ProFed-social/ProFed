@@ -40,6 +40,6 @@ async def run_reconcile(config):
     _, rebuild, _ = build_projection(topic=instance,
                                      init=noop,
                                      on_snapshot_item=_store_item,
-                                     on_message_type={"set": _store},
-                                     rebuild_finished=_reconcile)
+                                     on_message_type={"set": _store})
     await rebuild()
+    await _reconcile()

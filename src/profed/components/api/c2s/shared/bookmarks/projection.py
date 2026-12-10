@@ -26,14 +26,9 @@ async def _apply_item(data: dict) -> None:
     await (await storage()).add(data["actor_url"], data["object_url"], data.get("marked_at", 0))
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_events, rebuild, _ = \
     build_projection(topic=bookmarks,
                      init=_init,
-                     rebuild_finished=_rebuild_finished,
                      on_snapshot_item=_apply_item,
                      on_message_type={"added": _on_added,
                                       "removed": _on_removed},

@@ -43,14 +43,9 @@ async def _snapshot(item: dict) -> None:
     await (await storage()).upsert(item["follower"], item["following"], state, item.get("follow_activity_id"))
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_events, rebuild, _ = \
     build_projection(topic=followers_topic,
                      init=_init,
-                     rebuild_finished=_rebuild_finished,
                      on_snapshot_item=_snapshot,
                      on_message_type={"requested": _requested,
                                       "accepted": _accepted,

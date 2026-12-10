@@ -27,9 +27,6 @@ def configure_defaults(sanitize=None, correction_verb_map=None):
         _default_correction_verb_map = correction_verb_map
 
 
-async def _no_rebuild_finished() -> None:
-    pass
-
 class _EventHandlerSignature:
     def __init__(self,
                  *,
@@ -40,8 +37,7 @@ class _EventHandlerSignature:
         self._include_emitted_at = include_emitted_at
         self._include_sequence_id = include_sequence_id
 
-    def __and__(self,
-                other: "_EventHandlerSignature") -> "_EventHandlerSignature":
+    def __and__(self, other: "_EventHandlerSignature") -> "_EventHandlerSignature":
         return _EventHandlerSignature(
             include_event_type=self._include_event_type or other._include_event_type,
             include_emitted_at=self._include_emitted_at or other._include_emitted_at,
@@ -78,24 +74,15 @@ def build_projection(topic: Dict,
                      on_snapshot_item: Callable[[Dict], Awaitable[None]],
                      verify_event: Optional[Callable[[str, Dict], bool]] = None,
                      verify_snapshot_item: Optional[Callable[[Dict], bool]] = None,
-                     event_handler_signature: _EventHandlerSignature = standard,
-                     rebuild_finished: Callable[[], Awaitable[None]] = _no_rebuild_finished) \
-        -> Tuple[Callable[[], Awaitable[None]],
-                 Callable[[], Awaitable[None]],
-                 Callable[[int], None]]:
-    verify_event = (verify_event
-                    if verify_event is not None else
-                    lambda et, p: True)
-    verify_snapshot_item = (verify_snapshot_item
-                            if verify_snapshot_item is not None else
-                            lambda i: True)
+                     event_handler_signature: _EventHandlerSignature = standard) \
+        -> Tuple[Callable[[], Awaitable[None]], Callable[[], Awaitable[None]], Callable[[int], None]]:
+    verify_event = (verify_event if verify_event is not None else lambda et, p: True)
+    verify_snapshot_item = (verify_snapshot_item if verify_snapshot_item is not None else lambda i: True)
     last_seen = 0
     topic_name = topic["name"]
 
     async def _heal(sequence_id, event_type, object_id, payload):
-        verb = topic.get("correction_verb_map",
-                         _default_correction_verb_map).get(event_type,
-                                                           event_type)
+        verb = topic.get("correction_verb_map", _default_correction_verb_map).get(event_type, event_type)
         if verb is None:
             return
 
@@ -107,7 +94,9 @@ def build_projection(topic: Dict,
 
         if written is not None:
             logger.warning("second line healed unsanitised content: topic=%s type=%s id=%s",
-                           topic_name, event_type, object_id)
+                           topic_name,
+                           event_type,
+                           object_id)
 
     async def _dispatch(sequence_id, event_type, object_id, emitted_at, payload):
         if event_type not in on_message_type:
@@ -118,10 +107,7 @@ def build_projection(topic: Dict,
             if validated is None:
                 return None
             if not verify_event(event_type, validated):
-                logger.warning("%s: event %s on %s rejected, not dispatched",
-                               topic["name"],
-                               event_type,
-                               object_id)
+                logger.warning("%s: event %s on %s rejected, not dispatched", topic["name"], event_type, object_id)
                 return None
 
             sanitized = topic.get("sanitize", _identity)(validated)
@@ -159,8 +145,7 @@ def build_projection(topic: Dict,
             nonlocal last_seen
 
             async for sequence_id, event_type, object_id, emitted_at, payload \
-                    in message_bus().topic(topic_name).subscribe(last_seen,
-                                                                 caught_up=catch_up.event):
+                    in message_bus().topic(topic_name).subscribe(last_seen, caught_up=catch_up.event):
                 await _dispatch(sequence_id, event_type, object_id, emitted_at, payload)
                 last_seen = sequence_id
                 if catch_up.event.is_set():
@@ -173,8 +158,6 @@ def build_projection(topic: Dict,
             await drain_task
         except asyncio.CancelledError:
             pass
-
-        await rebuild_finished()
 
     def reset_last_seen(new_last_seen):
         nonlocal last_seen

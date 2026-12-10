@@ -22,13 +22,8 @@ async def _on_state(event_type: str, object_id: str, payload: dict, emitted_at: 
                                    payload.get("attempt", 0))
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_events, rebuild, _ = build_projection(topic=reactions_resolution,
                                              init=noop,
-                                             rebuild_finished=_rebuild_finished,
                                              on_snapshot_item=noop,
                                              on_message_type={state: _on_state
                                                               for state in resolution_states()},

@@ -25,13 +25,8 @@ async def _lost(object_id: str, payload: dict) -> None:
     await (await storage()).forget_host(object_id)
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_events, rebuild, _ = build_projection(topic=topic,
                                              init=noop,
-                                             rebuild_finished=_rebuild_finished,
                                              on_snapshot_item=noop,
                                              on_message_type={"discovered": _discovered,
                                                               "updated": _checked,

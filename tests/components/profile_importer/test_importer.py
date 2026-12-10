@@ -105,7 +105,8 @@ async def test_no_mf2_content_publishes_nothing(fake_bus):
 async def test_profile_importer_calls_run_import_with_default_templates(fake_bus):
     from profed.components import profile_importer as component
     with patch.object(component, "run_import", new=AsyncMock()) as mock_run:
-        await component.ProfileImporter({"username": "alice", "url": "https://example.com/alice"})
+        await component.ProfileImporter({"username": "alice", "url": "https://example.com/alice"},
+                                        lambda: None)
         mock_run.assert_awaited_once_with("alice", "https://example.com/alice",
                                           component.DEFAULT_NAME, component.DEFAULT_SUMMARY)
 
@@ -117,7 +118,8 @@ async def test_profile_importer_passes_config_templates(fake_bus):
         await component.ProfileImporter({"username": "alice",
                                          "url":      "https://example.com/alice",
                                          "name":     "{given-name}",
-                                         "summary":  "{x-summary}"})
+                                         "summary":  "{x-summary}"},
+                                        lambda: None)
         mock_run.assert_awaited_once_with("alice", "https://example.com/alice",
                                           "{given-name}", "{x-summary}")
 
@@ -126,7 +128,7 @@ async def test_profile_importer_passes_config_templates(fake_bus):
 async def test_profile_importer_defaults_username_template(fake_bus):
     from profed.components import profile_importer as component
     with patch.object(component, "run_import", new=AsyncMock()) as mock_run:
-        await component.ProfileImporter({"url": "https://example.com/alice"})
+        await component.ProfileImporter({"url": "https://example.com/alice"}, lambda: None)
         mock_run.assert_awaited_once_with(component.DEFAULT_USERNAME, "https://example.com/alice",
                                           component.DEFAULT_NAME, component.DEFAULT_SUMMARY)
 
@@ -135,7 +137,7 @@ async def test_profile_importer_defaults_username_template(fake_bus):
 async def test_profile_importer_raises_without_url(fake_bus):
     from profed.components import profile_importer as component
     with pytest.raises(ValueError, match="url"):
-        await component.ProfileImporter({"username": "alice"})
+        await component.ProfileImporter({"username": "alice"}, lambda: None)
 
 
 @pytest.mark.asyncio
@@ -382,4 +384,22 @@ async def test_sync_images_declares_all_variants_initially(monkeypatch):
 
     assert result.avatar.media_id == "fid"
     assert result.avatar.variants == {"large", "small"}
+
+
+def _noting(order):
+    def note(*arguments):
+        order.append("import")
+
+    return note
+
+
+@pytest.mark.asyncio
+async def test_profile_importer_reports_ready_before_it_imports(fake_bus):
+    from profed.components import profile_importer as component
+    order = []
+    with patch.object(component, "init_media_storage", new=AsyncMock()), \
+            patch.object(component, "run_import", new=AsyncMock(side_effect=_noting(order))):
+        await component.ProfileImporter({"url": "https://example.com/alice"}, lambda: order.append("ready"))
+
+    assert order == ["ready", "import"]
 

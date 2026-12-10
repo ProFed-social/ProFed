@@ -20,9 +20,6 @@ class FakeStore:
     async def ensure_schema(self):
         pass
 
-    def rebuild_finished(self):
-        pass
-
     async def upsert(self, follower, following, state, follow_activity_id=None):
         self.edges[(follower, following)] = {"state": state, "follow_activity_id": follow_activity_id}
 

@@ -9,7 +9,6 @@ from profed import identity
 from profed.http import client
 from profed.core import message_bus, media_storage
 from profed.core.config import config, raw
-from profed.core.persistence import base_storage
 from profed.components.api.c2s.shared.bookmarks import storage as bookmarks_storage
 from profed.components.api.c2s.shared.media import storage as media_projection
 from _fakes import FakeMediaStorage, FakeMessageBus
@@ -89,14 +88,4 @@ def no_host_cooldown(monkeypatch):
     async def _no_wait(host, interval):
         return 0.0
     monkeypatch.setattr(client, "wait_for", _no_wait)
-
-
-@pytest.fixture(autouse=True)
-def storages_ready_by_default(monkeypatch):
-    original_init = base_storage.BaseStorage.__init__
-
-    def _init(self, *args, **kwargs):
-        original_init(self, *args, **kwargs)
-        self._is_rebuilt = None
-    monkeypatch.setattr(base_storage.BaseStorage, "__init__", _init)
 

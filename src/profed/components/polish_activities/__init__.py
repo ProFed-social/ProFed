@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+from profed.core.readiness import Ready
 from .storage import init as init_storage, storage as _storage
 from .instance_key import handle_events as instance_key_handle_events, rebuild as instance_key_rebuild
 from .person import person_handle_events, person_rebuild
@@ -14,12 +15,11 @@ logger = logging.getLogger(__name__)
 using_schemata = ["polish_activities"]
 
 
-async def PolishActivities(config: dict) -> None:
+async def PolishActivities(config: dict, ready: Ready) -> None:
     await init_storage(config)
-    store = await _storage()
-    await store.ensure_schema()
-    store.rebuild_finished()
+    await (await _storage()).ensure_schema()
     await asyncio.gather(instance_key_rebuild(), person_rebuild(), remote_actors_rebuild())
+    ready()
     logger.info("polish_activities: projections rebuilt, tailing")
 
     await asyncio.gather(person_handle_events(),

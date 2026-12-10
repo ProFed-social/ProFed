@@ -35,14 +35,8 @@ async def _on_store(object_id: str, payload: dict) -> None:
     await _record(payload["status_id"], payload.get("actor_url", ""), payload["status"])
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
-handle_events, rebuild, _ = \
-    build_projection(topic=timeline,
-                     init=_init,
-                     rebuild_finished=_rebuild_finished,
-                     on_snapshot_item=_apply_item,
-                     on_message_type={"Create": _on_store})
+handle_events, rebuild, _ = build_projection(topic=timeline,
+                                             init=_init,
+                                             on_snapshot_item=_apply_item,
+                                             on_message_type={"Create": _on_store})
 

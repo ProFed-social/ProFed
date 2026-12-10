@@ -17,9 +17,7 @@ _USERS_SOURCE = source_key("users")
 
 
 async def _init() -> None:
-    store = await storage()
-    await store.ensure_schema()
-    store.rebuild_finished()
+    await (await storage()).ensure_schema()
 
 async def _apply_snapshot_item(item: dict) -> None:
     pass
@@ -54,9 +52,7 @@ async def _cv_changed(object_id, payload, emitted_at, sequence_id) -> None:
 
 
 async def _keys_generated(object_id, payload, emitted_at, sequence_id) -> None:
-    await (await storage()).merge_change(object_id,
-                                         {"public_key_pem": payload["public_key_pem"]},
-                                         sequence_id)
+    await (await storage()).merge_change(object_id, {"public_key_pem": payload["public_key_pem"]}, sequence_id)
 
 
 async def _deleted(object_id, payload, emitted_at, sequence_id) -> None:
@@ -70,8 +66,7 @@ def _person_event_for(row, last_tick):
         return ("deleted", {})
 
     verb = "created" if row["created_seq"] > last_tick else "updated"
-    person = Person.from_user(UserProfile.model_validate(row["profile"]),
-                              published=row["published"])
+    person = Person.from_user(UserProfile.model_validate(row["profile"]), published=row["published"])
 
     return (verb, person.model_dump(by_alias=True, exclude_none=True))
 

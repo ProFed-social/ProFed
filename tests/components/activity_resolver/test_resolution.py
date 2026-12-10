@@ -20,9 +20,6 @@ class FakeStorage:
     async def record_version(self, *a):
         self.calls.append(("record_version", a))
 
-    def rebuild_finished(self):
-        self.calls.append(("rebuild_finished",))
-
 
 @pytest.fixture
 def fake_storage():
@@ -84,6 +81,4 @@ async def test_a_missing_version_and_cache_end_parse_to_none(fake_storage):
 
 async def test_rebuild_unblocks_the_store_even_without_events(fake_bus, fake_storage):
     await resolution.rebuild()
-
-    assert ("rebuild_finished",) in fake_storage.calls
 

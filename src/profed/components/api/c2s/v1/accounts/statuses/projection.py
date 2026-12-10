@@ -35,14 +35,9 @@ async def _on_delete(object_id: str, payload: dict) -> None:
     await (await storage()).delete_status(payload["username"], payload["status_id"])
 
 
-async def _rebuild_finished() -> None:
-    (await storage()).rebuild_finished()
-
-
 handle_events, rebuild, _ = \
     build_projection(topic=statuses,
                      init=_init,
-                     rebuild_finished=_rebuild_finished,
                      on_snapshot_item=_apply_item,
                      on_message_type={"Create": _on_store,
                                       "Update": _on_update,

@@ -1,12 +1,18 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from . import api_client, errors, profile, auth, settings, home, compose, conversations, statuses, bookmarks
+import asyncio
 from profed.core.key_value_store import init_key_value_store
+from profed.core.readiness import Ready
+from . import api_client, errors, profile, auth, settings, home, compose, conversations, statuses, bookmarks
 
 
-async def Client(config):
-    return
+_mounted = asyncio.Event()
+
+
+async def Client(config, ready: Ready):
+    await _mounted.wait()
+    ready()
 
 
 async def mount_endpoints(app, config):
@@ -22,4 +28,5 @@ async def mount_endpoints(app, config):
     app.include_router(auth.router)
     app.include_router(settings.router)
     app.include_router(bookmarks.router)
+    _mounted.set()
 

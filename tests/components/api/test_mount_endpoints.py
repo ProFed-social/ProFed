@@ -15,8 +15,10 @@ async def test_api_does_not_require_proxy_token(monkeypatch):
 
     monkeypatch.setattr(api.s2s, "init", _fake_init)
     monkeypatch.setattr(api.c2s, "init", _fake_init)
-    await api.Api({})
+    reported = []
+    await api.Api({}, lambda: reported.append("ready"))
     assert len(inited) == 2
+    assert reported == ["ready"]
 
 
 async def test_mount_endpoints_mounts_both(monkeypatch):
