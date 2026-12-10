@@ -3,6 +3,7 @@
 
 import asyncio
 import logging
+from time import monotonic
 from typing import Callable, Iterable
 
 
@@ -20,19 +21,32 @@ class NotReady(RuntimeError):
 
 class Readiness:
     def __init__(self, names: Iterable[str]):
-        self._pending = set(names)
+        self._names = tuple(names)
+        self._pending = set(self._names)
+        self._started = monotonic()
         self.opened = asyncio.Event()
         if not self._pending:
-            self.opened.set()
+            self._open()
 
     def pending(self) -> frozenset[str]:
         return frozenset(self._pending)
 
+    def _elapsed(self) -> float:
+        return monotonic() - self._started
+
+    def _listed(self) -> str:
+        return ", ".join(self._names)
+
+    def _open(self) -> None:
+        self.opened.set()
+        logger.info("ready: %d components in %.1f s (%s)", len(self._names), self._elapsed(), self._listed())
+
     def reporter(self, name: str) -> Ready:
         def ready() -> None:
+            logger.debug("%s ready after %.1f s", name, self._elapsed())
             self._pending.discard(name)
-            if not self._pending:
-                self.opened.set()
+            if not self._pending and not self.opened.is_set():
+                self._open()
 
         return ready
 

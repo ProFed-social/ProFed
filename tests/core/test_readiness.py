@@ -67,3 +67,47 @@ async def test_the_watch_names_the_components_it_is_waiting_for(caplog):
     assert any("alpha" in record.getMessage() for record in caplog.records)
     assert not any("beta" in record.getMessage() for record in caplog.records)
 
+
+def _lines(caplog):
+    return [record.getMessage()
+            for record in caplog.records
+            if record.name == "profed.core.readiness"]
+
+
+def test_the_open_barrier_logs_one_line_naming_its_components(caplog):
+    with caplog.at_level(logging.INFO):
+        readiness = Readiness(["beta", "alpha"])
+        readiness.reporter("beta")()
+        readiness.reporter("alpha")()
+
+    assert len(_lines(caplog)) == 1
+    assert _lines(caplog)[0].startswith("ready: 2 components in ")
+    assert _lines(caplog)[0].endswith(" s (beta, alpha)")
+
+
+def test_nothing_is_logged_while_a_component_is_missing(caplog):
+    with caplog.at_level(logging.INFO):
+        Readiness(["alpha", "beta"]).reporter("alpha")()
+
+    assert _lines(caplog) == []
+
+
+def test_the_ready_line_appears_only_once(caplog):
+    readiness = Readiness(["alpha"])
+    report = readiness.reporter("alpha")
+
+    with caplog.at_level(logging.INFO):
+        report()
+        report()
+
+    assert len(_lines(caplog)) == 1
+
+
+def test_a_reporting_component_names_itself_on_debug(caplog):
+    readiness = Readiness(["alpha", "beta"])
+
+    with caplog.at_level(logging.DEBUG):
+        readiness.reporter("alpha")()
+
+    assert any(line.startswith("alpha ready after ") for line in _lines(caplog))
+
