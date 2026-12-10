@@ -25,5 +25,7 @@ async def ReactionCollections(config: dict, ready: Ready) -> None:
     ready()
     logger.info("reaction_collections: projection rebuilt, tailing")
 
-    await asyncio.gather(projection.handle_events(), resolution.handle_events(), worker.run(), watch(config))
+    worker.workers().start()
+
+    await asyncio.gather(projection.handle_events(), resolution.handle_events(), watch(config))
 

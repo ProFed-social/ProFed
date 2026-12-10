@@ -3,48 +3,18 @@
 
 import asyncio
 import logging
-from datetime import datetime, timezone
-from profed.core.message_bus import message_bus
+from datetime import datetime, timedelta, timezone
 from profed.core.workers import jittered_sleep
-from profed.topics.reactions_resolution_topic import claim_id
-from . import worker
 from .storage import storage
+from .worker import workers
 
 
 logger = logging.getLogger(__name__)
 
 
-async def claim(object_url: str, collection_url: str, cycle: int, attempt: int) -> bool:
-    async with message_bus().topic("reactions_resolution").publish() as publish:
-        return await publish(event_type="attempting",
-                             object_id=object_url,
-                             payload={"object_url": object_url,
-                                      "collection_url": collection_url,
-                                      "cycle": cycle,
-                                      "attempt": attempt},
-                             message_id=claim_id(object_url, cycle, attempt)) is not None
-
-
-def next_round(state: str, cycle: int, attempt: int) -> tuple:
-    return ((cycle, attempt + 1)
-            if state in ("attempting", "failed") else
-            (cycle + 1, 0)
-            if state else
-            (0, 0))
-
-
 async def submit_due(config: dict, now: datetime) -> int:
-    async def taken(row: dict, cycle: int, attempt: int) -> bool:
-        if not await claim(row["object_url"], row["collection_url"], cycle, attempt):
-            return False
-
-        await worker.enqueue(row["object_url"], row["collection_url"], cycle, attempt)
-
-        return True
-
-    return len([row
-                for row in await (await storage()).due(now, config["lease"])
-                if await taken(row, *next_round(row["state"], row["cycle"], row["attempt"]))])
+    return len([workers().submit(row["object_url"], row["object_url"])
+                for row in await (await storage()).due(now, timedelta(seconds=float(config["lease"])))])
 
 
 async def sweep(config: dict) -> int:
