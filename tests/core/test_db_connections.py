@@ -18,20 +18,18 @@ def clear_pool_cache():
 async def test_fetch_pool_calls_create_pool():
     fake_pool = object()
 
-    with patch("profed.core.persistence.db_connections.asyncpg.create_pool",
-               AsyncMock(return_value=fake_pool)) as mock:
+    with patch("profed.core.persistence.db_connections.asyncpg.create_pool", AsyncMock(return_value=fake_pool)) as mock:
         result = await fetch_pool(host="localhost", port=5432)
 
     assert result is fake_pool
-    mock.assert_awaited_once_with(host="localhost", port=5432, setup=ANY)
+    mock.assert_awaited_once_with(host="localhost", port=5432, init=ANY)
 
 
 @pytest.mark.asyncio
 async def test_fetch_pool_reuses_pool_for_same_config():
     fake_pool = object()
 
-    with patch("profed.core.persistence.db_connections.asyncpg.create_pool",
-               AsyncMock(return_value=fake_pool)) as mock:
+    with patch("profed.core.persistence.db_connections.asyncpg.create_pool", AsyncMock(return_value=fake_pool)) as mock:
         first  = await fetch_pool(host="localhost", port=5432)
         second = await fetch_pool(host="localhost", port=5432)
 
@@ -43,8 +41,7 @@ async def test_fetch_pool_reuses_pool_for_same_config():
 async def test_fetch_pool_creates_separate_pools_for_different_configs():
     pool_a, pool_b = object(), object()
 
-    with patch("profed.core.persistence.db_connections.asyncpg.create_pool",
-               AsyncMock(side_effect=[pool_a, pool_b])):
+    with patch("profed.core.persistence.db_connections.asyncpg.create_pool", AsyncMock(side_effect=[pool_a, pool_b])):
         result_a = await fetch_pool(host="localhost",  port=5432)
         result_b = await fetch_pool(host="otherserver", port=5432)
 
@@ -57,11 +54,28 @@ async def test_fetch_pool_creates_separate_pools_for_different_configs():
 async def test_fetch_pool_key_independent_of_kwarg_order():
     fake_pool = object()
 
-    with patch("profed.core.persistence.db_connections.asyncpg.create_pool",
-               AsyncMock(return_value=fake_pool)) as mock:
+    with patch("profed.core.persistence.db_connections.asyncpg.create_pool", AsyncMock(return_value=fake_pool)) as mock:
         first  = await fetch_pool(host="localhost", port=5432)
         second = await fetch_pool(port=5432, host="localhost")
 
     assert first is second
     mock.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_the_json_codec_is_registered_once_per_connection_not_on_every_acquire():
+    with patch("profed.core.persistence.db_connections.asyncpg.create_pool", AsyncMock(return_value=object())) as mock:
+        await fetch_pool(host="localhost", port=5432)
+
+    mock.assert_awaited_once_with(host="localhost", port=5432, init=db_connections._init_connection)
+
+
+@pytest.mark.asyncio
+async def test_a_new_connection_learns_to_read_jsonb():
+    conn = AsyncMock()
+
+    await db_connections._init_connection(conn)
+
+    assert conn.set_type_codec.await_args.args == ("jsonb",)
+    assert conn.set_type_codec.await_args.kwargs["schema"] == "pg_catalog"
 
