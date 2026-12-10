@@ -46,7 +46,7 @@ class _Storage(BaseStorage):
                                   object_url = $1""",
                            object_url)
 
-    async def due(self, object_urls: list, now: datetime, lease: timedelta) -> list:
+    async def due(self, now: datetime, lease: timedelta) -> list:
         return await self.fetch_all("""
             SELECT
                 c.object_url,
@@ -58,11 +58,9 @@ class _Storage(BaseStorage):
                 reaction_collections.collection AS c LEFT JOIN
                 reaction_collections.inspection AS i ON i.object_url = c.object_url
             WHERE
-                c.object_url = ANY($1::text[]) AND
-                (i.object_url IS NULL OR
-                 (i.state = 'attempting' AND i.checked_at < $2::timestamptz - $3::interval) OR
-                 (i.state NOT IN ('attempting', 'tombstone') AND i.next_due_at <= $2::timestamptz))""",
-                                    object_urls,
+                i.object_url IS NULL OR
+                (i.state = 'attempting' AND i.checked_at < $1::timestamptz - $2::interval) OR
+                (i.state NOT IN ('attempting', 'tombstone') AND i.next_due_at <= $1::timestamptz)""",
                                     now,
                                     lease)
 

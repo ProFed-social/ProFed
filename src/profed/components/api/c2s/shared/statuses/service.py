@@ -5,7 +5,6 @@ from profed.models.mastodon import ReplyPreview, Status, placeholder_account, pr
 from profed.components.api.c2s.shared.known_accounts.service import cached_multiple
 from profed.components.api.config import cfg
 from profed.identity import is_local_actor_url
-from profed.topics.reaction_refresh_topic import publish_refresh
 from profed.components.api.c2s.shared.bookmarks import storage as bookmarks
 from profed.components.api.c2s.shared.statuses import as_objects
 
@@ -92,7 +91,6 @@ async def make_statuses(rows: list[dict], viewer: str | None = None) -> list[Sta
                 ([row["parent_content"]["actor"]] if row.get("parent_content") else []))
 
     async def do_make_statuses(rows, viewer, store, accounts, reply_urls, content_urls):
-        await publish_refresh(content_urls)
 
         async def build_statuses_list(rows, accounts, replies, boosts, reactions, breakdown, marked, cards):
             default_emoji = cfg["default_reaction_emoji"] if any(breakdown.values()) else ""

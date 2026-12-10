@@ -156,9 +156,7 @@ async def test_make_statuses_counts_an_unknown_content_url_as_zero(fake_bus):
 
 @pytest.mark.asyncio
 async def test_a_boost_wrapper_repeats_the_counts_of_the_boosted_status(fake_bus):
-    row = {**_row({"id": "9"}),
-           "kind": "announce",
-           "status": {"id": "9"}}
+    row = {**_row({"id": "9"}), "kind": "announce", "status": {"id": "9"}}
     store = _store(mastodon_ids_for=AsyncMock(return_value={}),
                    boost_stats=AsyncMock(return_value={"https://x/notes/5": {"n_of_boosts": 2,
                                                                              "reblogged": True}}))
@@ -342,7 +340,7 @@ async def test_a_boost_keeps_the_announce_id_outside_and_the_content_id_inside(f
 
 
 @pytest.mark.asyncio
-async def test_reading_asks_for_the_reactions_of_what_it_shows(fake_bus):
+async def test_reading_statuses_publishes_nothing(fake_bus):
     rows = [_row({"id": "1"}, url="https://remote.example/notes/5"),
             _row({"id": "2"}, url="https://remote.example/notes/6")]
     cached, storage = _patches(_store(mastodon_ids_for=AsyncMock(return_value={})))
@@ -350,33 +348,7 @@ async def test_reading_asks_for_the_reactions_of_what_it_shows(fake_bus):
     with cached, storage:
         await service.make_statuses(rows)
 
-    asked = fake_bus.topic("reaction_refresh").published
-    assert len(asked) == 1
-    assert sorted(asked[0]["payload"]["object_urls"]) == ["https://remote.example/notes/5",
-                                                          "https://remote.example/notes/6"]
-
-
-@pytest.mark.asyncio
-async def test_a_page_of_posts_is_one_question_not_twenty(fake_bus):
-    rows = [_row({"id": str(n)}, url=f"https://remote.example/notes/{n}") for n in range(20)]
-    cached, storage = _patches(_store(mastodon_ids_for=AsyncMock(return_value={})))
-
-    with cached, storage:
-        await service.make_statuses(rows)
-
-    assert len(fake_bus.topic("reaction_refresh").published) == 1
-
-
-@pytest.mark.asyncio
-async def test_the_same_post_twice_is_asked_for_once(fake_bus):
-    rows = [_row({"id": "1"}), _row({"id": "1"})]
-    cached, storage = _patches(_store(mastodon_ids_for=AsyncMock(return_value={})))
-
-    with cached, storage:
-        await service.make_statuses(rows)
-
-    assert fake_bus.topic("reaction_refresh").published[0]["payload"]["object_urls"] == \
-        ["https://x/notes/5"]
+    assert fake_bus.published_topics() == []
 
 
 @pytest.mark.asyncio

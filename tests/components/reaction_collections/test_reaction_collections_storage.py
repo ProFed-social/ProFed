@@ -60,48 +60,47 @@ async def test_a_collection_is_remembered_for_its_object(fake_pool, fake_conn):
 
 @pytest.mark.asyncio
 async def test_only_objects_with_a_known_collection_are_due(fake_pool, fake_conn):
-    due = await (await _storage(fake_pool)).due(["https://r/1"], NOW, timedelta(minutes=5))
+    due = await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5))
 
     sql, *args = fake_conn.fetch.await_args.args
     assert "reaction_collections.collection AS c LEFT JOIN" in sql
-    assert "c.object_url = ANY($1::text[])" in sql
-    assert args == [["https://r/1"], NOW, timedelta(minutes=5)]
+    assert args == [NOW, timedelta(minutes=5)]
     assert due[0]["collection_url"] == "https://r/1/emojiReactions"
 
 
 @pytest.mark.asyncio
 async def test_an_object_nobody_looked_at_yet_is_due(fake_pool, fake_conn):
-    await (await _storage(fake_pool)).due(["https://r/1"], NOW, timedelta(minutes=5))
+    await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5))
 
     assert "i.object_url IS NULL OR" in fake_conn.fetch.await_args.args[0]
 
 
 @pytest.mark.asyncio
 async def test_work_that_is_still_running_is_not_due(fake_pool, fake_conn):
-    await (await _storage(fake_pool)).due(["https://r/1"], NOW, timedelta(minutes=5))
+    await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5))
 
     sql = fake_conn.fetch.await_args.args[0]
-    assert "i.state = 'attempting' AND i.checked_at < $2::timestamptz - $3::interval" in sql
+    assert "i.state = 'attempting' AND i.checked_at < $1::timestamptz - $2::interval" in sql
 
 
 @pytest.mark.asyncio
 async def test_an_object_is_due_again_at_its_next_turn(fake_pool, fake_conn):
-    await (await _storage(fake_pool)).due(["https://r/1"], NOW, timedelta(minutes=5))
+    await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5))
 
     sql = fake_conn.fetch.await_args.args[0]
-    assert "i.state NOT IN ('attempting', 'tombstone') AND i.next_due_at <= $2::timestamptz" in sql
+    assert "i.state NOT IN ('attempting', 'tombstone') AND i.next_due_at <= $1::timestamptz" in sql
 
 
 @pytest.mark.asyncio
 async def test_what_is_gone_for_good_is_never_due_again(fake_pool, fake_conn):
-    await (await _storage(fake_pool)).due(["https://r/1"], NOW, timedelta(minutes=5))
+    await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5))
 
     assert "'tombstone'" in fake_conn.fetch.await_args.args[0]
 
 
 @pytest.mark.asyncio
 async def test_the_number_of_attempts_comes_along(fake_pool, fake_conn):
-    due = await (await _storage(fake_pool)).due(["https://r/1"], NOW, timedelta(minutes=5))
+    due = await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5))
 
     assert "COALESCE(i.attempt, 0) AS attempt" in fake_conn.fetch.await_args.args[0]
     assert due[0]["attempt"] == 0
@@ -109,7 +108,7 @@ async def test_the_number_of_attempts_comes_along(fake_pool, fake_conn):
 
 @pytest.mark.asyncio
 async def test_the_round_and_the_last_state_come_along(fake_pool, fake_conn):
-    due = await (await _storage(fake_pool)).due(["https://r/1"], NOW, timedelta(minutes=5))
+    due = await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5))
 
     sql = fake_conn.fetch.await_args.args[0]
     assert "COALESCE(i.cycle, 0) AS cycle" in sql
@@ -119,11 +118,11 @@ async def test_the_round_and_the_last_state_come_along(fake_pool, fake_conn):
 
 @pytest.mark.asyncio
 async def test_the_parameters_of_due_carry_their_types(fake_pool, fake_conn):
-    await (await _storage(fake_pool)).due(["https://r/1"], NOW, timedelta(minutes=5))
+    await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5))
 
     sql = fake_conn.fetch.await_args.args[0]
-    assert "$2 - $3" not in sql
-    assert "$1::text[]" in sql
+    assert "$1 - $2" not in sql
+    assert "$1::timestamptz" in sql
 
 
 @pytest.mark.asyncio

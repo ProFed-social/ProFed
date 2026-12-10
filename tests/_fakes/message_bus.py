@@ -18,24 +18,15 @@ class FakePublishContext:
         self._topic = topic
 
     async def __aenter__(self):
-        async def _publish(event_type,
-                           object_id,
-                           payload=None,
-                           message_id=None):
+        async def _publish(event_type, object_id, payload=None, message_id=None):
             if message_id is not None:
                 if message_id in self._topic._published_ids:
                     return None
                 self._topic._published_ids.add(message_id)
             seq = len(self._topic.messages) + 1
             payload = payload if payload is not None else {}
-            self._topic.messages.append((seq,
-                                         event_type,
-                                         object_id,
-                                         datetime.now(timezone.utc),
-                                         payload))
-            self._topic.published.append({"event_type": event_type,
-                                          "object_id": object_id,
-                                          "payload": payload})
+            self._topic.messages.append((seq, event_type, object_id, datetime.now(timezone.utc), payload))
+            self._topic.published.append({"event_type": event_type, "object_id": object_id, "payload": payload})
             return seq
         return _publish
 
@@ -92,4 +83,7 @@ class FakeMessageBus:
         if lookup_message_ids and type(self._topics[name]) is FakeTopic:
             self._topics[name].__class__ = MessageIdLookupFakeTopic
         return self._topics[name]
+
+    def published_topics(self) -> list:
+        return sorted(name for name, topic in self._topics.items() if topic.published)
 

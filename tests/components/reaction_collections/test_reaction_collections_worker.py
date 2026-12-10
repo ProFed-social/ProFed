@@ -6,7 +6,7 @@ import pytest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 from profed.components.reaction_collections import storage as storage_module
-from profed.components.reaction_collections import translator, worker
+from profed.components.reaction_collections import guard, worker
 from profed.topics.reactions_resolution_topic import claim_id
 
 
@@ -29,8 +29,8 @@ class FakeStorage:
         self.rows = due if due is not None else []
         self.asked = []
 
-    async def due(self, object_urls, now, lease):
-        self.asked.append({"urls": object_urls, "lease": lease})
+    async def due(self, now, lease):
+        self.asked.append({"now": now, "lease": lease})
         return self.rows
 
 
@@ -247,10 +247,8 @@ async def test_a_full_queue_lets_the_object_try_again_later(fake_bus, store):
 @pytest.mark.asyncio
 async def test_a_due_object_is_claimed_and_queued(fake_bus, store):
     store([{"object_url": NOTE, "collection_url": REACTIONS, "state": "failed", "cycle": 1, "attempt": 2}])
-    translator.configure({"lease": timedelta(minutes=5)})
 
-    await translator._on_requested(NOTE, {"object_urls": [NOTE]})
-
+    assert await guard.sweep({"lease": timedelta(minutes=5)}) == 1
     assert _reported(fake_bus)[0][0] == "attempting"
     assert worker._queue.get_nowait() == (NOTE, REACTIONS, 1, 3)
 
@@ -258,9 +256,8 @@ async def test_a_due_object_is_claimed_and_queued(fake_bus, store):
 @pytest.mark.asyncio
 async def test_the_claim_of_a_due_object_carries_its_round(fake_bus, store):
     store([{"object_url": NOTE, "collection_url": REACTIONS, "state": "succeeded", "cycle": 1, "attempt": 0}])
-    translator.configure({"lease": timedelta(minutes=5)})
 
-    await translator._on_requested(NOTE, {"object_urls": [NOTE]})
+    await guard.sweep({"lease": timedelta(minutes=5)})
 
     payload = _reported(fake_bus)[0][1]
     assert (payload["cycle"], payload["attempt"]) == (2, 0)
@@ -268,21 +265,21 @@ async def test_the_claim_of_a_due_object_carries_its_round(fake_bus, store):
 
 
 def test_a_settled_object_opens_a_new_round():
-    assert translator.next_round("succeeded", 1, 0) == (2, 0)
-    assert translator.next_round("not_found", 1, 0) == (2, 0)
-    assert translator.next_round("tombstone", 1, 0) == (2, 0)
+    assert guard.next_round("succeeded", 1, 0) == (2, 0)
+    assert guard.next_round("not_found", 1, 0) == (2, 0)
+    assert guard.next_round("tombstone", 1, 0) == (2, 0)
 
 
 def test_a_retry_stays_in_the_round_it_belongs_to():
-    assert translator.next_round("failed", 1, 2) == (1, 3)
+    assert guard.next_round("failed", 1, 2) == (1, 3)
 
 
 def test_a_claim_nobody_finished_is_taken_over_with_the_next_attempt():
-    assert translator.next_round("attempting", 1, 2) == (1, 3)
+    assert guard.next_round("attempting", 1, 2) == (1, 3)
 
 
 def test_an_object_nobody_looked_at_yet_starts_at_the_beginning():
-    assert translator.next_round("", 0, 0) == (0, 0)
+    assert guard.next_round("", 0, 0) == (0, 0)
 
 
 def test_the_claim_is_the_same_for_every_instance():
@@ -304,22 +301,10 @@ def test_another_object_is_another_claim():
 @pytest.mark.asyncio
 async def test_an_object_that_is_not_due_is_not_queued(fake_bus, store):
     store([])
-    translator.configure({"lease": timedelta(minutes=5)})
 
-    await translator._on_requested(NOTE, {"object_urls": [NOTE]})
-
+    assert await guard.sweep({"lease": timedelta(minutes=5)}) == 0
     assert worker._queue.empty()
     assert _reported(fake_bus) == []
-
-
-@pytest.mark.asyncio
-async def test_the_whole_batch_is_offered_for_claiming(store):
-    keeper = store([])
-    translator.configure({"lease": timedelta(minutes=5)})
-
-    await translator._on_requested(NOTE, {"object_urls": [NOTE, "https://r/8"]})
-
-    assert keeper.asked[0]["urls"] == [NOTE, "https://r/8"]
 
 
 @pytest.mark.asyncio
@@ -333,4 +318,40 @@ async def test_the_runner_takes_work_from_the_queue(fake_bus, store):
         task.cancel()
 
     assert _reported(fake_bus)[0][1]["object_url"] == NOTE
+
+
+@pytest.mark.asyncio
+async def test_the_sweep_asks_the_storage_what_is_due_now(fake_bus, store):
+    fake = store()
+
+    await guard.sweep({"lease": timedelta(minutes=5)})
+
+    assert fake.asked[0]["lease"] == timedelta(minutes=5)
+    assert fake.asked[0]["now"].tzinfo is not None
+
+
+@pytest.mark.asyncio
+async def test_an_object_whose_claim_is_taken_is_not_queued_twice(fake_bus, store):
+    store([{"object_url": NOTE, "collection_url": REACTIONS, "state": "", "cycle": 0, "attempt": 0}])
+
+    assert await guard.sweep({"lease": timedelta(minutes=5)}) == 1
+    assert await guard.sweep({"lease": timedelta(minutes=5)}) == 0
+    assert worker._queue.get_nowait() == (NOTE, REACTIONS, 0, 0)
+    assert worker._queue.empty()
+
+
+@pytest.mark.asyncio
+async def test_the_watch_sweeps_and_waits(fake_bus, store):
+    fake = store()
+    waited = []
+
+    async def _sleep(seconds):
+        waited.append(seconds)
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await guard.watch({"lease": timedelta(minutes=5), "sweep_interval": 42}, sleep=_sleep)
+
+    assert waited == [42.0]
+    assert fake.asked[0]["lease"] == timedelta(minutes=5)
 
