@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 from profed.core.message_bus import message_bus
-from profed.core.workers import KeyedWorkers
+from profed.core.workers import KeyedWorkers, claim_spread
 from profed.federation.refresh import due_at as refresh_due_at
 from profed.http.client import HttpClient
 from profed.http.retry import due_at as retry_due_at, exhausted, leased
@@ -51,6 +51,8 @@ def digest_of(reaction_urls: list) -> str:
 
 
 async def claimed(object_url: str, collection_url: str, cycle: int, attempt: int) -> bool:
+    await claim_spread()
+
     async with message_bus().topic("reactions_resolution").publish() as publish:
         return await publish(event_type="attempting",
                              object_id=object_url,

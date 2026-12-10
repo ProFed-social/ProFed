@@ -506,3 +506,16 @@ async def test_a_check_carries_the_configured_size_limit(fake_bus, component):
 
     assert seen["max_bytes"] == 8388608
 
+
+@pytest.mark.asyncio
+async def test_the_claim_waits_its_own_moment_before_it_is_written(fake_bus):
+    seen = []
+
+    async def _spread():
+        seen.append(len(fake_bus.topic("me_link_resolution").published))
+
+    with patch.object(worker, "claim_spread", _spread):
+        assert await worker.resolved("attempting", ACTOR, LINK, 0, 0)
+
+    assert seen == [0]
+

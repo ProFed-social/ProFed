@@ -9,6 +9,7 @@ from collections import namedtuple
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 from profed.core.message_bus import message_bus
+from profed.core.workers import claim_spread
 from profed.http.client import HttpClient
 from profed.http.retry import backoff
 from profed.identity import is_local_url
@@ -142,6 +143,8 @@ async def _emit(state, object_id, referrer_id, attempt, version, not_found_count
 
 
 async def _claim(object_id, referrer_id, attempt, not_found_count) -> bool:
+    await claim_spread()
+
     return await _emit("attempting", object_id, referrer_id, attempt, None, not_found_count) is not None
 
 

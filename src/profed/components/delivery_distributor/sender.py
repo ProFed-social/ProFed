@@ -17,6 +17,7 @@ from profed.http.retry import due_at, exhausted, leased
 from profed.http.signatures import sign_request
 from profed.sanitize import sanitize_egress, sanitize_as_object
 from profed.core.message_bus import message_bus
+from profed.core.workers import claim_spread
 from profed.identity import is_local_actor_url, is_local_url, username_from_actor_url
 from profed.topics.local_delivery_topic import publish_local_delivery
 from .storage import storage
@@ -64,11 +65,7 @@ async def _build_signed_headers(activity: dict, inbox_url: str, body: bytes) -> 
     keys = await (await storage()).get_user_key(username)
     headers = {"Content-Type": "application/activity+json"}
     if keys is not None:
-        headers.update(sign_request("POST",
-                                    inbox_url,
-                                    body,
-                                    f"{activity.get('actor', '')}#main-key",
-                                    keys[1]))
+        headers.update(sign_request("POST", inbox_url, body, f"{activity.get('actor', '')}#main-key", keys[1]))
     else:
         headers["Host"] = urlparse(inbox_url).netloc
     return headers
@@ -100,8 +97,7 @@ def _decide(head: dict, now: datetime) -> tuple:
     return ("wait",) if leased(head["attempt_at"], now, _config) else ("claim", attempt + 1)
 
 
-async def _publish(event_type: str, activity_id: str, recipient: str,
-                   attempt: int, message_id) -> Optional[int]:
+async def _publish(event_type: str, activity_id: str, recipient: str, attempt: int, message_id) -> Optional[int]:
     async with message_bus().topic("deliveries").publish() as publish:
         return await publish(event_type=event_type,
                              object_id=f"{activity_id}|{recipient}",
@@ -110,6 +106,8 @@ async def _publish(event_type: str, activity_id: str, recipient: str,
 
 
 async def _claim(activity_id: str, recipient: str, attempt: int) -> bool:
+    await claim_spread()
+
     message_id = uuid.uuid5(uuid.NAMESPACE_URL, f"{activity_id}#{recipient}#{attempt}#attempting")
     return await _publish("attempting", activity_id, recipient, attempt, message_id) is not None
 

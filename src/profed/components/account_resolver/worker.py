@@ -4,6 +4,7 @@
 import logging
 from datetime import datetime, timezone
 from profed.core.message_bus import message_bus
+from profed.core.workers import claim_spread
 from profed.identity import account_id, is_local
 from profed.topics.account_resolution_topic import process_id, request_id
 from . import decision, fetch, gate, instance_key
@@ -24,10 +25,7 @@ def configure(config: dict) -> None:
 
 async def _publish(event_type: str, entry: str, payload: dict, message_id) -> bool:
     async with message_bus().topic("account_resolution").publish() as publish:
-        return await publish(event_type=event_type,
-                             object_id=entry,
-                             payload=payload,
-                             message_id=message_id)
+        return await publish(event_type=event_type, object_id=entry, payload=payload, message_id=message_id)
 
 
 async def _emit_request(state, source, sequence_id, entry, kind, ordinal, attempt, name, document) -> bool:
@@ -44,10 +42,7 @@ async def _emit_request(state, source, sequence_id, entry, kind, ordinal, attemp
 
 
 async def _emit_process(state, source, sequence_id, entry) -> bool:
-    return await _publish(state,
-                          entry,
-                          {"source": source, "sequence_id": sequence_id},
-                          process_id(source, sequence_id))
+    return await _publish(state, entry, {"source": source, "sequence_id": sequence_id}, process_id(source, sequence_id))
 
 
 async def _register(resolution, now) -> None:
@@ -71,6 +66,8 @@ async def _finish(state, source, sequence_id, entry, event_time) -> None:
 
 
 async def _run_request(source, sequence_id, entry, kind, name, ordinal, attempt) -> None:
+    await claim_spread()
+
     if await _emit_request("attempting", source, sequence_id, entry, kind, ordinal, attempt, name, None):
         state, document = await fetch.perform(kind, name, instance_key.signer(), _config["max_bytes"])
         await _emit_request(state, source, sequence_id, entry, kind, ordinal, attempt, name, document)

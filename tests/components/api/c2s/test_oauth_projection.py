@@ -17,8 +17,7 @@ EXPECTED_APP = {"client_id": "abc123", **APP_PAYLOAD}
 
 @pytest.mark.asyncio
 async def test_app_created_added_to_projection(fake_bus):
-    fake_bus.topic("oauth_apps").messages = [
-            (1, "created", "abc123", TS, APP_PAYLOAD)]
+    fake_bus.topic("oauth_apps").messages = [(1, "created", "abc123", TS, APP_PAYLOAD)]
 
     await projection.apps_rebuild()
 
@@ -36,12 +35,8 @@ async def test_unknown_app_returns_none(fake_bus):
 
 @pytest.mark.asyncio
 async def test_code_issued_added_to_projection(fake_bus):
-    payload = {"client_id":  "abc123",
-               "username":   "alice",
-               "id_token":   "tok",
-               "expires_at": time.time() + 600}
-    fake_bus.topic("oauth_codes").messages = [
-            (1, "issued", "mycode", TS, payload)]
+    payload = {"client_id":  "abc123", "username":   "alice", "id_token":   "tok", "expires_at": time.time() + 600}
+    fake_bus.topic("oauth_codes").messages = [(1, "issued", "mycode", TS, payload)]
 
     await projection.codes_rebuild()
 
@@ -50,12 +45,8 @@ async def test_code_issued_added_to_projection(fake_bus):
 
 @pytest.mark.asyncio
 async def test_expired_code_returns_none(fake_bus):
-    payload = {"client_id":  "abc123",
-               "username":   "alice",
-               "id_token":   "tok",
-               "expires_at": time.time() - 1}
-    fake_bus.topic("oauth_codes").messages = [
-            (1, "issued", "mycode", TS, payload)]
+    payload = {"client_id":  "abc123", "username":   "alice", "id_token":   "tok", "expires_at": time.time() - 1}
+    fake_bus.topic("oauth_codes").messages = [(1, "issued", "mycode", TS, payload)]
 
     await projection.codes_rebuild()
 
@@ -64,13 +55,8 @@ async def test_expired_code_returns_none(fake_bus):
 
 @pytest.mark.asyncio
 async def test_consumed_code_removed_from_projection(fake_bus):
-    payload = {"client_id":  "abc123",
-               "username":   "alice",
-               "id_token":   "tok",
-               "expires_at": time.time() + 600}
-    fake_bus.topic("oauth_codes").messages = [
-            (1, "issued",   "mycode", TS, payload),
-            (2, "consumed", "mycode", TS, {})]
+    payload = {"client_id":  "abc123", "username":   "alice", "id_token":   "tok", "expires_at": time.time() + 600}
+    fake_bus.topic("oauth_codes").messages = [(1, "issued",   "mycode", TS, payload), (2, "consumed", "mycode", TS, {})]
 
     await projection.codes_rebuild()
 
@@ -78,28 +64,22 @@ async def test_consumed_code_removed_from_projection(fake_bus):
 
 
 @pytest.mark.asyncio
-async def test_an_expired_code_says_so_in_the_log(fake_bus, caplog):
-    payload = {"client_id":  "abc123",
-               "username":   "alice",
-               "id_token":   "tok",
-               "expires_at": time.time() - 3}
-    fake_bus.topic("oauth_codes").messages = [
-            (1, "issued", "mycode", TS, payload)]
+async def test_an_expired_code_is_dropped_without_a_word(fake_bus, caplog):
+    payload = {"client_id":  "abc123", "username":   "alice", "id_token":   "tok", "expires_at": time.time() - 3}
+    fake_bus.topic("oauth_codes").messages = [(1, "issued", "mycode", TS, payload)]
 
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("DEBUG"):
         await projection.codes_rebuild()
 
-    assert "oauth code expired" in caplog.text
+    assert projection._codes == {}
+    assert projection.get_code("mycode") is None
+    assert "expired" not in caplog.text
 
 
 @pytest.mark.asyncio
 async def test_a_valid_code_is_stored_without_complaint(fake_bus, caplog):
-    payload = {"client_id":  "abc123",
-               "username":   "alice",
-               "id_token":   "tok",
-               "expires_at": time.time() + 300}
-    fake_bus.topic("oauth_codes").messages = [
-            (1, "issued", "mycode", TS, payload)]
+    payload = {"client_id":  "abc123", "username":   "alice", "id_token":   "tok", "expires_at": time.time() + 300}
+    fake_bus.topic("oauth_codes").messages = [(1, "issued", "mycode", TS, payload)]
 
     with caplog.at_level("WARNING"):
         await projection.codes_rebuild()

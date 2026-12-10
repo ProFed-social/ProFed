@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from profed import identity
 from profed.http import client
-from profed.core import message_bus, media_storage
+from profed.core import message_bus, media_storage, workers
 from profed.core.config import config, raw
 from profed.components.api.c2s.shared.bookmarks import storage as bookmarks_storage
 from profed.components.api.c2s.shared.media import storage as media_projection
@@ -88,4 +88,9 @@ def no_host_cooldown(monkeypatch):
     async def _no_wait(host, interval):
         return 0.0
     monkeypatch.setattr(client, "wait_for", _no_wait)
+
+
+@pytest.fixture(autouse=True)
+def no_claim_spread(monkeypatch):
+    monkeypatch.setattr(workers, "CLAIM_SPREAD", 0.0)
 

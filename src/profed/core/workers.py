@@ -12,15 +12,26 @@ IDLE_LIMIT = 15
 FAILURE_LIMIT = 5
 BACKOFF_MIN = 1.0
 BACKOFF_MAX = 60.0
-JITTER = 0.1
+JITTER = 0.25
+SPREAD_MIN = 1.0
+SPREAD_MAX = 300.0
+CLAIM_SPREAD = 0.25
 SLEEP_MIN = 10.0
 SLEEP_MAX = 30.0
+
+
+def spread(seconds: float) -> float:
+    return min(max(max(seconds, 0.0) * JITTER, SPREAD_MIN), SPREAD_MAX)
 
 
 async def jittered_sleep(seconds: float | None = None) -> None:
     await asyncio.sleep(random.uniform(SLEEP_MIN, SLEEP_MAX)
                         if seconds is None else
-                        seconds + random.uniform(0.0, min(max(seconds, 0.0) * JITTER, SLEEP_MAX)))
+                        max(seconds, 0.0) + random.uniform(0.0, spread(seconds)))
+
+
+async def claim_spread() -> None:
+    await asyncio.sleep(random.uniform(0.0, CLAIM_SPREAD))
 
 
 class KeyedWorkers:

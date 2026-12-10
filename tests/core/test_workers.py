@@ -423,7 +423,7 @@ async def test_the_jittered_sleep_waits_at_least_the_asked_time():
     with patch.object(workers_module.asyncio, "sleep", _record):
         await workers_module.jittered_sleep(100.0)
 
-    assert 100.0 <= waited[0] <= 110.0
+    assert 100.0 <= waited[0] <= 100.0 + workers_module.spread(100.0)
 
 
 @pytest.mark.asyncio
@@ -437,4 +437,64 @@ async def test_the_jittered_sleep_without_a_time_uses_the_default_window():
         await workers_module.jittered_sleep()
 
     assert workers_module.SLEEP_MIN <= waited[0] <= workers_module.SLEEP_MAX
+
+
+def test_the_spread_grows_with_the_time_it_spreads():
+    assert workers_module.spread(100.0) < workers_module.spread(1000.0)
+
+
+def test_a_short_wait_is_still_spread():
+    assert workers_module.spread(0.0) == workers_module.SPREAD_MIN
+    assert workers_module.spread(-5.0) == workers_module.SPREAD_MIN
+
+
+def test_the_spread_has_an_upper_bound():
+    assert workers_module.spread(10_000_000.0) == workers_module.SPREAD_MAX
+
+
+def test_a_long_wait_is_spread_wide_enough_to_separate_two_instances():
+    assert workers_module.spread(3600.0) >= 60.0
+
+
+@pytest.mark.asyncio
+async def test_the_claim_spread_waits_a_moment_before_the_claim():
+    waited = []
+
+    async def _record(seconds):
+        waited.append(seconds)
+
+    with patch.object(workers_module.asyncio, "sleep", _record):
+        await workers_module.claim_spread()
+
+    assert 0.0 <= waited[0] <= workers_module.CLAIM_SPREAD
+
+
+@pytest.mark.asyncio
+async def test_two_instances_draw_their_own_claim_spread():
+    waited = []
+
+    async def _record(seconds):
+        waited.append(seconds)
+
+    with patch.object(workers_module, "CLAIM_SPREAD", 1.0), \
+         patch.object(workers_module.asyncio, "sleep", _record):
+        for _ in range(50):
+            await workers_module.claim_spread()
+
+    assert len(set(waited)) > 1
+
+
+@pytest.mark.asyncio
+async def test_the_jittered_sleep_spreads_what_it_waits():
+    waited = []
+
+    async def _record(seconds):
+        waited.append(seconds)
+
+    with patch.object(workers_module.asyncio, "sleep", _record):
+        for _ in range(50):
+            await workers_module.jittered_sleep(100.0)
+
+    assert len(set(waited)) > 1
+    assert max(waited) > 100.0
 

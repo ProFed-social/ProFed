@@ -5,7 +5,7 @@ import logging
 import hashlib
 from datetime import datetime, timezone
 from profed.core.message_bus import message_bus
-from profed.core.workers import KeyedWorkers
+from profed.core.workers import KeyedWorkers, claim_spread
 from profed.federation.refresh import due_at as refresh_due_at
 from profed.http.retry import due_at as retry_due_at, exhausted, leased
 from profed.identity import is_local_url
@@ -40,6 +40,9 @@ async def publish(event_type: str, actor_url: str, link_url: str, payload: dict)
 
 
 async def resolved(state: str, actor_url: str, link_url: str, cycle: int, attempt: int, next_due_at=None) -> bool:
+    if state == "attempting":
+        await claim_spread()
+
     async with message_bus().topic("me_link_resolution").publish() as emit:
         return (await emit(event_type=state,
                            object_id=link_id(actor_url, link_url),

@@ -3,7 +3,7 @@
 
 import pytest
 from datetime import datetime, timezone, timedelta
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 from profed.components.delivery_distributor import sender
 from profed.components.delivery_distributor import storage as storage_module
 
@@ -12,10 +12,14 @@ NOW = datetime(2026, 4, 1, 12, 0, 0, tzinfo=timezone.utc)
 
 
 def _head(**kw):
-    base = {"activity_id": "https://x/1", "seq": 5, "username": "alice",
-            "activity": {"id": "https://x/1", "type": "Create",
-                         "actor": "https://ex/actors/alice"},
-            "attempt": 0, "attempt_at": None, "failed_at": None, "first_attempt_at": None}
+    base = {"activity_id": "https://x/1",
+            "seq": 5,
+            "username": "alice",
+            "activity": {"id": "https://x/1", "type": "Create", "actor": "https://ex/actors/alice"},
+            "attempt": 0,
+            "attempt_at": None,
+            "failed_at": None,
+            "first_attempt_at": None}
     base.update(kw)
     return base
 
@@ -53,8 +57,7 @@ def test_decide_failed_after_backoff_claims_next():
 
 
 def test_decide_gives_up_after_max_total():
-    h = _head(attempt=3, first_attempt_at=NOW - timedelta(seconds=200000),
-              failed_at=NOW - timedelta(seconds=1))
+    h = _head(attempt=3, first_attempt_at=NOW - timedelta(seconds=200000), failed_at=NOW - timedelta(seconds=1))
     assert sender._decide(h, NOW) == ("give_up", 3)
 
 
@@ -197,4 +200,17 @@ async def test_the_instance_actor_takes_the_delivery_and_discards_it(fake_bus, m
     assert await sender._deliver(LOCAL_HEAD, "https://example.com/actor") is True
     assert fake_bus.topic("local_delivery").published == []
     post.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_claim_waits_its_own_moment_before_it_is_written(fake_bus):
+    seen = []
+
+    async def _spread():
+        seen.append(len(fake_bus.topic("deliveries").published))
+
+    with patch.object(sender, "claim_spread", _spread):
+        assert await sender._claim("https://x/1", "https://remote/inbox", 1)
+
+    assert seen == [0]
 

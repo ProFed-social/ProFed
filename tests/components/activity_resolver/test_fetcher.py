@@ -373,3 +373,16 @@ async def test_a_body_over_the_limit_classifies_as_failed():
     with _raises(ResponseTooLarge("too much")):
         assert await _fetch("https://r/1") == ("failed", None, None)
 
+
+@pytest.mark.asyncio
+async def test_the_claim_waits_its_own_moment_before_it_is_written(fake_bus):
+    seen = []
+
+    async def _spread():
+        seen.append(len(fake_bus.topic("resolution").published))
+
+    with patch.object(fetcher, "claim_spread", _spread):
+        assert await _claim("https://r/1", "https://r/2", 1, 0)
+
+    assert seen == [0]
+

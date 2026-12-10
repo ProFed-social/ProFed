@@ -83,8 +83,7 @@ async def test_a_new_process_claims_its_first_webfinger(fake_bus, component):
     with _at(NOW), patch.object(worker.fetch, "perform", AsyncMock(return_value=("request_succeeded", JRD))):
         await worker.step(("unknown_actors", 7), _queue("alice@a.test"))
 
-    assert _published(fake_bus) == [("attempting", "jrd", "alice@a.test"),
-                                    ("request_succeeded", "jrd", "alice@a.test")]
+    assert _published(fake_bus) == [("attempting", "jrd", "alice@a.test"), ("request_succeeded", "jrd", "alice@a.test")]
 
 
 @pytest.mark.asyncio
@@ -103,8 +102,7 @@ async def test_a_known_webfinger_leads_to_the_actor_request(fake_bus, component)
     with _at(NOW), patch.object(worker.fetch, "perform", AsyncMock(return_value=("request_succeeded", ACTOR))):
         await worker.step(("unknown_actors", 7), _queue("alice@a.test"))
 
-    assert _published(fake_bus) == [("attempting", "actor", ALICE_URL),
-                                    ("request_succeeded", "actor", ALICE_URL)]
+    assert _published(fake_bus) == [("attempting", "actor", ALICE_URL), ("request_succeeded", "actor", ALICE_URL)]
 
 
 @pytest.mark.asyncio
@@ -145,8 +143,7 @@ async def test_a_failed_request_past_its_backoff_is_retried(fake_bus, component)
     with _at(NOW), patch.object(worker.fetch, "perform", AsyncMock(return_value=("request_failed", None))):
         await worker.step(("unknown_actors", 7), _queue("alice@a.test"))
 
-    assert _published(fake_bus) == [("attempting", "jrd", "alice@a.test"),
-                                    ("request_failed", "jrd", "alice@a.test")]
+    assert _published(fake_bus) == [("attempting", "jrd", "alice@a.test"), ("request_failed", "jrd", "alice@a.test")]
 
 
 @pytest.mark.asyncio
@@ -418,4 +415,21 @@ async def test_a_request_carries_the_configured_size_limit(fake_bus, component):
         await worker.step(("unknown_actors", 7), _queue("alice@a.test"))
 
     assert seen["max_bytes"] == 8388608
+
+
+@pytest.mark.asyncio
+async def test_the_claim_waits_its_own_moment_before_it_is_written():
+    order = []
+
+    async def _spread():
+        order.append("spread")
+
+    async def _emit(state, *args):
+        order.append(state)
+        return False
+
+    with patch.object(worker, "claim_spread", _spread), patch.object(worker, "_emit_request", _emit):
+        await worker._run_request("source", 1, "entry", "webfinger", "alice@a.test", 0, 1)
+
+    assert order == ["spread", "attempting"]
 

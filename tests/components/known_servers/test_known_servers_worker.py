@@ -307,3 +307,16 @@ async def test_losing_the_claim_race_stops_the_check(component, fake_bus):
     assert perform.await_count == 0
     assert _published(fake_bus) == []
 
+
+@pytest.mark.asyncio
+async def test_the_claim_waits_its_own_moment_before_it_is_written(fake_bus):
+    seen = []
+
+    async def _spread():
+        seen.append(len(fake_bus.topic("known_server_resolution").published))
+
+    with patch.object(worker, "claim_spread", _spread):
+        assert await worker.resolved("attempting", HOST, 0, 0)
+
+    assert seen == [0]
+

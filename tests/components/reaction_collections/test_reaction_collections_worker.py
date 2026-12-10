@@ -555,3 +555,17 @@ async def test_the_watch_sweeps_and_waits(fake_bus, store, pool):
     assert waited == [3600.0]
     assert fake.asked[0]["lease"] == timedelta(seconds=300)
 
+
+@pytest.mark.asyncio
+async def test_the_claim_waits_its_own_moment_before_it_is_written(fake_bus, store):
+    store()
+    seen = []
+
+    async def _spread():
+        seen.append(len(fake_bus.topic("reactions_resolution").published))
+
+    with patch.object(worker, "claim_spread", _spread):
+        assert await worker.claimed(NOTE, REACTIONS, 0, 0)
+
+    assert seen == [0]
+
