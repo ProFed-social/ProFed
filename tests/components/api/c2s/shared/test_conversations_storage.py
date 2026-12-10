@@ -43,7 +43,7 @@ async def test_ensure_schema_creates_both_tables_and_indexes(fake_pool, fake_con
 
     statements = [call.args[0] for call in fake_conn.execute.await_args_list]
 
-    assert sum("CREATE TABLE" in s for s in statements) == 2
+    assert sum("CREATE UNLOGGED TABLE" in s for s in statements) == 2
     assert sum("CREATE INDEX" in s for s in statements) == 2
     assert any("api.conversations" in s for s in statements)
     assert any("api.conversation_participants" in s for s in statements)
@@ -71,10 +71,7 @@ async def test_record_stores_message_and_participants_and_skips_merge_when_nothi
     assert len(executes) == 1
     add_participants = executes[0]
     assert "unnest" in add_participants.args[0]
-    assert add_participants.args[1:] == ("root-url",
-                                         "m2",
-                                         "2026-01-01T00:00:02Z",
-                                         ["https://s/alice", "https://s/bob"])
+    assert add_participants.args[1:] == ("root-url", "m2", "2026-01-01T00:00:02Z", ["https://s/alice", "https://s/bob"])
 
 
 @pytest.mark.asyncio
@@ -96,9 +93,7 @@ async def test_record_deletes_and_moves_conversations_when_something_merged(fake
 
 @pytest.mark.asyncio
 async def test_conversations_of_queries_participants_by_actor(fake_pool, fake_conn):
-    fake_conn.fetch.return_value = [{"conversation_id": "c1",
-                                     "accounts": ["https://s/bob"],
-                                     "last_message": "m4"}]
+    fake_conn.fetch.return_value = [{"conversation_id": "c1", "accounts": ["https://s/bob"], "last_message": "m4"}]
 
     result = await (await storage.storage()).conversations_of("https://s/alice", 20, None)
 
@@ -108,9 +103,7 @@ async def test_conversations_of_queries_participants_by_actor(fake_pool, fake_co
     assert "api.as_objects AS root" in query
     assert "ORDER BY\n                last.cursor DESC" in query
     assert args == ["https://s/alice", 20, None]
-    assert result == [{"conversation_id": "c1",
-                       "accounts": ["https://s/bob"],
-                       "last_message": "m4"}]
+    assert result == [{"conversation_id": "c1", "accounts": ["https://s/bob"], "last_message": "m4"}]
 
 
 @pytest.mark.asyncio

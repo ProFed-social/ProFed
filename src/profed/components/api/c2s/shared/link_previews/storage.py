@@ -10,7 +10,7 @@ class _Storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS api.link_previews
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.link_previews
                                   (link_url TEXT  NOT NULL,
                                    card     JSONB NOT NULL,
                                    PRIMARY KEY (link_url))""")

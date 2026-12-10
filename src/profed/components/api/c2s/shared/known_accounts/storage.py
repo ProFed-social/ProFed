@@ -12,7 +12,7 @@ class _Storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               api.known_accounts (account_id        BIGINT      PRIMARY KEY,
                                                   acct              TEXT        UNIQUE NOT NULL,
                                                   acct_local        TEXT        NOT NULL,

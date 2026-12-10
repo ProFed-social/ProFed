@@ -11,7 +11,7 @@ class _storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS api.c2s_actor (
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.c2s_actor (
                               username TEXT  PRIMARY KEY,
                               payload JSONB NOT NULL)""")
 
@@ -54,3 +54,4 @@ async def storage() -> _storage:
     if _instance is None:
         raise NotReady("C2S actor storage is not initialized.")
     return _instance
+

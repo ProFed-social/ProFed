@@ -10,13 +10,13 @@ class _Storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               me_links.link
                                     (actor_url   TEXT NOT NULL,
                                      profile_url TEXT NOT NULL,
                                      link_url    TEXT NOT NULL,
                                      PRIMARY KEY (actor_url, link_url))""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               me_links.verification
                                     (actor_url        TEXT        NOT NULL,
                                      link_url         TEXT        NOT NULL,
@@ -27,7 +27,7 @@ class _Storage(BaseStorage):
                                      etag             TEXT,
                                      content_hash     TEXT,
                                      PRIMARY KEY (actor_url, link_url))""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               me_links.claim
                                     (actor_url        TEXT        NOT NULL,
                                      link_url         TEXT        NOT NULL,

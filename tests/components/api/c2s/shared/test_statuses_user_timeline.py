@@ -41,7 +41,7 @@ async def test_ensure_schema_creates_the_membership_table(fake_pool, fake_conn):
     await (await user_timeline.storage()).ensure_schema()
 
     assert fake_conn.execute.await_count == 1
-    assert "CREATE TABLE" in fake_conn.execute.await_args_list[0].args[0]
+    assert "CREATE UNLOGGED TABLE" in fake_conn.execute.await_args_list[0].args[0]
     assert "PRIMARY KEY (username, object_url)" in fake_conn.execute.await_args_list[0].args[0]
     assert "mastodon_id" not in fake_conn.execute.await_args_list[0].args[0]
 

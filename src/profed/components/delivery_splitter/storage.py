@@ -11,13 +11,13 @@ class _Storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               delivery_splitter.follower_history
                                     (following TEXT      NOT NULL,
                                      follower  TEXT      NOT NULL,
                                      valid     TSTZRANGE NOT NULL,
                                      PRIMARY KEY (following, follower))""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               delivery_splitter.object_recipients
                                     (object_url TEXT  PRIMARY KEY,
                                      recipients JSONB NOT NULL)""")

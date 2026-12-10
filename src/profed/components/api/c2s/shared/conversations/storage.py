@@ -12,7 +12,7 @@ class _storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               api.conversations
                                     (conversation_id TEXT        NOT NULL,
                                      message_id      TEXT        NOT NULL,
@@ -24,7 +24,7 @@ class _storage(BaseStorage):
                               ON api.conversations (parent)""")
         await self.execute("""CREATE INDEX IF NOT EXISTS conversations_conversation
                               ON api.conversations (conversation_id)""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               api.conversation_participants
                                     (conversation_id TEXT        NOT NULL,
                                      actor_url       TEXT        NOT NULL,
@@ -97,8 +97,7 @@ class _storage(BaseStorage):
                                           conversation_id)
             if merged["merged"] == 0:
                 return
-            await self.execute(f"""DELETE FROM api.conversation_participants WHERE {orphans}""",
-                               message_url)
+            await self.execute(f"""DELETE FROM api.conversation_participants WHERE {orphans}""", message_url)
             await self.execute(f"""UPDATE api.conversations SET conversation_id = $2 WHERE {orphans}""",
                                message_url,
                                conversation_id)

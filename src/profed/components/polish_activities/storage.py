@@ -11,18 +11,18 @@ class _Storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               polish_activities.actors
                                     (acct      TEXT PRIMARY KEY,
                                      actor_url TEXT NOT NULL)""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               polish_activities.unfinished_objects
                                     (url        TEXT        PRIMARY KEY,
                                      event_type TEXT        NOT NULL,
                                      object_id  TEXT        NOT NULL,
                                      payload    JSONB       NOT NULL,
                                      emitted_at TIMESTAMPTZ NOT NULL)""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               polish_activities.unresolved_actors
                                     (acct TEXT NOT NULL,
                                      url  TEXT NOT NULL REFERENCES polish_activities.unfinished_objects (url)

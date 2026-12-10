@@ -12,12 +12,12 @@ class _Storage(BaseStorage):
 
     async def ensure_schema(self) -> None:
         await self.execute("""CREATE SCHEMA IF NOT EXISTS reaction_collections""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               reaction_collections.collection
                                     (object_url     TEXT NOT NULL,
                                      collection_url TEXT NOT NULL,
                                      PRIMARY KEY (object_url))""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               reaction_collections.claim
                                     (object_url       TEXT        NOT NULL,
                                      cycle            INTEGER     NOT NULL,

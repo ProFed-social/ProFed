@@ -10,7 +10,7 @@ class _Storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               delivery_distributor.queue
                                     (recipient        TEXT   NOT NULL,
                                      activity_id      TEXT   NOT NULL,
@@ -22,14 +22,13 @@ class _Storage(BaseStorage):
                                      failed_at        TIMESTAMPTZ,
                                      first_attempt_at TIMESTAMPTZ,
                                      PRIMARY KEY (recipient, activity_id))""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               delivery_distributor.user_keys
                                     (username        TEXT PRIMARY KEY,
                                      public_key_pem  TEXT NOT NULL,
                                      private_key_pem TEXT NOT NULL)""")
 
-    async def enqueue(self, recipient: str, activity_id: str, seq: int,
-                      username: str, activity: dict) -> None:
+    async def enqueue(self, recipient: str, activity_id: str, seq: int, username: str, activity: dict) -> None:
         await self.execute("""INSERT INTO delivery_distributor.queue
                                     (recipient, activity_id, seq, username, activity)
                               VALUES ($1, $2, $3, $4, $5)
@@ -40,8 +39,7 @@ class _Storage(BaseStorage):
                            username,
                            activity)
 
-    async def mark_attempting(self, recipient: str, activity_id: str,
-                              attempt: int, at) -> None:
+    async def mark_attempting(self, recipient: str, activity_id: str, attempt: int, at) -> None:
         await self.execute("""UPDATE delivery_distributor.queue
                               SET attempt          = $3,
                                   attempt_at       = $4,
@@ -80,8 +78,7 @@ class _Storage(BaseStorage):
                                        LIMIT 1""",
                                     recipient)
 
-    async def upsert_user_key(self, username: str, public_key_pem: str,
-                              private_key_pem: str) -> None:
+    async def upsert_user_key(self, username: str, public_key_pem: str, private_key_pem: str) -> None:
         await self.execute("""INSERT INTO delivery_distributor.user_keys
                                     (username, public_key_pem, private_key_pem)
                               VALUES ($1, $2, $3)

@@ -37,7 +37,7 @@ async def test_ensure_schema_creates_the_table_and_the_acct_index(store, fake_co
     await store.ensure_schema()
 
     statements = " ".join(call.args[0] for call in fake_conn.execute.await_args_list)
-    assert "CREATE TABLE IF NOT EXISTS" in statements
+    assert "CREATE UNLOGGED TABLE IF NOT EXISTS" in statements
     assert "actor_extractor.known" in statements
     assert "CREATE INDEX IF NOT EXISTS known_acct" in statements
 

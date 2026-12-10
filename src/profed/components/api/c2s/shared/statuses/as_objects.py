@@ -12,7 +12,7 @@ class _storage(BaseStorage):
 
     async def ensure_schema(self) -> None:
         await self.execute("""CREATE TYPE api.visibility AS ENUM ('public', 'followers', 'direct')""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               api.as_objects
                                     (mastodon_id   NUMERIC        NOT NULL,
                                      url           TEXT           NOT NULL,
@@ -25,11 +25,11 @@ class _storage(BaseStorage):
                                      emitted_at    TIMESTAMPTZ,
                                      visibility    api.visibility NOT NULL,
                                      PRIMARY KEY (url))""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS api.private_object_access
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.private_object_access
                                   (object_url TEXT NOT NULL,
                                    actor_url TEXT NOT NULL,
                                    PRIMARY KEY (object_url, actor_url))""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS api.object_link
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.object_link
                                   (object_url TEXT    NOT NULL REFERENCES api.as_objects (url) ON DELETE CASCADE,
                                    link_url   TEXT    NOT NULL,
                                    position   INTEGER NOT NULL,
@@ -118,7 +118,7 @@ class _storage(BaseStorage):
                     o.url = start_url AND
                     t.kind = 'content'
             $$""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS api.boosts
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.boosts
                                   (announce_url TEXT NOT NULL,
                                    actor_url    TEXT NOT NULL,
                                    object_url   TEXT NOT NULL,
@@ -126,18 +126,18 @@ class _storage(BaseStorage):
         await self.execute("""CREATE UNIQUE INDEX IF NOT EXISTS
                               boosts_actor_object_uniq
                               ON api.boosts (actor_url, object_url)""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS api.boost_counts
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.boost_counts
                                   (object_url  TEXT NOT NULL,
                                    n_of_boosts INTEGER NOT NULL,
                                    PRIMARY KEY (object_url))""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS api.reactions
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.reactions
                                   (reaction_url TEXT NOT NULL,
                                    actor_url    TEXT NOT NULL,
                                    object_url   TEXT NOT NULL,
                                    emoji        TEXT NOT NULL,
                                    PRIMARY KEY (reaction_url),
                                    UNIQUE (actor_url, object_url, emoji))""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS api.reaction_counts
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.reaction_counts
                                   (object_url      TEXT NOT NULL,
                                    emoji           TEXT NOT NULL,
                                    n_of_reactions  INTEGER NOT NULL,

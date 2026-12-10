@@ -11,13 +11,13 @@ class _Storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               preview_activities.media (file_id TEXT PRIMARY KEY,
                                                         url TEXT NOT NULL,
                                                         content_type TEXT NOT NULL,
                                                         width INTEGER,
                                                         height INTEGER)""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               preview_activities.variant (file_id TEXT NOT NULL,
                                                           variant TEXT NOT NULL,
                                                           PRIMARY KEY (file_id, variant))""")

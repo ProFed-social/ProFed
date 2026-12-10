@@ -18,7 +18,7 @@ def build_storage(table_name: str) \
             self._table_name = table_name
 
         async def ensure_schema(self) -> None:
-            await self.execute(f"""CREATE TABLE IF NOT EXISTS
+            await self.execute(f"""CREATE UNLOGGED TABLE IF NOT EXISTS
                                api.{self._table_name} (username TEXT PRIMARY KEY)""")
 
         async def exists(self, username: str) -> bool:

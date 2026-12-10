@@ -11,7 +11,7 @@ class _storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               api.s2s_outbox (username   TEXT        NOT NULL,
                                               created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                                               activity   JSONB       NOT NULL,
@@ -75,3 +75,4 @@ async def storage() -> _storage:
     if _instance is None:
         raise NotReady("Outbox storage is not initialized.")
     return _instance
+

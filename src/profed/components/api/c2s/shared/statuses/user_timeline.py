@@ -11,7 +11,7 @@ class _storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               api.user_timeline
                                     (username   TEXT NOT NULL,
                                      object_url TEXT NOT NULL,

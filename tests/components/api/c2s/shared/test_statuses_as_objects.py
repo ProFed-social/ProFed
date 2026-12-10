@@ -47,10 +47,10 @@ async def test_ensure_schema_creates_table_function_view_and_compression_functio
     statements = [call.args[0] for call in fake_conn.execute.await_args_list]
 
     assert fake_conn.execute.await_count == 29
-    assert any("CREATE TABLE" in s for s in statements)
+    assert any("CREATE UNLOGGED TABLE" in s for s in statements)
     assert any("CREATE TYPE api.visibility AS ENUM ('public', 'followers', 'direct')" in s for s in statements)
     assert any("api.as_objects" in s and "visibility    api.visibility NOT NULL" in s for s in statements)
-    assert any("CREATE TABLE IF NOT EXISTS api.private_object_access" in s for s in statements)
+    assert any("CREATE UNLOGGED TABLE IF NOT EXISTS api.private_object_access" in s for s in statements)
     assert any("CREATE OR REPLACE FUNCTION api.resolve_content(start_url TEXT)" in s for s in statements)
     assert any("CREATE OR REPLACE VIEW api.reblog_compression" in s and "LEAST(b.mastodon_id, c.mastodon_id)" in s
                for s in statements)
@@ -68,9 +68,9 @@ async def test_ensure_schema_creates_table_function_view_and_compression_functio
                "api.find_root(start_url, max_depth, false)" in s
                for s in statements)
     assert any("CREATE OR REPLACE FUNCTION api.content_url(start_url TEXT)" in s for s in statements)
-    assert any("CREATE TABLE IF NOT EXISTS api.boosts" in s and "PRIMARY KEY (announce_url)" in s
+    assert any("CREATE UNLOGGED TABLE IF NOT EXISTS api.boosts" in s and "PRIMARY KEY (announce_url)" in s
                for s in statements)
-    assert any("CREATE TABLE IF NOT EXISTS api.boost_counts" in s and "PRIMARY KEY (object_url)" in s
+    assert any("CREATE UNLOGGED TABLE IF NOT EXISTS api.boost_counts" in s and "PRIMARY KEY (object_url)" in s
                for s in statements)
     assert any("CREATE OR REPLACE FUNCTION api.store_object" in s for s in statements)
     assert any("CREATE OR REPLACE FUNCTION api.delete_object" in s for s in statements)
@@ -548,9 +548,9 @@ async def test_ensure_schema_creates_the_reaction_tables_and_functions(fake_pool
 
     statements = [call.args[0] for call in fake_conn.execute.await_args_list]
 
-    assert any("CREATE TABLE IF NOT EXISTS api.reactions" in s and "PRIMARY KEY (reaction_url)" in s
+    assert any("CREATE UNLOGGED TABLE IF NOT EXISTS api.reactions" in s and "PRIMARY KEY (reaction_url)" in s
                for s in statements)
-    assert any("CREATE TABLE IF NOT EXISTS api.reaction_counts" in s and "PRIMARY KEY (object_url, emoji)" in s
+    assert any("CREATE UNLOGGED TABLE IF NOT EXISTS api.reaction_counts" in s and "PRIMARY KEY (object_url, emoji)" in s
                for s in statements)
     assert any("CREATE OR REPLACE FUNCTION api.refresh_reactions(object_urls TEXT[])" in s for s in statements)
     assert any("CREATE OR REPLACE FUNCTION api.refresh_edges(object_urls TEXT[])" in s for s in statements)
@@ -561,7 +561,7 @@ async def test_the_same_actor_cannot_react_twice_with_the_same_emoji(fake_pool, 
     await (await as_objects.storage()).ensure_schema()
 
     body = next(s for s in [call.args[0] for call in fake_conn.execute.await_args_list]
-                if "CREATE TABLE IF NOT EXISTS api.reactions" in s)
+                if "CREATE UNLOGGED TABLE IF NOT EXISTS api.reactions" in s)
 
     assert "UNIQUE (actor_url, object_url, emoji)" in body
 
@@ -887,7 +887,7 @@ async def test_ensure_schema_holds_the_links_of_an_object_in_order(fake_pool, fa
     await (await as_objects.storage()).ensure_schema()
 
     statements = [call.args[0] for call in fake_conn.execute.await_args_list]
-    table = next(s for s in statements if "CREATE TABLE IF NOT EXISTS api.object_link" in s)
+    table = next(s for s in statements if "CREATE UNLOGGED TABLE IF NOT EXISTS api.object_link" in s)
 
     assert "REFERENCES api.as_objects (url) ON DELETE CASCADE" in table
     assert "PRIMARY KEY (object_url, link_url)" in table

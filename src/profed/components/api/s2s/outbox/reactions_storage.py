@@ -10,7 +10,7 @@ class _Storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               api.s2s_reactions (reaction_url TEXT   NOT NULL,
                                                  object_url   TEXT   NOT NULL,
                                                  actor_url    TEXT   NOT NULL,

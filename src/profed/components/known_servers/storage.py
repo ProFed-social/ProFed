@@ -10,10 +10,10 @@ class _Storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               known_servers.host (host TEXT NOT NULL,
                                                   PRIMARY KEY (host))""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               known_servers.inspection
                                     (host          TEXT        NOT NULL,
                                      checked_at    TIMESTAMPTZ NOT NULL,
@@ -22,7 +22,7 @@ class _Storage(BaseStorage):
                                      etag          TEXT,
                                      content_hash  TEXT,
                                      PRIMARY KEY (host))""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               known_servers.claim
                                     (host             TEXT        NOT NULL,
                                      cycle            INTEGER     NOT NULL,

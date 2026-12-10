@@ -15,11 +15,7 @@ class _Storage(BaseStorage):
     DEFAULT_SENSITIVE = False
     DEFAULT_LANGUAGE = "en"
 
-    def __init__(self,
-                 pool,
-                 default_privacy=None,
-                 default_sensitive=None,
-                 default_language=None):
+    def __init__(self, pool, default_privacy=None, default_sensitive=None, default_language=None):
         self.DEFAULT_PRIVACY = self.DEFAULT_PRIVACY if default_privacy is None else default_privacy
         self.DEFAULT_SENSITIVE = self.DEFAULT_SENSITIVE if default_sensitive is None else default_sensitive
         self.DEFAULT_LANGUAGE = self.DEFAULT_LANGUAGE if default_language is None else default_language
@@ -31,23 +27,19 @@ class _Storage(BaseStorage):
                                       AS ENUM ('public', 'unlisted', 'private', 'direct');
                               EXCEPTION WHEN duplicate_object THEN null;
                               END $$""")
-        await self.execute("CREATE TABLE IF NOT EXISTS api.languages (language TEXT PRIMARY KEY)")
+        await self.execute("CREATE UNLOGGED TABLE IF NOT EXISTS api.languages (language TEXT PRIMARY KEY)")
         await self.execute("""INSERT INTO api.languages (language)
                               SELECT unnest($1::text[])
                               ON CONFLICT (language) DO NOTHING""",
                            sorted(supported()))
-        await self.execute("""CREATE TABLE IF NOT EXISTS
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                                   api.preferences (username  TEXT               PRIMARY KEY,
                                                    privacy   api.privacy_values NOT NULL,
                                                    sensitive boolean            NOT NULL,
                                                    language  TEXT               NOT NULL
                                                        REFERENCES api.languages)""")
 
-    async def upsert(self,
-                     username: str,
-                     privacy: str | None,
-                     sensitive: bool | None,
-                     language: str | None) -> None:
+    async def upsert(self, username: str, privacy: str | None, sensitive: bool | None, language: str | None) -> None:
         await self.execute("""INSERT INTO api.preferences (username, privacy, sensitive, language)
                               VALUES ($1,
                                       COALESCE($2::api.privacy_values, $5::api.privacy_values),
@@ -109,8 +101,7 @@ def _configured_defaults():
 
     privacy = prefs.get("default_privacy")
     if privacy is not None and privacy not in PRIVACY_VALUES:
-        logger.warning("Configured default privacy %r is invalid",
-                       privacy)
+        logger.warning("Configured default privacy %r is invalid", privacy)
         privacy = None
 
     sensitive = prefs.get("default_sensitive")
@@ -119,8 +110,7 @@ def _configured_defaults():
 
     language = prefs.get("default_language")
     if language is not None and not is_supported(language):
-        logger.warning("Configured default language %r is not supported",
-                       language)
+        logger.warning("Configured default language %r is not supported", language)
         language = None
 
     return privacy, sensitive, language

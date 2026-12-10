@@ -10,14 +10,14 @@ class _Storage(BaseStorage):
         super().__init__(pool)
 
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE TABLE IF NOT EXISTS user_person.state
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS user_person.state
                                   (username TEXT PRIMARY KEY,
                                    created_seq BIGINT NOT NULL,
                                    last_changed_seq BIGINT NOT NULL,
                                    deleted_seq BIGINT,
                                    published TEXT NOT NULL,
                                    profile JSONB NOT NULL)""")
-        await self.execute("""CREATE TABLE IF NOT EXISTS user_person.meta
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS user_person.meta
                                   (last_tick_seq BIGINT NOT NULL)""")
         await self.execute("""INSERT INTO user_person.meta (last_tick_seq)
                               VALUES (0)""")
