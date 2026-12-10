@@ -24,10 +24,10 @@ from profed.models.mastodon import mentions_from_tag
 from profed.components.api.c2s.shared.pagination import cursor_in, only, paginated
 from profed.topics.bookmarks_topic import publish_bookmark
 from profed.components.api.c2s.shared.known_accounts.service import cached_multiple
-from profed.components.api.c2s.shared.known_accounts.storage import storage as _known_accounts_storage
+from profed.components.api.c2s.shared.known_accounts import storage as known_accounts_storage
 from profed.components.api.c2s.shared.statuses import as_objects, hidden, service
 from profed.components.api.c2s.shared.conversations import storage as conversations_storage
-from profed.components.api.c2s.shared.media.storage import storage as _media_storage
+from profed.components.api.c2s.shared.media import storage as media_attachment_storage
 from profed.components.api.config import cfg
 from profed.components.api.c2s.shared.media.upload import as_type
 from profed.models import MediaKind
@@ -42,7 +42,7 @@ _config: dict = {}
 
 
 async def _preliminary_lookup(acct: str):
-    row = await (await _known_accounts_storage()).get_by_acct(acct)
+    row = await (await known_accounts_storage.storage()).get_by_acct(acct)
     return row["actor_url"] if row else None
 
 
@@ -56,7 +56,7 @@ def init(config: dict) -> None:
 
 
 async def _mention(actor_url: str) -> dict:
-    account = await (await _known_accounts_storage()).get_by_actor_url(actor_url)
+    account = await (await known_accounts_storage.storage()).get_by_actor_url(actor_url)
     acct = account["acct"] if account else heuristic_acct(actor_url)
     return {"type": "Mention", "href": actor_url, "name": "@" + acct}
 
@@ -105,8 +105,8 @@ async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(curr
 
         async def resolved():
             owned = {row["file_id"]: row
-                     for row in await (await _media_storage()).owned_by(body.media_ids,
-                                                                        acct_from_username(username))}
+                     for row in await (await media_attachment_storage.storage())
+                     .owned_by(body.media_ids, acct_from_username(username))}
             if len(owned) != len(set(body.media_ids)):
                 raise HTTPException(status_code=422, detail="unknown attachment")
 
@@ -221,9 +221,7 @@ async def delete_status(id: str, claims: Annotated[dict, Depends(current_user)])
     if url is None:
         raise HTTPException(status_code=404, detail="status_not_found")
 
-    activity = DeleteActivity(id=f"{actor_url}#delete/{id}",
-                              actor=actor_url,
-                              object=url)
+    activity = DeleteActivity(id=f"{actor_url}#delete/{id}", actor=actor_url, object=url)
 
     async with message_bus().topic("raw_activities").publish() as publish:
         await publish(event_type="Delete",

@@ -109,13 +109,11 @@ def _store_returning(row):
 
 
 def _patched_accounts(mapping):
-    return patch("profed.components.api.c2s.shared.statuses.service.cached_multiple",
-                 AsyncMock(return_value=mapping))
+    return patch("profed.components.api.c2s.shared.statuses.service.cached_multiple", AsyncMock(return_value=mapping))
 
 
 def test_create_status_publishes_activity(client, fake_bus):
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
         response = client.post("/statuses", json={"status": "Hello Fediverse!"})
 
     assert response.status_code == 200
@@ -128,8 +126,7 @@ def test_create_status_publishes_activity(client, fake_bus):
 
 
 def test_create_status_returns_status_object(client, fake_bus):
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
         response = client.post("/statuses", json={"status": "Hello Fediverse!"})
     data = response.json()
 
@@ -140,8 +137,7 @@ def test_create_status_returns_status_object(client, fake_bus):
 
 
 def test_create_status_too_long_returns_422(client, fake_bus):
-    response = client.post("/statuses",
-                           json={"status": "x" * 5001})
+    response = client.post("/statuses", json={"status": "x" * 5001})
 
     assert response.status_code == 422
 
@@ -152,8 +148,7 @@ def test_statuses_active_flag_set_after_init():
 
 
 def test_create_status_activity_has_context_and_to(client, fake_bus):
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
         client.post("/statuses", json={"status": "Hello Fediverse!"})
 
     activity = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]
@@ -168,15 +163,13 @@ def test_create_reply_sets_in_reply_to_and_direct_recipients(client, fake_bus):
     async def by_actor_url(url):
         return {"acct": "bob-canonical@elsewhere.example"} if url == BOB_URL else None
 
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)), \
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)), \
          _store_returning(root), \
          patch("profed.components.api.c2s.shared.conversations.storage.storage",
                AsyncMock(return_value=Mock(recipients_for=AsyncMock(return_value=[BOB_URL, CAROL_URL])))), \
-         patch("profed.components.api.c2s.v1.statuses.router._known_accounts_storage",
+         patch("profed.components.api.c2s.shared.known_accounts.storage.storage",
                AsyncMock(return_value=Mock(get_by_actor_url=AsyncMock(side_effect=by_actor_url)))):
-        response = client.post("/statuses",
-                               json={"status": "hi", "in_reply_to_id": "424242", "visibility": "direct"})
+        response = client.post("/statuses", json={"status": "hi", "in_reply_to_id": "424242", "visibility": "direct"})
 
     assert response.status_code == 200
     obj = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]
@@ -193,13 +186,11 @@ def test_create_public_reply_mentions_the_parent_author(client, fake_bus):
     async def by_actor_url(url):
         return {"acct": "bob-canonical@elsewhere.example"} if url == BOB_URL else None
 
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)), \
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)), \
          _store_returning(root), \
-         patch("profed.components.api.c2s.v1.statuses.router._known_accounts_storage",
+         patch("profed.components.api.c2s.shared.known_accounts.storage.storage",
                AsyncMock(return_value=Mock(get_by_actor_url=AsyncMock(side_effect=by_actor_url)))):
-        response = client.post("/statuses",
-                               json={"status": "hi", "in_reply_to_id": "424242", "visibility": "public"})
+        response = client.post("/statuses", json={"status": "hi", "in_reply_to_id": "424242", "visibility": "public"})
 
     assert response.status_code == 200
     obj = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]
@@ -284,8 +275,7 @@ def test_status_context_walks_the_discussion_tree_excluding_the_status_itself(cl
                    discussion_of=AsyncMock(return_value=[_tree_row("https://r/s", mastodon_id="1"),
                                                          _tree_row("https://r/reply", "https://r/s", True, "2")]))
     make = AsyncMock(return_value=[])
-    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-               AsyncMock(return_value=storage)), \
+    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=storage)), \
          patch("profed.components.api.c2s.shared.statuses.service.make_statuses", make):
         response = client.get("/statuses/42/context")
 
@@ -311,8 +301,7 @@ def test_status_context_puts_a_placeholder_where_a_subtree_is_hidden(client, fak
                                                          _tree_row("https://r/x", "https://r/s", False, "2"),
                                                          _tree_row("https://r/y", "https://r/x", True, "3")]))
     make = AsyncMock(return_value=[])
-    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-               AsyncMock(return_value=storage)), \
+    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=storage)), \
          patch("profed.components.api.c2s.shared.statuses.service.make_statuses", make):
         client.get("/statuses/42/context")
 
@@ -376,8 +365,7 @@ def test_favourited_by_does_not_leak_the_cursor_into_the_body(client, fake_bus):
 def test_favourited_by_points_at_the_next_and_previous_page(client, fake_bus):
     accounts = AsyncMock(return_value={"https://remote.example/users/bob": _account("bob"),
                                        "https://remote.example/users/carl": _account("carl")})
-    rows = [_reactor("https://remote.example/users/carl", 500),
-            _reactor("https://remote.example/users/bob", 400)]
+    rows = [_reactor("https://remote.example/users/carl", 500), _reactor("https://remote.example/users/bob", 400)]
 
     with _store_listing(reacted_by=AsyncMock(return_value=rows)), \
          patch("profed.components.api.c2s.v1.statuses.router.cached_multiple", accounts):
@@ -439,8 +427,7 @@ def test_unbookmark_returns_404(client, fake_bus):
 
 
 def test_create_status_sanitises_published_content(client, fake_bus):
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
         client.post("/statuses", json={"status": "<p>hi</p><script>steal()</script>"})
 
     activity = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]
@@ -448,26 +435,22 @@ def test_create_status_sanitises_published_content(client, fake_bus):
 
 
 def test_create_status_returns_sanitised_content(client, fake_bus):
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
         response = client.post("/statuses", json={"status": "<p>hi</p><script>steal()</script>"})
 
     assert response.json()["content"] == "<p>hi</p>"
 
 
 def test_create_status_federates_sanitised_spoiler_as_summary(client, fake_bus):
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)):
-        client.post("/statuses", json={"status": "hi",
-                                       "spoiler_text": "CW <script>x</script>spoiler"})
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
+        client.post("/statuses", json={"status": "hi", "spoiler_text": "CW <script>x</script>spoiler"})
 
     obj = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]
     assert obj["summary"] == "CW spoiler"
 
 
 def test_create_status_without_spoiler_has_no_summary(client, fake_bus):
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
         client.post("/statuses", json={"status": "hi"})
 
     obj = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]
@@ -475,20 +458,16 @@ def test_create_status_without_spoiler_has_no_summary(client, fake_bus):
 
 
 def test_create_status_returns_sanitised_spoiler_text(client, fake_bus):
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)):
-        response = client.post("/statuses", json={"status": "hi",
-                                                  "spoiler_text": "CW <script>x</script>!"})
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
+        response = client.post("/statuses", json={"status": "hi", "spoiler_text": "CW <script>x</script>!"})
 
     assert response.json()["spoiler_text"] == "CW !"
 
 
 def test_create_status_does_not_federate_mentions(client, fake_bus):
     store = AsyncMock(get_by_acct=AsyncMock(return_value=None))
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)), \
-         patch("profed.components.api.c2s.v1.statuses.router._known_accounts_storage",
-               AsyncMock(return_value=store)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)), \
+         patch("profed.components.api.c2s.shared.known_accounts.storage.storage", AsyncMock(return_value=store)):
         client.post("/statuses", json={"status": "hi @dave@remote.example"})
 
     activity = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]
@@ -499,10 +478,8 @@ def test_create_status_does_not_federate_mentions(client, fake_bus):
 
 def test_create_status_response_linkifies_known_mention(client, fake_bus):
     store = AsyncMock(get_by_acct=AsyncMock(return_value={"actor_url": "https://remote.example/actors/dave"}))
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)), \
-         patch("profed.components.api.c2s.v1.statuses.router._known_accounts_storage",
-               AsyncMock(return_value=store)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)), \
+         patch("profed.components.api.c2s.shared.known_accounts.storage.storage", AsyncMock(return_value=store)):
         response = client.post("/statuses", json={"status": "hi @dave@remote.example"})
 
     content = response.json()["content"]
@@ -512,10 +489,8 @@ def test_create_status_response_linkifies_known_mention(client, fake_bus):
 
 def test_create_status_response_leaves_unknown_mention_plain(client, fake_bus):
     store = AsyncMock(get_by_acct=AsyncMock(return_value=None))
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)), \
-         patch("profed.components.api.c2s.v1.statuses.router._known_accounts_storage",
-               AsyncMock(return_value=store)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)), \
+         patch("profed.components.api.c2s.shared.known_accounts.storage.storage", AsyncMock(return_value=store)):
         response = client.post("/statuses", json={"status": "hi @ghost@nowhere.example"})
 
     assert response.json()["content"] == "hi @ghost@nowhere.example"
@@ -523,10 +498,8 @@ def test_create_status_response_leaves_unknown_mention_plain(client, fake_bus):
 
 def test_create_status_topic_content_stays_unlinked_for_polish(client, fake_bus):
     store = AsyncMock(get_by_acct=AsyncMock(return_value={"actor_url": "https://remote.example/actors/dave"}))
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)), \
-         patch("profed.components.api.c2s.v1.statuses.router._known_accounts_storage",
-               AsyncMock(return_value=store)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)), \
+         patch("profed.components.api.c2s.shared.known_accounts.storage.storage", AsyncMock(return_value=store)):
         client.post("/statuses", json={"status": "hi @dave@remote.example"})
 
     activity = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]
@@ -535,10 +508,8 @@ def test_create_status_topic_content_stays_unlinked_for_polish(client, fake_bus)
 
 def test_create_status_response_sets_mentions(client, fake_bus):
     store = AsyncMock(get_by_acct=AsyncMock(return_value={"actor_url": "https://remote.example/actors/dave"}))
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)), \
-         patch("profed.components.api.c2s.v1.statuses.router._known_accounts_storage",
-               AsyncMock(return_value=store)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)), \
+         patch("profed.components.api.c2s.shared.known_accounts.storage.storage", AsyncMock(return_value=store)):
         response = client.post("/statuses", json={"status": "hi @dave@remote.example"})
     assert response.json()["mentions"] == [{"id": account_id("dave@remote.example"),
                                             "username": "dave",
@@ -726,8 +697,7 @@ def test_the_announce_reaches_the_author_and_the_followers(client, fake_bus):
     _reblog(client)
 
     activity = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]
-    assert set(activity["cc"]) == {f"{actor_url_from_username('alice')}/followers",
-                                   "https://remote.example/users/bob"}
+    assert set(activity["cc"]) == {f"{actor_url_from_username('alice')}/followers", "https://remote.example/users/bob"}
 
 
 BOOST_STATS = {"https://remote.example/notes/7": {"n_of_boosts": 4, "reblogged": True}}
@@ -893,9 +863,8 @@ def test_bookmarking_an_unknown_status_publishes_nothing(client, fake_bus):
 
 
 def _posted(client, fake_bus, **body):
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)), \
-         patch("profed.components.api.c2s.v1.statuses.router._known_accounts_storage",
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)), \
+         patch("profed.components.api.c2s.shared.known_accounts.storage.storage",
                AsyncMock(return_value=AsyncMock(get_by_acct=AsyncMock(return_value=None)))):
         client.post("/statuses", json={"status": "hi", **body})
 
@@ -933,10 +902,8 @@ def test_a_direct_status_without_a_reply_is_not_public(client, fake_bus):
 def test_a_direct_status_goes_to_the_mentioned_actor(client, fake_bus):
     known = AsyncMock(get_by_acct=AsyncMock(return_value={"actor_url": BOB_URL}))
 
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)), \
-         patch("profed.components.api.c2s.v1.statuses.router._known_accounts_storage",
-               AsyncMock(return_value=known)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)), \
+         patch("profed.components.api.c2s.shared.known_accounts.storage.storage", AsyncMock(return_value=known)):
         client.post("/statuses", json={"status": "hi @bob@remote.example", "visibility": "direct"})
 
     obj = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]
@@ -969,8 +936,7 @@ def test_status_context_hides_what_the_viewer_may_not_see_above_the_status(clien
                                                                 _tree_row("https://r/s", "https://r/mid", True, "3")]),
                    discussion_of=AsyncMock(return_value=[]))
     make = AsyncMock(return_value=[])
-    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-               AsyncMock(return_value=storage)), \
+    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=storage)), \
          patch("profed.components.api.c2s.shared.statuses.service.make_statuses", make):
         client.get("/statuses/42/context")
 
@@ -1064,13 +1030,11 @@ def _media_row(file_id="m1",
 def _patched_media(rows):
     storage = Mock()
     storage.owned_by = AsyncMock(return_value=rows)
-    return patch("profed.components.api.c2s.v1.statuses.router._media_storage",
-                 AsyncMock(return_value=storage))
+    return patch("profed.components.api.c2s.shared.media.storage.storage", AsyncMock(return_value=storage))
 
 
 def _post_with_media(client, media_ids, rows):
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)), \
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)), \
          _patched_media(rows):
         return client.post("/statuses", json={"status": "Look at this", "media_ids": media_ids})
 
@@ -1160,9 +1124,7 @@ def test_an_attachment_of_an_unknown_medium_stays_a_document(client, fake_bus):
 
 
 def test_the_filename_is_federated_so_a_document_can_be_named(client, fake_bus):
-    _post_with_media(client, ["m1"], [_media_row("m1",
-                                                 content_type="application/pdf",
-                                                 filename="Jahresbericht.pdf")])
+    _post_with_media(client, ["m1"], [_media_row("m1", content_type="application/pdf", filename="Jahresbericht.pdf")])
 
     attachment = fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]["attachment"]
     assert attachment[0]["filename"] == "Jahresbericht.pdf"
@@ -1186,8 +1148,7 @@ def test_the_note_declares_the_term_it_uses_for_the_filename(client, fake_bus):
 
 
 def test_a_status_without_media_federates_no_attachment(client, fake_bus):
-    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
-               AsyncMock(return_value=LOCAL_ACCOUNT)):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
         client.post("/statuses", json={"status": "Hello Fediverse!"})
 
     assert "attachment" not in fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]

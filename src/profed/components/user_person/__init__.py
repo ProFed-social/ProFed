@@ -13,7 +13,10 @@ using_schemata = ["user_person"]
 async def UserPerson(config, ready: Ready):
     await init_media_storage()
     await storage.init(config)
-    await rebuild()
+
+    async with (await storage.storage()).batched():
+        await rebuild()
+
     ready()
     await handle_user_events()
 

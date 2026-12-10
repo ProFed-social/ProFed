@@ -8,7 +8,7 @@ from . import claims
 from . import projection
 from . import worker
 from .guard import watch
-from .storage import init as init_storage, storage as _storage
+from . import storage
 
 
 logger = logging.getLogger(__name__)
@@ -19,9 +19,11 @@ using_schemata = ["known_servers"]
 async def KnownServers(config: dict, ready: Ready) -> None:
     worker.configure(config)
 
-    await init_storage(config)
-    await (await _storage()).ensure_schema()
-    await asyncio.gather(projection.rebuild(), claims.rebuild())
+    await storage.init(config)
+    await (await storage.storage()).ensure_schema()
+    async with (await storage.storage()).batched():
+        await asyncio.gather(projection.rebuild(), claims.rebuild())
+
     ready()
     logger.info("known_servers: projections rebuilt, tailing")
 

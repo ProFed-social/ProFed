@@ -14,7 +14,10 @@ using_schemata = ["preview_activities"]
 
 async def PreviewActivities(config: dict, ready: Ready) -> None:
     await storage.init(config)
-    await media_projection.rebuild()
+
+    async with (await storage.storage()).batched():
+        await media_projection.rebuild()
+
     ready()
     workers().start()
     await asyncio.gather(media_projection.handle_events(), handle_events())

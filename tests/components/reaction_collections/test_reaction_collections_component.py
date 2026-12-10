@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import pytest
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 from profed.components import reaction_collections as component
-from profed.components.reaction_collections import projection, resolution, worker
+from profed.components.reaction_collections import projection, resolution, storage, worker
 
 
 CONFIG = {"lease": 300.0, "sweep_interval": 3600.0, "max_pages": 500}
@@ -23,8 +24,15 @@ def order(monkeypatch):
     async def watch(config):
         seen.append("watch")
 
-    monkeypatch.setattr(component, "init_storage", AsyncMock())
-    monkeypatch.setattr(component, "_storage", AsyncMock(return_value=MagicMock(ensure_schema=AsyncMock())))
+    @asynccontextmanager
+    async def batched():
+        seen.append("batching")
+        yield
+
+    monkeypatch.setattr(storage, "init", AsyncMock())
+    monkeypatch.setattr(storage,
+                        "storage",
+                        AsyncMock(return_value=MagicMock(ensure_schema=AsyncMock(), batched=batched)))
     monkeypatch.setattr(projection, "rebuild", rebuild)
     monkeypatch.setattr(projection, "handle_events", tail)
     monkeypatch.setattr(resolution, "rebuild", rebuild)
@@ -53,4 +61,11 @@ async def test_the_component_fetches_nothing_before_it_is_ready(order):
     await component.ReactionCollections(dict(CONFIG), lambda: order.append("ready"))
 
     assert order.index("ready") < order.index("start") < order.index("watch")
+
+
+@pytest.mark.asyncio
+async def test_the_component_batches_the_writes_of_its_rebuild(order):
+    await component.ReactionCollections(dict(CONFIG), lambda: order.append("ready"))
+
+    assert order.index("batching") < order.index("rebuild") < order.index("ready")
 

@@ -9,7 +9,7 @@ from . import instance_key
 from . import projection
 from . import unknown_actors
 from . import worker
-from .storage import init as init_storage, storage as _storage
+from . import storage
 
 
 logger = logging.getLogger(__name__)
@@ -20,15 +20,15 @@ async def AccountResolver(config: dict, ready: Ready) -> None:
     worker.configure(config)
     gate.init(config)
 
-    await init_storage(config)
-    await (await _storage()).ensure_schema()
-    await asyncio.gather(instance_key.rebuild(), projection.rebuild())
+    await storage.init(config)
+    await (await storage.storage()).ensure_schema()
+    async with (await storage.storage()).batched():
+        await asyncio.gather(instance_key.rebuild(), projection.rebuild())
+
     ready()
 
     unknown_actors.workers().start()
     logger.info("account_resolver: %d unfinished processes resumed", await unknown_actors.resume())
 
-    await asyncio.gather(instance_key.handle_events(),
-                         projection.handle_events(),
-                         unknown_actors.handle_events())
+    await asyncio.gather(instance_key.handle_events(), projection.handle_events(), unknown_actors.handle_events())
 
