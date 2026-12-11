@@ -23,7 +23,7 @@ class _Status:
         self.id = id
 
 
-def _part(url, mastodon_id, visible=True, parent=None, emitted_at=NOW):
+def _part(url, mastodon_id, visible=True, parent=None, emitted_at: Optional[datetime] = NOW):
     return {"url": url,
             "mastodon_id": mastodon_id,
             "in_reply_to": parent,
@@ -175,6 +175,10 @@ def _node(url, mastodon_id, visible=True, hours=0):
     return _part(url, mastodon_id, visible=visible, emitted_at=NOW - timedelta(hours=hours))
 
 
+def _undated(url, mastodon_id):
+    return _part(url, mastodon_id, emitted_at=None)
+
+
 def test_the_newest_change_sets_the_window():
     assert service.newest_of([_node("a", 1, hours=5), _node("b", 2, hours=1)]) == NOW - timedelta(hours=1)
 
@@ -186,6 +190,20 @@ def test_a_change_nobody_may_see_does_not_set_the_window():
 
 def test_a_tree_without_anything_visible_has_no_window():
     assert service.newest_of([_node("a", 1, visible=False)]) is None
+
+
+def test_a_node_without_a_timestamp_does_not_set_the_window():
+    assert service.newest_of([_undated("old", 1), _node("b", 2, hours=3)]) == NOW - timedelta(hours=3)
+
+
+def test_a_tree_of_nodes_without_timestamps_has_no_window():
+    assert service.newest_of([_undated("one", 1), _undated("two", 2)]) is None
+
+
+def test_a_node_without_a_timestamp_is_no_change():
+    rows = [_undated("old", 3), _node("fresh", 2)]
+
+    assert [row["url"] for row in service.recent(rows, set(), NOW, timedelta(hours=24), 3)] == ["fresh"]
 
 
 def test_the_changes_come_newest_first():
@@ -355,4 +373,20 @@ async def test_a_boost_nobody_may_see_is_no_change(monkeypatch):
     assert block is not None
     assert block["changes"] == []
     assert statuses.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_discussion_of_undated_nodes_still_builds_a_block(monkeypatch):
+    part_rows = [_part("a1", 1, emitted_at=None)]
+    tree = [_part("a1", 1, emitted_at=None), _part("reply", 2, emitted_at=None)]
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=tree),
+                         boosts_in=AsyncMock(return_value=[]))
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
+    monkeypatch.setattr(service, "make_statuses", AsyncMock(return_value=[_Status("1")]))
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    assert block["changes"] == []
 

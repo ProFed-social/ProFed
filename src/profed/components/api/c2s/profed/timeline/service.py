@@ -13,19 +13,23 @@ from profed.components.api.c2s.profed.timeline.grouping import timeline_blocks
 MAX_DEPTH = 20
 
 
+def dated(row) -> bool:
+    return row["visible"] and row["emitted_at"] is not None
+
+
 def recent(rows, shown, newest, window, count) -> list:
     def within(row):
         return row["emitted_at"] >= newest - window
 
     return [row
-            for row in sorted((row for row in rows if row["visible"] and row["url"] not in shown),
+            for row in sorted((row for row in rows if dated(row) and row["url"] not in shown),
                               key=lambda row: int(row["mastodon_id"]),
                               reverse=True)
             if within(row)][:count]
 
 
 def newest_of(rows):
-    return max((row["emitted_at"] for row in rows if row["visible"]), default=None)
+    return max((row["emitted_at"] for row in rows if dated(row)), default=None)
 
 
 async def _activities(store, tree, viewer) -> list:
