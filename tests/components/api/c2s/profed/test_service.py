@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import pytest
+from datetime import datetime, timedelta, timezone
+from typing import Optional
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -9,17 +11,24 @@ from profed.components.api.c2s.profed.timeline import service
 from profed.components.api.c2s.shared.statuses import hidden
 
 
+NOW = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)
+
+
+def _trigger(discussion: Optional[str] = "a1", mastodon_id=5):
+    return {"discussion": discussion, "mastodon_id": mastodon_id}
+
+
 class _Status:
     def __init__(self, id):
         self.id = id
 
 
-def _part(url, mastodon_id, visible=True, parent=None):
+def _part(url, mastodon_id, visible=True, parent=None, emitted_at=NOW):
     return {"url": url,
             "mastodon_id": mastodon_id,
             "in_reply_to": parent,
             "visible": visible,
-            "emitted_at": "2026-10-05T12:00:00+00:00",
+            "emitted_at": emitted_at,
             "content": {"url": url} if visible else None}
 
 
@@ -28,49 +37,53 @@ def viewer_actor_url(monkeypatch):
     monkeypatch.setattr(service, "actor_url_from_username", lambda username: f"https://x/actors/{username}")
 
 
+@pytest.fixture(autouse=True)
+def discussion_settings():
+    service.cfg["discussion_changes"] = 3
+    service.cfg["discussion_window_hours"] = 24.0
+    yield service.cfg
+    service.cfg.clear()
+
+
 @pytest.mark.asyncio
-async def test_build_block_normal_post_has_no_booster_and_no_highlights(monkeypatch):
+async def test_build_block_carries_the_parts_and_the_trigger_as_cursor(monkeypatch):
     part_rows = [_part("a1", 1), _part("a2", 2)]
-    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows), boosted_parts=AsyncMock())
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=[]),
+                         boosts_in=AsyncMock(return_value=[]))
     monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
     monkeypatch.setattr(service, "make_statuses", AsyncMock(return_value=[_Status("1"), _Status("2")]))
 
-    block = await service._build_block({"root": "a1", "booster": None, "mastodon_id": 5}, "https://x/actors/me")
+    block = await service._build_block(_trigger(), "https://x/actors/me")
 
+    assert block is not None
     ao.thread_of.assert_awaited_once_with("a1", viewer="https://x/actors/me", hide=("direct",))
-    ao.boosted_parts.assert_not_awaited()
     assert [s.id for s in block["parts"]] == ["1", "2"]
-    assert block["booster"] is None
-    assert block["boosted"] == set()
     assert block["cursor"] == 5
 
 
 @pytest.mark.asyncio
-async def test_build_block_boost_highlights_boosted_parts_and_sets_booster(monkeypatch):
-    part_rows = [_part("a1", 1), _part("a2", 2), _part("a4", 4)]
+async def test_a_boost_is_no_dimension_of_the_block_any_more(monkeypatch):
+    part_rows = [_part("a1", 1)]
     ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
-                         boosted_parts=AsyncMock(return_value=["a2", "a4"]))
+                         descendants_of=AsyncMock(return_value=[]),
+                         boosts_in=AsyncMock(return_value=[]))
     monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
-    monkeypatch.setattr(service, "make_statuses",
-                        AsyncMock(return_value=[_Status("1"), _Status("2"), _Status("4")]))
-    monkeypatch.setattr(service, "cached_multiple", AsyncMock(return_value={"X": "acct-X"}))
+    monkeypatch.setattr(service, "make_statuses", AsyncMock(return_value=[_Status("1")]))
 
-    block = await service._build_block({"root": "a1", "booster": "X", "mastodon_id": 6}, "https://x/actors/me")
+    block = await service._build_block(_trigger(), "https://x/actors/me")
 
-    ao.boosted_parts.assert_awaited_once_with("X", ["a1", "a2", "a4"])
-    assert block["boosted"] == {"2", "4"}
-    assert block["booster"] == "acct-X"
-    assert block["cursor"] == 6
+    assert block is not None
+    assert set(block) == {"parts", "changes", "cursor"}
 
 
 @pytest.mark.asyncio
-async def test_timeline_wires_thread_roots_through_grouping(monkeypatch):
+async def test_timeline_wires_the_roots_through_grouping(monkeypatch):
     async def rows(username):
-        for row in [{"mastodon_id": 2, "root": "a1", "booster": None},
-                    {"mastodon_id": 1, "root": "a1", "booster": None}]:
+        for row in [_trigger(mastodon_id=2), _trigger(mastodon_id=1)]:
             yield row
 
-    ut = SimpleNamespace(thread_roots=lambda username, hide: rows(username))
+    ut = SimpleNamespace(roots=lambda username, hide: rows(username))
     monkeypatch.setattr(service.user_timeline, "storage", AsyncMock(return_value=ut))
     monkeypatch.setattr(service,
                         "_build_block",
@@ -83,12 +96,12 @@ async def test_timeline_wires_thread_roots_through_grouping(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_build_block_returns_none_when_the_thread_cannot_be_resolved(monkeypatch):
-    ao = SimpleNamespace(thread_of=AsyncMock(return_value=[]), boosted_parts=AsyncMock())
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=[]), boosts_in=AsyncMock(return_value=[]))
     monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
     make = AsyncMock()
     monkeypatch.setattr(service, "make_statuses", make)
 
-    assert await service._build_block({"root": None, "booster": None, "mastodon_id": 5}, "https://x/actors/me") is None
+    assert await service._build_block(_trigger(discussion=None), "https://x/actors/me") is None
     ao.thread_of.assert_awaited_once_with(None, viewer="https://x/actors/me", hide=("direct",))
     make.assert_not_awaited()
 
@@ -96,26 +109,32 @@ async def test_build_block_returns_none_when_the_thread_cannot_be_resolved(monke
 @pytest.mark.asyncio
 async def test_build_block_never_hands_a_hidden_part_to_make_statuses(monkeypatch):
     part_rows = [_part("a1", 1), _part("a2", 2, visible=False, parent="a1"), _part("a3", 3, parent="a2")]
-    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows), boosted_parts=AsyncMock())
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=[]),
+                         boosts_in=AsyncMock(return_value=[]))
     monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
     handed = AsyncMock(return_value=[_Status("1"), _Status("2"), _Status("3")])
     monkeypatch.setattr(service, "make_statuses", handed)
 
-    await service._build_block({"root": "a1", "booster": None, "mastodon_id": 5}, "https://x/actors/me")
+    await service._build_block(_trigger(), "https://x/actors/me")
 
+    assert handed.await_args is not None
     assert all(row["content"] is not None for row in handed.await_args.args[0])
 
 
 @pytest.mark.asyncio
 async def test_build_block_puts_a_placeholder_where_a_part_is_hidden(monkeypatch):
     part_rows = [_part("a1", 1), _part("a2", 2, visible=False, parent="a1"), _part("a3", 3, parent="a2")]
-    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows), boosted_parts=AsyncMock())
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=[]),
+                         boosts_in=AsyncMock(return_value=[]))
     monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
     handed = AsyncMock(return_value=[_Status("1"), _Status("2"), _Status("3")])
     monkeypatch.setattr(service, "make_statuses", handed)
 
-    await service._build_block({"root": "a1", "booster": None, "mastodon_id": 5}, "https://x/actors/me")
+    await service._build_block(_trigger(), "https://x/actors/me")
 
+    assert handed.await_args is not None
     rows = handed.await_args.args[0]
     assert [row["url"] for row in rows] == ["a1", "a2", "a3"]
     assert rows[1]["content"]["status"]["content"] == hidden.HIDDEN_CONTENT
@@ -124,13 +143,16 @@ async def test_build_block_puts_a_placeholder_where_a_part_is_hidden(monkeypatch
 @pytest.mark.asyncio
 async def test_build_block_drops_a_hidden_part_without_anything_visible_below(monkeypatch):
     part_rows = [_part("a1", 1), _part("a2", 2, visible=False, parent="a1")]
-    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows), boosted_parts=AsyncMock())
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=[]),
+                         boosts_in=AsyncMock(return_value=[]))
     monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
     handed = AsyncMock(return_value=[_Status("1")])
     monkeypatch.setattr(service, "make_statuses", handed)
 
-    await service._build_block({"root": "a1", "booster": None, "mastodon_id": 5}, "https://x/actors/me")
+    await service._build_block(_trigger(), "https://x/actors/me")
 
+    assert handed.await_args is not None
     assert [row["url"] for row in handed.await_args.args[0]] == ["a1"]
 
 
@@ -142,9 +164,195 @@ async def test_timeline_asks_for_roots_without_private_messages(monkeypatch):
             yield row
 
     captured = {}
-    ut = SimpleNamespace(thread_roots=lambda username, hide: rows(username, hide))
+    ut = SimpleNamespace(roots=lambda username, hide: rows(username, hide))
     monkeypatch.setattr(service.user_timeline, "storage", AsyncMock(return_value=ut))
 
     assert [block async for block in await service.timeline("me", max_id=None, limit=20)] == []
     assert captured["hide"] == ("direct",)
+
+
+def _node(url, mastodon_id, visible=True, hours=0):
+    return _part(url, mastodon_id, visible=visible, emitted_at=NOW - timedelta(hours=hours))
+
+
+def test_the_newest_change_sets_the_window():
+    assert service.newest_of([_node("a", 1, hours=5), _node("b", 2, hours=1)]) == NOW - timedelta(hours=1)
+
+
+def test_a_change_nobody_may_see_does_not_set_the_window():
+    assert service.newest_of([_node("a", 1, hours=5), _node("b", 2, visible=False, hours=1)]) == \
+        NOW - timedelta(hours=5)
+
+
+def test_a_tree_without_anything_visible_has_no_window():
+    assert service.newest_of([_node("a", 1, visible=False)]) is None
+
+
+def test_the_changes_come_newest_first():
+    tree = [_node("a", 1), _node("b", 3), _node("c", 2)]
+
+    assert [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24), 3)] == ["b", "c", "a"]
+
+
+def test_what_is_shown_as_the_main_post_is_no_change():
+    tree = [_node("root", 1), _node("part", 2), _node("reply", 3)]
+
+    assert [row["url"] for row in service.recent(tree, {"root", "part"}, NOW, timedelta(hours=24), 3)] == ["reply"]
+
+
+def test_a_change_nobody_may_see_is_left_out():
+    tree = [_node("a", 1), _node("b", 2, visible=False)]
+
+    assert [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24), 3)] == ["a"]
+
+
+def test_only_the_last_few_changes_are_kept():
+    tree = [_node(f"r{n}", n) for n in range(1, 7)]
+
+    assert [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24), 3)] == ["r6", "r5", "r4"]
+
+
+def test_a_change_older_than_the_window_is_left_out():
+    tree = [_node("fresh", 3, hours=1), _node("stale", 2, hours=30)]
+
+    assert [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24), 3)] == ["fresh"]
+
+
+def test_the_window_counts_from_the_newest_change_not_from_now():
+    tree = [_node("newest", 3, hours=100), _node("just_before", 2, hours=110)]
+    newest = service.newest_of(tree)
+
+    kept = [row["url"] for row in service.recent(tree, set(), newest, timedelta(hours=24), 3)]
+
+    assert kept == ["newest", "just_before"]
+
+
+@pytest.mark.asyncio
+async def test_a_block_carries_the_latest_changes_of_its_discussion(monkeypatch):
+    part_rows = [_part("a1", 1)]
+    tree = [_part("a1", 1), _node("reply", 4), _node("other", 3)]
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=tree),
+                         boosts_in=AsyncMock(return_value=[]))
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
+    statuses = AsyncMock(side_effect=[[_Status("1")], [_Status("4"), _Status("3")]])
+    monkeypatch.setattr(service, "make_statuses", statuses)
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    ao.descendants_of.assert_awaited_once_with("a1", 20, False, viewer="https://x/actors/me", hide=("direct",))
+    assert [status.id for status in block["changes"]] == ["4", "3"]
+
+
+@pytest.mark.asyncio
+async def test_a_discussion_without_changes_carries_none(monkeypatch):
+    part_rows = [_part("a1", 1)]
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=[_part("a1", 1)]),
+                         boosts_in=AsyncMock(return_value=[]))
+    statuses = AsyncMock(return_value=[_Status("1")])
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
+    monkeypatch.setattr(service, "make_statuses", statuses)
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    assert block["changes"] == []
+    assert statuses.await_count == 1
+
+
+def _boost(url, mastodon_id, visible=True, hours=0):
+    return {"url": url,
+            "mastodon_id": mastodon_id,
+            "visible": visible,
+            "emitted_at": NOW - timedelta(hours=hours),
+            "kind": "announce",
+            "actor_url": "https://x/actors/booster",
+            "content": {"url": "a1"} if visible else None}
+
+
+@pytest.mark.asyncio
+async def test_a_boost_in_the_tree_is_one_of_the_changes(monkeypatch):
+    part_rows = [_part("a1", 1)]
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=[_part("a1", 1), _node("reply", 3)]),
+                         boosts_in=AsyncMock(return_value=[_boost("ann", 4)]))
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
+    handed = AsyncMock(side_effect=[[_Status("1")], [_Status("4"), _Status("3")]])
+    monkeypatch.setattr(service, "make_statuses", handed)
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    ao.boosts_in.assert_awaited_once_with(["a1", "reply"], viewer="https://x/actors/me", hide=("direct",))
+    assert handed.await_args is not None
+    assert [row["url"] for row in handed.await_args.args[0]] == ["ann", "reply"]
+
+
+@pytest.mark.asyncio
+async def test_a_boost_of_what_the_block_shows_stays_a_change(monkeypatch):
+    part_rows = [_part("a1", 1)]
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=[_part("a1", 1)]),
+                         boosts_in=AsyncMock(return_value=[_boost("ann", 4)]))
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
+    handed = AsyncMock(side_effect=[[_Status("1")], [_Status("4")]])
+    monkeypatch.setattr(service, "make_statuses", handed)
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    assert [status.id for status in block["changes"]] == ["4"]
+
+
+@pytest.mark.asyncio
+async def test_a_boost_may_be_the_newest_activity_of_the_discussion(monkeypatch):
+    part_rows = [_part("a1", 1)]
+    tree = [_part("a1", 1, emitted_at=NOW - timedelta(hours=100)), _node("old_reply", 2, hours=100)]
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=tree),
+                         boosts_in=AsyncMock(return_value=[_boost("ann", 4, hours=1)]))
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
+    handed = AsyncMock(side_effect=[[_Status("1")], [_Status("4")]])
+    monkeypatch.setattr(service, "make_statuses", handed)
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    assert handed.await_args is not None
+    assert [row["url"] for row in handed.await_args.args[0]] == ["ann"]
+
+
+@pytest.mark.asyncio
+async def test_nothing_visible_in_the_tree_asks_for_no_boosts(monkeypatch):
+    part_rows = [_part("a1", 1)]
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=[_part("hidden", 2, visible=False)]),
+                         boosts_in=AsyncMock(return_value=[]))
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
+    monkeypatch.setattr(service, "make_statuses", AsyncMock(return_value=[_Status("1")]))
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    assert block["changes"] == []
+    ao.boosts_in.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_boost_nobody_may_see_is_no_change(monkeypatch):
+    part_rows = [_part("a1", 1)]
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=[_part("a1", 1)]),
+                         boosts_in=AsyncMock(return_value=[_boost("ann", 4, visible=False)]))
+    statuses = AsyncMock(return_value=[_Status("1")])
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
+    monkeypatch.setattr(service, "make_statuses", statuses)
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    assert block["changes"] == []
+    assert statuses.await_count == 1
 

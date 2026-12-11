@@ -22,7 +22,7 @@ def client():
 
 async def _blocks(*cursors):
     for cursor in cursors:
-        yield {"parts": [], "booster": None, "boosted": set(), "cursor": cursor}
+        yield {"parts": [], "changes": [], "cursor": cursor}
 
 
 def _service(*cursors):
@@ -35,6 +35,13 @@ def test_the_timeline_reports_a_block_per_cursor(client):
 
     assert response.status_code == 200
     assert [block["cursor"] for block in response.json()] == ["500", "400"]
+
+
+def test_a_block_carries_its_parts_its_changes_and_its_cursor(client):
+    with _service(500):
+        response = client.get("/timeline")
+
+    assert [sorted(block) for block in response.json()] == [["changes", "cursor", "parts"]]
 
 
 def test_the_timeline_points_at_the_next_page(client):

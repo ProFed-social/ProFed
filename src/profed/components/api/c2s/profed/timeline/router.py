@@ -24,9 +24,6 @@ async def timeline(claims: Annotated[dict, Depends(current_user)],
                    max_id: Optional[str] = Query(default=None)):
     username = claims.get("preferred_username") or claims.get("sub")
     blocks = await service.timeline(username, max_id=int(max_id) if max_id is not None else None, limit=limit)
-    return [{"parts": block["parts"],
-             "booster": block["booster"],
-             "boosted": sorted(block["boosted"]),
-             "cursor": str(block["cursor"])}
+    return [{"parts": block["parts"], "changes": block["changes"], "cursor": str(block["cursor"])}
             async for block in blocks]
 

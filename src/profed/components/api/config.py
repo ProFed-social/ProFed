@@ -23,6 +23,8 @@ def parse(raw: dict, database: dict) -> dict:
                                          "audio_size_limit": int(raw.get("audio_size_limit", 50 * 1024 * 1024)),
                                          "video_size_limit": int(raw.get("video_size_limit", 200 * 1024 * 1024)),
                                          "document_size_limit": int(raw.get("document_size_limit", 25 * 1024 * 1024)),
-                                         "media_visible_timeout": float(raw.get("media_visible_timeout", 5.0))},
+                                         "media_visible_timeout": float(raw.get("media_visible_timeout", 5.0)),
+                                         "discussion_changes": int(raw.get("discussion_changes", 3)),
+                                         "discussion_window_hours": float(raw.get("discussion_window_hours", 24.0))},
                                   database)
 

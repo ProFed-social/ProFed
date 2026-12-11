@@ -623,12 +623,25 @@ body:has(.conversations-layout) .compose-open { display: none; }
 .thread .thread-part { padding-top: .7rem; }
 .thread .thread-part + .thread-part { margin-top: .7rem; }
 .thread .thread-part .part-content :first-child { margin-top: 0; }
+
+.changes { margin-top: .9rem; border-top: 1px solid var(--line); padding-top: .6rem; }
+.changes-head { margin: 0 0 .5rem; color: var(--muted); font-size: .8rem; font-weight: 600;
+                text-transform: uppercase; letter-spacing: .04em; }
+.changes .change { padding: .5rem 0 0; }
+.changes .change + .change { border-top: 1px solid var(--line); margin-top: .5rem; }
+.changes .change .boost-head { margin-bottom: .4rem; }
+.changes .status { border: 0; padding: 0; background: none; }
+.changes .status .e-content { font-size: .95rem; }
+.changes-head a { color: inherit; text-decoration: none; }
+.changes-head a:hover { text-decoration: underline; }
 .thread .thread-part .part-content p { margin: .4rem 0; }
-.thread .boosted-part { position: relative; }
-.thread .boosted-part::before { content: ""; position: absolute; top: 0; bottom: 0; width: 3px; background: var(--accent); }
-.thread:not(.multipart) .boosted-part { padding-left: .7rem; }
-.thread:not(.multipart) .boosted-part::before { left: 0; }
-.thread.multipart .boosted-part::before { left: -.7rem; }
+
+.discussion-head { margin: 0 0 .8rem; color: var(--muted); font-size: .9rem; font-weight: 600;
+                   text-transform: uppercase; letter-spacing: .04em; }
+.discussion-tree, .discussion-replies { list-style: none; margin: 0; padding: 0; }
+.discussion-replies { margin-left: 17px; padding-left: 1.4rem; border-left: 2px solid var(--line); }
+.discussion-node + .discussion-node { margin-top: .4rem; }
+.discussion-node.focused > .status { border-color: var(--accent); }
 .thread-body.not-expandable,
 .thread-body.expandable { max-height: 22em; overflow: hidden; }
 .thread-body.expandable { position: relative; }

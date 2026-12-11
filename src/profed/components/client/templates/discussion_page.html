@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "discussion_node.html" import discussion_node %}
+{% block content %}
+<section class="discussion">
+  <h2 class="discussion-head">the whole discussion</h2>
+  <ul class="discussion-tree">
+    {% for node in nodes %}
+    {{ discussion_node(node, own_acct=current_acct, focus=focus) }}
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

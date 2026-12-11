@@ -22,10 +22,13 @@ def fake_pool(fake_conn):
     class AsyncContextManagerMock:
         def __init__(self, conn):
             self.conn = conn
+
         async def __aenter__(self):
             return self.conn
+
         async def __aexit__(self, exc_type, exc_val, exc_tb):
             pass
+
     pool = Mock()
     pool.acquire = Mock(return_value=AsyncContextManagerMock(fake_conn))
     backup = user_timeline._instance
@@ -94,29 +97,47 @@ async def test_fetch_joins_resolves_filters_and_paginates(fake_pool, fake_conn):
 
 
 @pytest.mark.asyncio
-async def test_thread_roots_streams_rows_with_thread_root_and_booster(fake_pool):
+async def test_the_roots_stream_carries_the_discussion_root(fake_pool):
     st = await user_timeline.storage()
     captured = {}
 
     async def fake_stream(sql, *args):
         captured["sql"] = sql
         captured["args"] = args
-        for row in [{"mastodon_id": 7, "root": "s1", "booster": None}]:
+        for row in [{"mastodon_id": 7, "discussion": "d1"}]:
             yield row
 
     st.stream = fake_stream
-    rows = [row async for row in st.thread_roots("me", max_depth=10)]
+    rows = [row async for row in st.roots("me", max_depth=10)]
 
-    assert "api.thread_root(api.content_url(o.url), $2) AS root" in captured["sql"]
+    assert "api.discussion_root(api.content_url(o.url), $2) AS discussion" in captured["sql"]
     assert "JOIN api.user_timeline ut ON ut.object_url = o.url" in captured["sql"]
     assert "WHERE ut.username = $1" in captured["sql"]
     assert "ORDER BY o.mastodon_id DESC" in captured["sql"]
     assert captured["args"] == ("me", 10, [])
-    assert rows == [{"mastodon_id": 7, "root": "s1", "booster": None}]
+    assert rows == [{"mastodon_id": 7, "discussion": "d1"}]
 
 
 @pytest.mark.asyncio
-async def test_thread_roots_leaves_hidden_visibilities_out_of_the_stream(fake_pool):
+async def test_the_roots_stream_walks_the_tree_only_once_per_entry(fake_pool):
+    st = await user_timeline.storage()
+    captured = {}
+
+    async def fake_stream(sql, *args):
+        captured["sql"] = sql
+        for row in []:
+            yield row
+
+    st.stream = fake_stream
+    [row async for row in st.roots("me", max_depth=10)]
+
+    assert "api.thread_root" not in captured["sql"]
+    assert "booster" not in captured["sql"]
+    assert captured["sql"].count("api.discussion_root") == 1
+
+
+@pytest.mark.asyncio
+async def test_the_roots_stream_leaves_hidden_visibilities_out(fake_pool):
     st = await user_timeline.storage()
     captured = {}
 
@@ -127,7 +148,7 @@ async def test_thread_roots_leaves_hidden_visibilities_out_of_the_stream(fake_po
             yield row
 
     st.stream = fake_stream
-    [row async for row in st.thread_roots("me", max_depth=10, hide=("direct",))]
+    [row async for row in st.roots("me", max_depth=10, hide=("direct",))]
 
     assert "o.visibility::text <> ALL($3::text[])" in captured["sql"]
     assert captured["args"] == ("me", 10, ["direct"])

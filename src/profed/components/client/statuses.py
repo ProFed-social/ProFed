@@ -38,6 +38,18 @@ async def status_page(request: Request, session, id: str):
                                 **(await page_context(request, session))))
 
 
+@router.get("/statuses/{id}/discussion", response_class=HTMLResponse)
+@requires_login
+async def discussion_page(request: Request, session, id: str):
+    response = await api_client().get(f"/api/profed/statuses/{id}/discussion", token=session["token"])
+    if response.status_code != 200:
+        logger.warning("fetching a discussion failed: %s %s", response.status_code, response.text)
+        raise HTTPException(status_code=response.status_code, detail="discussion not found")
+
+    return HTMLResponse(environment().get_template("discussion_page.html")
+                        .render(nodes=response.json(), focus=id, **(await page_context(request, session))))
+
+
 @router.delete("/statuses/{id}", response_class=HTMLResponse)
 @requires_login
 async def delete_status(request: Request, session, id: str):

@@ -1,36 +1,68 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from datetime import timedelta
 from functools import partial
 from profed.identity import actor_url_from_username
-from profed.models.mastodon import placeholder_account
-from profed.components.api.c2s.shared.known_accounts.service import cached_multiple
+from profed.components.api.config import cfg
 from profed.components.api.c2s.shared.statuses import as_objects, hidden, user_timeline
 from profed.components.api.c2s.shared.statuses.service import make_statuses
 from profed.components.api.c2s.profed.timeline.grouping import timeline_blocks
 
 
+MAX_DEPTH = 20
+
+
+def recent(rows, shown, newest, window, count) -> list:
+    def within(row):
+        return row["emitted_at"] >= newest - window
+
+    return [row
+            for row in sorted((row for row in rows if row["visible"] and row["url"] not in shown),
+                              key=lambda row: int(row["mastodon_id"]),
+                              reverse=True)
+            if within(row)][:count]
+
+
+def newest_of(rows):
+    return max((row["emitted_at"] for row in rows if row["visible"]), default=None)
+
+
+async def _activities(store, tree, viewer) -> list:
+    urls = [row["url"] for row in tree if row["visible"]]
+
+    return tree + (await store.boosts_in(urls, viewer=viewer, hide=("direct",)) if urls else [])
+
+
+async def _changes(store, discussion_root, shown, viewer) -> list:
+    tree = await store.descendants_of(discussion_root, MAX_DEPTH, False, viewer=viewer, hide=("direct",))
+    rows = await _activities(store, tree, viewer)
+    newest = newest_of(rows)
+
+    if newest is None:
+        return []
+
+    return recent(rows,
+                  shown,
+                  newest,
+                  timedelta(hours=float(cfg["discussion_window_hours"])),
+                  int(cfg["discussion_changes"]))
+
+
 async def _build_block(row, viewer):
-    shown, placeholders = hidden.collapse(await (await as_objects.storage()).thread_of(row["root"],
-                                                                                       viewer=viewer,
-                                                                                       hide=("direct",)))
+    store = await as_objects.storage()
+    shown, placeholders = hidden.collapse(await store.thread_of(row["discussion"], viewer=viewer, hide=("direct",)))
     part_rows = sorted(shown + hidden.as_rows(placeholders), key=lambda part: int(part["mastodon_id"]))
     if not part_rows:
         return None
     parts = await make_statuses(part_rows, viewer)
-    booster = None
-    boosted = set()
-    if row["booster"] is not None:
-        highlighted = set(await (await as_objects.storage())
-                          .boosted_parts(row["booster"], [part["url"] for part in part_rows]))
-        boosted = {part.id for part_row, part in zip(part_rows, parts) if part_row["url"] in highlighted}
-        accounts = await cached_multiple([row["booster"]])
-        booster = accounts.get(row["booster"]) or placeholder_account(row["booster"])
-    return {"parts": parts, "booster": booster, "boosted": boosted, "cursor": row["mastodon_id"]}
+    change_rows = await _changes(store, row["discussion"], {part["url"] for part in part_rows}, viewer)
+    changes = await make_statuses(change_rows, viewer) if change_rows else []
+    return {"parts": parts, "changes": changes, "cursor": row["mastodon_id"]}
 
 
 async def timeline(username, max_id=None, limit=20):
-    return timeline_blocks((await user_timeline.storage()).thread_roots(username, hide=("direct",)),
+    return timeline_blocks((await user_timeline.storage()).roots(username, hide=("direct",)),
                            max_id,
                            limit,
                            partial(_build_block, viewer=actor_url_from_username(username)))

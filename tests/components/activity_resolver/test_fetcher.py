@@ -11,6 +11,8 @@ from profed.components.activity_resolver import storage as storage_module
 from profed.http.client import ResponseTooLarge
 from profed.components.activity_resolver.fetcher import (_backfeed,
                                                          _claim,
+                                                         _crawl,
+                                                         _resolve,
                                                          _decide,
                                                          _emit,
                                                          _fetch,
@@ -385,4 +387,186 @@ async def test_the_claim_waits_its_own_moment_before_it_is_written(fake_bus):
         assert await _claim("https://r/1", "https://r/2", 1, 0)
 
     assert seen == [0]
+
+
+NOTE = "https://remote.example/notes/7"
+
+REPLIES = f"{NOTE}/replies"
+
+CHILD_ONE = "https://other.example/notes/1"
+
+CHILD_TWO = "https://third.example/notes/2"
+
+
+def _answers(documents):
+    async def _get(url, **rest):
+        response = MagicMock()
+        response.is_success = url in documents
+        response.status_code = 200 if url in documents else 404
+        response.headers = {}
+        response.json = MagicMock(return_value=documents.get(url))
+        return response
+
+    return patch.object(fetcher, "HttpClient", return_value=MagicMock(get=AsyncMock(side_effect=_get)))
+
+
+def _queued():
+    return {object_id: [reference.referrer for reference in list(queue._queue)]
+            for object_id, queue in fetcher._queues.items()}
+
+
+@pytest.mark.asyncio
+async def test_an_object_without_replies_crawls_nothing():
+    with _answers({}) as client:
+        await _crawl({"id": NOTE}, None)
+
+    assert _queued() == {}
+    assert client.return_value.get.await_args_list == []
+
+
+@pytest.mark.asyncio
+async def test_the_children_of_an_embedded_collection_are_queued():
+    obj = {"id": NOTE, "replies": {"totalItems": 2, "items": [CHILD_ONE, CHILD_TWO]}}
+
+    with _answers({}):
+        await _crawl(obj, None)
+
+    assert _queued() == {CHILD_ONE: [NOTE], CHILD_TWO: [NOTE]}
+
+
+@pytest.mark.asyncio
+async def test_a_collection_behind_a_url_is_fetched_first():
+    with _answers({REPLIES: {"totalItems": 1, "items": [CHILD_ONE]}}):
+        await _crawl({"id": NOTE, "replies": REPLIES}, None)
+
+    assert _queued() == {CHILD_ONE: [NOTE]}
+
+
+@pytest.mark.asyncio
+async def test_the_crawl_follows_the_next_page():
+    second = f"{REPLIES}?page=2"
+    documents = {REPLIES: {"first": {"items": [CHILD_ONE], "next": second}}, second: {"items": [CHILD_TWO]}}
+
+    with _answers(documents):
+        await _crawl({"id": NOTE, "replies": REPLIES}, None)
+
+    assert _queued() == {CHILD_ONE: [NOTE], CHILD_TWO: [NOTE]}
+
+
+@pytest.mark.asyncio
+async def test_the_crawl_stops_at_the_announced_total():
+    never = f"{REPLIES}?page=never"
+    documents = {REPLIES: {"totalItems": 1, "first": {"items": [CHILD_ONE], "next": never}},
+                 never: {"items": [CHILD_TWO]}}
+
+    with _answers(documents) as client:
+        await _crawl({"id": NOTE, "replies": REPLIES}, None)
+
+    assert _queued() == {CHILD_ONE: [NOTE]}
+    assert never not in [call.args[0] for call in client.return_value.get.await_args_list]
+
+
+@pytest.mark.asyncio
+async def test_the_crawl_stops_at_the_page_limit():
+    fetcher._config = {"max_bytes": 8388608, "max_pages": 2}
+    documents = {REPLIES: {"first": {"items": [CHILD_ONE], "next": f"{REPLIES}?page=2"}},
+                 f"{REPLIES}?page=2": {"items": [CHILD_TWO], "next": f"{REPLIES}?page=3"},
+                 f"{REPLIES}?page=3": {"items": ["https://fourth.example/notes/3"]}}
+
+    with _answers(documents):
+        await _crawl({"id": NOTE, "replies": REPLIES}, None)
+
+    assert sorted(_queued()) == sorted([CHILD_ONE, CHILD_TWO])
+
+
+@pytest.mark.asyncio
+async def test_a_page_that_cannot_be_read_keeps_what_was_found_before_it():
+    with _answers({REPLIES: {"first": {"items": [CHILD_ONE], "next": f"{REPLIES}?page=2"}}}):
+        await _crawl({"id": NOTE, "replies": REPLIES}, None)
+
+    assert _queued() == {CHILD_ONE: [NOTE]}
+
+
+@pytest.mark.asyncio
+async def test_a_collection_that_cannot_be_read_crawls_nothing():
+    with _answers({}):
+        await _crawl({"id": NOTE, "replies": REPLIES}, None)
+
+    assert _queued() == {}
+
+
+@pytest.mark.asyncio
+async def test_replies_that_are_no_links_are_dropped():
+    obj = {"id": NOTE, "replies": {"items": [CHILD_ONE, None, "", {"type": "Note"}, {"id": CHILD_TWO}]}}
+
+    with _answers({}):
+        await _crawl(obj, None)
+
+    assert sorted(_queued()) == sorted([CHILD_ONE, CHILD_TWO])
+
+
+@pytest.mark.asyncio
+async def test_a_local_child_is_not_crawled():
+    with _answers({}), patch.object(fetcher, "is_local_url", lambda url: url == CHILD_ONE):
+        await _crawl({"id": NOTE, "replies": {"items": [CHILD_ONE, CHILD_TWO]}}, None)
+
+    assert _queued() == {CHILD_TWO: [NOTE]}
+
+
+@pytest.mark.asyncio
+async def test_a_queued_child_carries_the_signer_for_its_own_fetch():
+    signer = object()
+
+    with _answers({}):
+        await _crawl({"id": NOTE, "replies": {"items": [CHILD_ONE]}}, signer)
+
+    assert list(fetcher._queues[CHILD_ONE]._queue)[0].sign is signer
+
+
+@pytest.mark.asyncio
+async def test_the_crawl_signs_its_requests_like_the_object_fetch():
+    signer = object()
+
+    with _answers({REPLIES: {"items": [CHILD_ONE]}}) as client:
+        await _crawl({"id": NOTE, "replies": REPLIES}, signer)
+
+    assert client.return_value.get.await_args.kwargs["sign"] is signer
+
+
+@pytest.mark.asyncio
+async def test_a_resolved_object_is_crawled_after_it_was_handed_on():
+    order = []
+    obj = {"id": NOTE, "replies": REPLIES}
+    reference = fetcher.Reference(referrer=None, sought=None, inherited=None, sign=None)
+
+    async def backfeed(resolved, version):
+        order.append(("backfeed", resolved["id"]))
+
+    async def crawl(resolved, sign):
+        order.append(("crawl", resolved["id"]))
+
+    with patch.object(fetcher, "_claim", AsyncMock(return_value=True)), \
+         patch.object(fetcher, "_fetch", AsyncMock(return_value=("succeeded", obj, None))), \
+         patch.object(fetcher, "_emit", AsyncMock()), \
+         patch.object(fetcher, "_backfeed", backfeed), \
+         patch.object(fetcher, "_crawl", crawl):
+        await _resolve(NOTE, reference, 1, 0, NOW)
+
+    assert order == [("backfeed", NOTE), ("crawl", NOTE)]
+
+
+@pytest.mark.asyncio
+async def test_an_object_that_did_not_resolve_is_not_crawled():
+    crawled = []
+
+    async def crawl(resolved, sign):
+        crawled.append(resolved)
+
+    with patch.object(fetcher, "_claim", AsyncMock(return_value=True)), \
+         patch.object(fetcher, "_fetch", AsyncMock(return_value=("failed", None, None))), \
+         patch.object(fetcher, "_emit", AsyncMock()), \
+         patch.object(fetcher, "_crawl", crawl):
+        await _resolve(NOTE, fetcher.Reference(referrer=None, sought=None, inherited=None, sign=None), 1, 0, NOW)
+
+    assert crawled == []
 

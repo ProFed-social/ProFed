@@ -1,0 +1,13 @@
+{% from "status.html" import status_entry %}
+{% macro discussion_node(node, own_acct=None, focus=None) %}
+<li class="discussion-node{% if focus and node.status.id == focus %} focused{% endif %}">
+  {{ status_entry(node.status, own_acct=own_acct, media_rows_limit=2) }}
+  {% if node.replies %}
+  <ul class="discussion-replies">
+    {% for reply in node.replies %}
+    {{ discussion_node(reply, own_acct=own_acct, focus=focus) }}
+    {% endfor %}
+  </ul>
+  {% endif %}
+</li>
+{% endmacro %}

@@ -1011,15 +1011,62 @@ class _storage(BaseStorage):
     async def discussion_ancestors(self, url: str, max_depth: int = 20, viewer: Optional[str] = None) -> List[dict]:
         return await self.ancestors_of(url, max_depth, False, viewer)
 
-    async def boosted_parts(self, booster: str, part_urls: list[str]) -> list[str]:
-        rows = await self.fetch_all("""SELECT api.content_url(o.url) AS boosted_part
-                                       FROM api.as_objects o
-                                       WHERE o.actor_url = $1
-                                         AND o.kind = 'announce'
-                                         AND api.content_url(o.url) = ANY($2::text[])""",
-                                    booster,
-                                    part_urls)
-        return [row["boosted_part"] for row in rows]
+    async def boosts_in(self,
+                        object_urls: list[str],
+                        viewer: Optional[str] = None,
+                        hide: Sequence[str] = ()) -> List[dict]:
+        return await self.fetch_all("""
+            WITH
+                private_access AS NOT MATERIALIZED
+                    (SELECT
+                         object_url
+                     FROM
+                         api.private_object_access
+                     WHERE
+                         actor_url = $2),
+                follows AS NOT MATERIALIZED
+                    (SELECT
+                         following
+                     FROM
+                         api.follows
+                     WHERE
+                         follower = $2 AND
+                         state = 'accepted')
+            SELECT DISTINCT ON (b.actor_url, b.object_url)
+                o.mastodon_id,
+                o.url,
+                o.emitted_at,
+                v.visible,
+                o.actor_url,
+                o.kind,
+                o.status,
+                r.content
+            FROM
+                api.boosts AS b INNER JOIN
+                api.as_objects AS o ON o.url = b.announce_url LEFT JOIN
+                private_access AS a ON a.object_url = o.url LEFT JOIN
+                follows AS f ON f.following = o.actor_url CROSS JOIN LATERAL
+                (SELECT
+                     (o.visibility = 'public' OR
+                      o.actor_url IS NOT DISTINCT FROM $2 OR
+                      a.object_url IS NOT NULL OR
+                      (o.visibility = 'followers' AND f.following IS NOT NULL)) AND
+                     o.visibility::text <> ALL($3::text[]) AS visible) AS v CROSS JOIN LATERAL
+                (SELECT api.resolve_content(o.url) AS content) AS r
+            WHERE
+                b.object_url = ANY($1::text[]) AND
+                v.visible
+            ORDER BY
+                b.actor_url,
+                b.object_url,
+                o.mastodon_id DESC""",
+                                    object_urls,
+                                    viewer,
+                                    list(hide))
+
+    async def discussion_root_of(self, url: str, max_depth: int = 20) -> Optional[str]:
+        row = await self.fetch_one("SELECT api.discussion_root($1, $2) AS root", url, max_depth)
+        return row["root"] if row else None
 
     async def compress_chains(self) -> int:
         row = await self.fetch_one("SELECT api.compress_reblogs('chain') AS changed")

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from profed.core.message_bus import message_bus
 from profed.core.workers import KeyedWorkers, claim_spread
+from profed.federation import pages
 from profed.federation.refresh import due_at as refresh_due_at
 from profed.http.client import HttpClient
 from profed.http.retry import due_at as retry_due_at, exhausted, leased
@@ -80,10 +81,10 @@ async def _read(object_url: str, collection_url: str) -> tuple:
     if state != "succeeded":
         return (state, 0, asked, None)
 
-    items, following = fetch.start_of(collection)
-    total = fetch.total_of(collection)
+    items, following = pages.start_of(collection)
+    total = pages.total_of(collection)
     seen = 0
-    pages = 0
+    read = 0
     urls: list = []
 
     while True:
@@ -91,9 +92,9 @@ async def _read(object_url: str, collection_url: str) -> tuple:
             urls.append(reaction["id"])
             await _hand_on(reaction)
         seen += len(items)
-        pages += 1
+        read += 1
 
-        if following is None or fetch.enough(seen, pages, total, _config["max_pages"]):
+        if following is None or pages.enough(seen, read, total, _config["max_pages"]):
             return ("succeeded", seen, None, digest_of(urls))
 
         state, document, asked = await _document(following)
@@ -101,7 +102,7 @@ async def _read(object_url: str, collection_url: str) -> tuple:
         if state != "succeeded":
             return ("failed", seen, asked, None)
 
-        items, following = fetch.page_of(document)
+        items, following = pages.page_of(document)
 
 
 def next_round(claim: Optional[dict], now: datetime) -> Optional[tuple]:

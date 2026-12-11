@@ -97,10 +97,9 @@ class _storage(BaseStorage):
                                     since_id,
                                     viewer)
 
-    def thread_roots(self, username: str, max_depth: int = 20, hide: Sequence[str] = ()):
+    def roots(self, username: str, max_depth: int = 20, hide: Sequence[str] = ()):
         return self.stream("""SELECT o.mastodon_id,
-                                     api.thread_root(api.content_url(o.url), $2) AS root,
-                                     CASE WHEN o.kind = 'announce' THEN o.actor_url END AS booster
+                                     api.discussion_root(api.content_url(o.url), $2) AS discussion
                               FROM api.as_objects o
                               JOIN api.user_timeline ut ON ut.object_url = o.url
                               WHERE ut.username = $1 AND

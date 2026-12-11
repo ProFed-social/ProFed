@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 from profed.core.message_bus import message_bus
 from profed.core.workers import claim_spread
+from profed.federation import pages
 from profed.http.client import HttpClient
 from profed.http.retry import backoff
 from profed.identity import is_local_url
@@ -26,6 +27,7 @@ SLEEP_MIN = 10.0
 SLEEP_MAX = 30.0
 IDLE_LIMIT = 15
 MAX_ATTEMPTS = 10
+MAX_PAGES = 20
 
 _config: dict = {}
 _queues: dict = {}
@@ -165,6 +167,65 @@ async def _backfeed(obj, version) -> None:
                                  _backfeed_id(obj["id"], version))
 
 
+def _max_pages() -> int:
+    return int(_config.get("max_pages", MAX_PAGES))
+
+
+def _replies(obj):
+    return obj.get("replies") if isinstance(obj, dict) else None
+
+
+async def _document(url, sign):
+    try:
+        response = await HttpClient().get(url,
+                                          headers={"Accept": "application/activity+json"},
+                                          timeout=REQUEST_TIMEOUT,
+                                          sign=sign,
+                                          max_bytes=_config["max_bytes"],
+                                          raise_for_status=False)
+
+        return response.json() if response.is_success else None
+    except Exception:
+        return None
+
+
+async def _collection(value, sign):
+    return (value
+            if isinstance(value, dict) else
+            await _document(value, sign)
+            if isinstance(value, str) and value else
+            None)
+
+
+async def _crawl(obj, sign) -> None:
+    collection = await _collection(_replies(obj), sign)
+
+    if collection is None:
+        return
+
+    items, following = pages.start_of(collection)
+    total = pages.total_of(collection)
+    seen = 0
+    read = 0
+
+    while True:
+        for child in pages.links_of(items):
+            enqueue(child, obj["id"], None, None, sign)
+
+        seen += len(items)
+        read += 1
+
+        if following is None or pages.enough(seen, read, total, _max_pages()):
+            return
+
+        document = await _document(following, sign)
+
+        if document is None:
+            return
+
+        items, following = pages.page_of(document)
+
+
 async def _sleep() -> None:
     await asyncio.sleep(random.uniform(SLEEP_MIN, SLEEP_MAX))
 
@@ -196,6 +257,7 @@ async def _resolve(object_id, reference, attempt, not_found_count, now) -> None:
 
         if state == "succeeded":
             await _backfeed(obj, version)
+            await _crawl(obj, reference.sign)
 
 
 async def _step(object_id, reference, fresh, row, now):

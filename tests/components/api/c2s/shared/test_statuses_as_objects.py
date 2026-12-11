@@ -372,18 +372,67 @@ async def test_thread_of_keeps_every_row_and_only_marks_the_hidden_ones(fake_poo
 
 
 @pytest.mark.asyncio
-async def test_boosted_parts_returns_the_thread_urls_the_booster_boosted(fake_pool, fake_conn):
-    fake_conn.fetch.return_value = [{"boosted_part": "https://r/a2"}, {"boosted_part": "https://r/a4"}]
+async def test_discussion_root_of_walks_up_without_breaking_at_the_author(fake_pool, fake_conn):
+    fake_conn.fetchrow.return_value = {"root": "https://r/root"}
 
-    result = await (await as_objects.storage()).boosted_parts("https://r/x",
-                                                              ["https://r/a1", "https://r/a2", "https://r/a4"])
+    result = await (await as_objects.storage()).discussion_root_of("https://r/a3", 10)
+
+    sql, *args = fake_conn.fetchrow.await_args.args
+    assert "api.discussion_root($1, $2) AS root" in sql
+    assert args == ["https://r/a3", 10]
+    assert result == "https://r/root"
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_post_has_no_discussion_root(fake_pool, fake_conn):
+    fake_conn.fetchrow.return_value = None
+
+    assert await (await as_objects.storage()).discussion_root_of("https://r/gone") is None
+
+
+@pytest.mark.asyncio
+async def test_boosts_in_collects_the_announces_of_the_given_objects(fake_pool, fake_conn):
+    fake_conn.fetch.return_value = [{"url": "https://r/ann", "kind": "announce"}]
+
+    result = await (await as_objects.storage()).boosts_in(["https://r/a1", "https://r/a2"],
+                                                          viewer="https://r/me",
+                                                          hide=("direct",))
 
     sql, *args = fake_conn.fetch.await_args.args
-    assert "api.content_url(o.url)" in sql
-    assert "o.kind = 'announce'" in sql
-    assert "ANY($2::text[])" in sql
-    assert args == ["https://r/x", ["https://r/a1", "https://r/a2", "https://r/a4"]]
-    assert result == ["https://r/a2", "https://r/a4"]
+    assert "api.boosts AS b INNER JOIN" in sql
+    assert "api.as_objects AS o ON o.url = b.announce_url" in sql
+    assert "b.object_url = ANY($1::text[])" in sql
+    assert "api.resolve_content(o.url) AS content" in sql
+    assert args == [["https://r/a1", "https://r/a2"], "https://r/me", ["direct"]]
+    assert result == [{"url": "https://r/ann", "kind": "announce"}]
+
+
+@pytest.mark.asyncio
+async def test_boosts_in_leaves_out_what_the_viewer_may_not_see(fake_pool, fake_conn):
+    fake_conn.fetch.return_value = []
+
+    await (await as_objects.storage()).boosts_in(["https://r/a1"], viewer="https://r/me", hide=("direct",))
+
+    sql, *_ = fake_conn.fetch.await_args.args
+    assert "o.visibility = 'public'" in sql
+    assert "o.visibility::text <> ALL($3::text[])" in sql
+    assert """WHERE
+                b.object_url = ANY($1::text[]) AND
+                v.visible""" in sql
+
+
+@pytest.mark.asyncio
+async def test_boosts_in_counts_an_actor_once_per_object(fake_pool, fake_conn):
+    fake_conn.fetch.return_value = []
+
+    await (await as_objects.storage()).boosts_in(["https://r/a1"])
+
+    sql, *_ = fake_conn.fetch.await_args.args
+    assert "SELECT DISTINCT ON (b.actor_url, b.object_url)" in sql
+    assert """ORDER BY
+                b.actor_url,
+                b.object_url,
+                o.mastodon_id DESC""" in sql
 
 
 @pytest.mark.asyncio
