@@ -109,7 +109,7 @@ Activate environment:
 
 Run tests once:
 
-    ./scripts/test.sh
+    ./scripts/run-tests.sh
 
 Run tests continuously with visual feedback:
 
