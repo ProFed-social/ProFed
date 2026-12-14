@@ -17,7 +17,7 @@ def dated(row) -> bool:
     return row["visible"] and row["emitted_at"] is not None
 
 
-def recent(rows, shown, newest, window, count) -> list:
+def recent(rows, shown, newest, window) -> list:
     def within(row):
         return row["emitted_at"] >= newest - window
 
@@ -25,7 +25,7 @@ def recent(rows, shown, newest, window, count) -> list:
             for row in sorted((row for row in rows if dated(row) and row["url"] not in shown),
                               key=lambda row: int(row["mastodon_id"]),
                               reverse=True)
-            if within(row)][:count]
+            if within(row)]
 
 
 def newest_of(rows):
@@ -46,11 +46,7 @@ async def _changes(store, discussion_root, shown, viewer) -> list:
     if newest is None:
         return []
 
-    return recent(rows,
-                  shown,
-                  newest,
-                  timedelta(hours=float(cfg["discussion_window_hours"])),
-                  int(cfg["discussion_changes"]))
+    return recent(rows, shown, newest, timedelta(hours=float(cfg["discussion_window_hours"])))
 
 
 async def _build_block(row, viewer):
@@ -60,9 +56,11 @@ async def _build_block(row, viewer):
     if not part_rows:
         return None
     parts = await make_statuses(part_rows, viewer)
+    count = int(cfg["discussion_changes"])
     change_rows = await _changes(store, row["discussion"], {part["url"] for part in part_rows}, viewer)
-    changes = await make_statuses(change_rows, viewer) if change_rows else []
-    return {"parts": parts, "changes": changes, "cursor": row["mastodon_id"]}
+    latest = change_rows[:count]
+    changes = await make_statuses(latest, viewer) if latest else []
+    return {"parts": parts, "changes": changes, "more": len(change_rows[count:]), "cursor": row["mastodon_id"]}
 
 
 async def timeline(username, max_id=None, limit=20):

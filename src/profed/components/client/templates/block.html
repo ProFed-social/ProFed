@@ -1,4 +1,11 @@
-{% from "status.html" import visibility_icon, status_actions, status_entry, media, link_cards, warned, covered %}
+{% from "status.html" import visibility_icon, status_actions, media, link_cards, warned, covered %}
+{% macro change_text(target, shown) %}
+{%- set text = target.content | excerpt -%}
+{%- if shown -%}
+{%- elif target.spoiler_text -%}: <span class="change-text change-warning">CW: {{ target.spoiler_text }}</span>
+{%- elif text -%}: <span class="change-text">{{ text }}</span>
+{%- endif -%}
+{% endmacro %}
 {% macro timeline_block(block, own_acct=None) %}
 {% set parts = block.parts %}
 {% set head = parts[0] %}
@@ -46,19 +53,23 @@
   <button type="button" class="show-less">show less</button>
   {% if block.changes %}
   <section class="changes">
-    <h3 class="changes-head"><a href="{{ head | status_href }}/discussion">latest in this discussion</a></h3>
-    {% for change in block.changes %}
-    <div class="change">
-      {% if change.reblog %}
-      <p class="boost-head"><span class="boost-who">{{ change.account.display_name or change.account.username }}</span> shared</p>
-      {% if change.reblog.id not in part_ids %}
-      {{ status_entry(change.reblog, booster=change.account, own_acct=own_acct, media_rows_limit=1) }}
-      {% endif %}
-      {% else %}
-      {{ status_entry(change, own_acct=own_acct, media_rows_limit=1) }}
-      {% endif %}
-    </div>
-    {% endfor %}
+    <ul class="change-list">
+      {% for change in block.changes %}
+      {% set target = change.reblog or change %}
+      <li class="change">
+        <span class="change-who">{{ change.account.display_name or change.account.username }}</span>
+        {{ "shared" if change.reblog else "responded" }}{{ change_text(target, change.reblog and target.id in part_ids) }}
+        <span class="change-tail">
+          <a class="change-more" href="{{ target | status_href }}/discussion#status-{{ target.id }}">more</a>
+          <time class="change-time" datetime="{{ change.created_at }}"
+                title="{{ change.created_at | local_minutes }}">{{ change.created_at | relative_time }}</time>
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if block.more %}
+    <p class="changes-more"><a href="{{ head | status_href }}/discussion">{{ block.more }} more in this discussion</a></p>
+    {% endif %}
   </section>
   {% endif %}
 </article>

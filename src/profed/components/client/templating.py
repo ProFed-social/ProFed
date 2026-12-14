@@ -1,8 +1,11 @@
+# Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import re
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from pathlib import Path
+from typing import Optional
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, select_autoescape
 from markupsafe import escape
 
@@ -10,11 +13,13 @@ from profed.components.client.media import media_rows
 from profed.core.config import config
 from profed.identity import domain
 from profed.languages import supported
-from profed.sanitize import sanitize_html
+from profed.sanitize import sanitize_html, strip_tags
 from profed import emoji
 
 
 STANDARD_TEMPLATES = Path(__file__).parent / "templates"
+
+BREAKS = re.compile(r"<br\s*/?>|</p\s*>", re.IGNORECASE)
 
 _instance = None
 
@@ -89,6 +94,17 @@ def link_field(value: str) -> str:
             sanitize_html(value))
 
 
+def excerpt(html: Optional[str], length: int = 120) -> str:
+    text = " ".join((strip_tags(BREAKS.sub(" ", html or "")) or "").split())
+
+    if len(text) <= length:
+        return text
+
+    cut = text.rfind(" ", 0, length + 1)
+
+    return text[:cut if cut > 0 else length].rstrip() + "\u2026"
+
+
 def breakdown_title(status) -> str:
     reactions = (status.get("pleroma") if isinstance(status, dict) else getattr(status, "pleroma", None)) or {}
     return ", ".join(f"{entry['name']} {entry['count']}"
@@ -100,6 +116,7 @@ def build_environment(standard_dir, theme_dir):
                               autoescape=select_autoescape(["html", "xml"]))
     environment.filters.update(sanitize=sanitize_html,
                                link_field=link_field,
+                               excerpt=excerpt,
                                profile_href=profile_href,
                                status_href=status_href,
                                rfc822=rfc822,
@@ -117,8 +134,7 @@ def environment():
     global _instance
 
     if _instance is None:
-        _instance = build_environment(STANDARD_TEMPLATES,
-                                      config().get("client", {}).get("theme_dir"))
+        _instance = build_environment(STANDARD_TEMPLATES, config().get("client", {}).get("theme_dir"))
 
     return _instance
 

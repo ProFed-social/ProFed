@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import re
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -9,6 +11,7 @@ from fastapi import FastAPI
 
 from profed.components.client import auth, statuses, templating
 
+STYLE_CSS = Path(__file__).parents[3] / "src/profed/components/client/static/style.css"
 
 _ENV = templating.build_environment(templating.STANDARD_TEMPLATES, None)
 
@@ -123,6 +126,16 @@ async def test_the_post_the_reader_came_from_is_marked(monkeypatch):
     assert body.index('class="discussion-node">') < body.index('class="discussion-node focused"')
 
 
+async def test_every_post_in_the_tree_can_be_jumped_to(monkeypatch):
+    _login(monkeypatch)
+    _tree(monkeypatch, [_node("1", "<p>the root post</p>", [_node("2", "<p>a reply</p>")])])
+
+    body = (await _fetch(_app(monkeypatch), "/statuses/2/discussion")).text
+
+    assert '<li id="status-1" class="discussion-node">' in body
+    assert '<li id="status-2" class="discussion-node focused">' in body
+
+
 async def test_a_discussion_the_api_does_not_know_is_not_found(monkeypatch):
     _login(monkeypatch)
     _tree(monkeypatch, None, status=404)
@@ -143,4 +156,17 @@ def test_a_direct_message_offers_no_discussion():
     body = _ENV.get_template("status.html").render(status=secret, current_acct="alice@test.local")
 
     assert "View discussion" not in body
+
+
+def test_the_post_the_tree_was_opened_for_stands_out_on_its_own_ground():
+    focused = re.findall(r"^\.discussion-node\.focused > \.status\s*\{([^}]*)\}",
+                         STYLE_CSS.read_text(encoding="utf-8"), re.MULTILINE)[0]
+
+    assert "--ground: color-mix(in srgb, var(--accent) 8%, Canvas);" in focused
+    assert "background: var(--ground);" in focused
+
+
+def test_a_jump_into_the_tree_leaves_some_room_above_the_post():
+    assert re.search(r"^\.discussion-node \{ scroll-margin-top: 1rem; \}", STYLE_CSS.read_text(encoding="utf-8"),
+                     re.MULTILINE)
 

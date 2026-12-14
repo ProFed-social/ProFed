@@ -177,3 +177,34 @@ def test_without_an_acct_the_given_url_is_kept():
 def test_without_an_account_there_is_no_link():
     assert templating.profile_href(None) == ""
 
+
+def test_excerpt_reads_the_text_without_markup():
+    assert templating.excerpt('<p>hello <a href="x">@<span>bob</span></a> &amp; you</p>') == "hello @bob & you"
+
+
+def test_excerpt_keeps_paragraphs_and_line_breaks_apart():
+    assert templating.excerpt("<p>First.</p><p>Second<br>third<br/>fourth</p>") == "First. Second third fourth"
+
+
+def test_excerpt_leaves_a_short_text_alone():
+    assert templating.excerpt("<p>short</p>", length=10) == "short"
+
+
+def test_excerpt_cuts_a_long_text_at_a_word():
+    assert templating.excerpt("<p>one two three four</p>", length=10) == "one two…"
+
+
+def test_excerpt_cuts_a_single_long_word_where_it_must():
+    assert templating.excerpt("<p>abcdefghijklmnop</p>", length=5) == "abcde…"
+
+
+def test_excerpt_of_nothing_is_empty():
+    assert templating.excerpt("") == ""
+    assert templating.excerpt(None) == ""
+
+
+def test_excerpt_is_a_template_filter():
+    environment = templating.build_environment(templating.STANDARD_TEMPLATES, None)
+
+    assert environment.from_string("{{ text | excerpt }}").render(text="<p>a</p><p>b</p>") == "a b"
+

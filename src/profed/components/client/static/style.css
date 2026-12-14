@@ -24,6 +24,7 @@
   --surface:     color-mix(in srgb, CanvasText 5%, Canvas);
   --chip-bg:     color-mix(in srgb, var(--accent) 12%, Canvas);
   --chip-border: color-mix(in srgb, var(--accent) 32%, Canvas);
+  --ground:      Canvas;
   --warn: #9c3326;
   --col: 1500px;
 }
@@ -606,7 +607,7 @@ body:has(.conversations-layout) .compose-open { display: none; }
   position: absolute;
   left: 0; right: 0; bottom: 0;
   height: 3em;
-  background: linear-gradient(to bottom, transparent, Canvas);
+  background: linear-gradient(to bottom, transparent, var(--ground));
   pointer-events: none;
 }
 .show-more, .show-less {
@@ -619,21 +620,23 @@ body:has(.conversations-layout) .compose-open { display: none; }
 .e-content.expandable ~ .show-more { display: inline-block; }
 .e-content.collapsable ~ .show-less { display: inline-block; }
 
+.posts > .thread { border-top: 0; padding: 1.1rem 1.25rem; }
+.posts > .thread:nth-of-type(even) { --ground: var(--surface); background: var(--ground); }
 .thread.multipart .thread-body { margin-left: 17px; padding-left: 1.4rem; border-left: 2px solid var(--line); }
 .thread .thread-part { padding-top: .7rem; }
 .thread .thread-part + .thread-part { margin-top: .7rem; }
 .thread .thread-part .part-content :first-child { margin-top: 0; }
 
-.changes { margin-top: .9rem; border-top: 1px solid var(--line); padding-top: .6rem; }
-.changes-head { margin: 0 0 .5rem; color: var(--muted); font-size: .8rem; font-weight: 600;
-                text-transform: uppercase; letter-spacing: .04em; }
-.changes .change { padding: .5rem 0 0; }
-.changes .change + .change { border-top: 1px solid var(--line); margin-top: .5rem; }
-.changes .change .boost-head { margin-bottom: .4rem; }
-.changes .status { border: 0; padding: 0; background: none; }
-.changes .status .e-content { font-size: .95rem; }
-.changes-head a { color: inherit; text-decoration: none; }
-.changes-head a:hover { text-decoration: underline; }
+.changes { margin: .7rem 0 0 calc(36px + .5rem); }
+.change-list { list-style: none; margin: 0; padding: 0; }
+.change { padding: .15rem 0; color: var(--muted); font-size: .9rem; line-height: 1.45; }
+.change-who { color: CanvasText; font-weight: 600; }
+.change-text { color: CanvasText; }
+.change-warning { color: var(--muted); font-style: italic; }
+.change-more { margin-left: .2rem; }
+.change-tail { white-space: nowrap; }
+.change-time { margin-left: .4rem; font-size: .8rem; }
+.changes-more { margin: .35rem 0 0; font-size: .85rem; }
 .thread .thread-part .part-content p { margin: .4rem 0; }
 
 .discussion-head { margin: 0 0 .8rem; color: var(--muted); font-size: .9rem; font-weight: 600;
@@ -641,7 +644,14 @@ body:has(.conversations-layout) .compose-open { display: none; }
 .discussion-tree, .discussion-replies { list-style: none; margin: 0; padding: 0; }
 .discussion-replies { margin-left: 17px; padding-left: 1.4rem; border-left: 2px solid var(--line); }
 .discussion-node + .discussion-node { margin-top: .4rem; }
-.discussion-node.focused > .status { border-color: var(--accent); }
+.discussion-node { scroll-margin-top: 1rem; }
+.discussion-node.focused > .status {
+  --ground: color-mix(in srgb, var(--accent) 8%, Canvas);
+  margin-inline: -.75rem;
+  padding-inline: .75rem;
+  border-radius: 8px;
+  background: var(--ground);
+}
 .thread-body.not-expandable,
 .thread-body.expandable { max-height: 22em; overflow: hidden; }
 .thread-body.expandable { position: relative; }
@@ -650,7 +660,7 @@ body:has(.conversations-layout) .compose-open { display: none; }
   position: absolute;
   left: 0; right: 0; bottom: 0;
   height: 3em;
-  background: linear-gradient(to bottom, transparent, Canvas);
+  background: linear-gradient(to bottom, transparent, var(--ground));
   pointer-events: none;
 }
 .thread-body.expandable ~ .show-more { display: inline-block; }
@@ -665,7 +675,7 @@ details.warning { margin: .3rem 0 0; }
   padding: .35rem .6rem;
   border-left: 3px solid var(--warn);
   border-radius: 0 8px 8px 0;
-  background: color-mix(in srgb, var(--warn) 10%, Canvas);
+  background: color-mix(in srgb, var(--warn) 10%, var(--ground));
   cursor: pointer;
   list-style: none;
 }

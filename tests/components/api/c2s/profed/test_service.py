@@ -74,7 +74,7 @@ async def test_a_boost_is_no_dimension_of_the_block_any_more(monkeypatch):
     block = await service._build_block(_trigger(), "https://x/actors/me")
 
     assert block is not None
-    assert set(block) == {"parts", "changes", "cursor"}
+    assert set(block) == {"parts", "changes", "more", "cursor"}
 
 
 @pytest.mark.asyncio
@@ -203,44 +203,46 @@ def test_a_tree_of_nodes_without_timestamps_has_no_window():
 def test_a_node_without_a_timestamp_is_no_change():
     rows = [_undated("old", 3), _node("fresh", 2)]
 
-    assert [row["url"] for row in service.recent(rows, set(), NOW, timedelta(hours=24), 3)] == ["fresh"]
+    assert [row["url"] for row in service.recent(rows, set(), NOW, timedelta(hours=24))] == ["fresh"]
 
 
 def test_the_changes_come_newest_first():
     tree = [_node("a", 1), _node("b", 3), _node("c", 2)]
 
-    assert [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24), 3)] == ["b", "c", "a"]
+    assert [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24))] == ["b", "c", "a"]
 
 
 def test_what_is_shown_as_the_main_post_is_no_change():
     tree = [_node("root", 1), _node("part", 2), _node("reply", 3)]
 
-    assert [row["url"] for row in service.recent(tree, {"root", "part"}, NOW, timedelta(hours=24), 3)] == ["reply"]
+    assert [row["url"] for row in service.recent(tree, {"root", "part"}, NOW, timedelta(hours=24))] == ["reply"]
 
 
 def test_a_change_nobody_may_see_is_left_out():
     tree = [_node("a", 1), _node("b", 2, visible=False)]
 
-    assert [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24), 3)] == ["a"]
+    assert [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24))] == ["a"]
 
 
-def test_only_the_last_few_changes_are_kept():
+def test_all_new_changes_come_newest_first():
     tree = [_node(f"r{n}", n) for n in range(1, 7)]
 
-    assert [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24), 3)] == ["r6", "r5", "r4"]
+    kept = [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24))]
+
+    assert kept == ["r6", "r5", "r4", "r3", "r2", "r1"]
 
 
 def test_a_change_older_than_the_window_is_left_out():
     tree = [_node("fresh", 3, hours=1), _node("stale", 2, hours=30)]
 
-    assert [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24), 3)] == ["fresh"]
+    assert [row["url"] for row in service.recent(tree, set(), NOW, timedelta(hours=24))] == ["fresh"]
 
 
 def test_the_window_counts_from_the_newest_change_not_from_now():
     tree = [_node("newest", 3, hours=100), _node("just_before", 2, hours=110)]
     newest = service.newest_of(tree)
 
-    kept = [row["url"] for row in service.recent(tree, set(), newest, timedelta(hours=24), 3)]
+    kept = [row["url"] for row in service.recent(tree, set(), newest, timedelta(hours=24))]
 
     assert kept == ["newest", "just_before"]
 
@@ -389,4 +391,71 @@ async def test_a_discussion_of_undated_nodes_still_builds_a_block(monkeypatch):
 
     assert block is not None
     assert block["changes"] == []
+
+
+def _six_replies_store():
+    tree = [_part("a1", 1)] + [_node(f"r{n}", n) for n in range(2, 8)]
+    return SimpleNamespace(thread_of=AsyncMock(return_value=[_part("a1", 1)]),
+                           descendants_of=AsyncMock(return_value=tree),
+                           boosts_in=AsyncMock(return_value=[]))
+
+
+@pytest.mark.asyncio
+async def test_a_block_shows_the_latest_three_and_counts_the_rest(monkeypatch):
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=_six_replies_store()))
+    handed = AsyncMock(side_effect=lambda rows, viewer: [_Status(row["url"]) for row in rows])
+    monkeypatch.setattr(service, "make_statuses", handed)
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    assert [status.id for status in block["changes"]] == ["r7", "r6", "r5"]
+    assert block["more"] == 3
+
+
+@pytest.mark.asyncio
+async def test_the_number_of_shown_changes_follows_the_configuration(monkeypatch, discussion_settings):
+    discussion_settings["discussion_changes"] = 2
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=_six_replies_store()))
+    monkeypatch.setattr(service,
+                        "make_statuses",
+                        AsyncMock(side_effect=lambda rows, viewer: [_Status(row["url"]) for row in rows]))
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    assert [status.id for status in block["changes"]] == ["r7", "r6"]
+    assert block["more"] == 4
+
+
+@pytest.mark.asyncio
+async def test_a_quiet_discussion_has_nothing_more(monkeypatch):
+    part_rows = [_part("a1", 1)]
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=part_rows),
+                         descendants_of=AsyncMock(return_value=[_part("a1", 1), _node("reply", 2)]),
+                         boosts_in=AsyncMock(return_value=[]))
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
+    monkeypatch.setattr(service, "make_statuses", AsyncMock(side_effect=[[_Status("1")], [_Status("2")]]))
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    assert block["more"] == 0
+
+
+@pytest.mark.asyncio
+async def test_old_changes_outside_the_window_are_not_counted_as_more(monkeypatch):
+    tree = [_part("a1", 1)] + [_node(f"r{n}", n) for n in range(2, 6)] + [_node("old", 1, hours=50)]
+    ao = SimpleNamespace(thread_of=AsyncMock(return_value=[_part("a1", 1)]),
+                         descendants_of=AsyncMock(return_value=tree),
+                         boosts_in=AsyncMock(return_value=[]))
+    monkeypatch.setattr(service.as_objects, "storage", AsyncMock(return_value=ao))
+    monkeypatch.setattr(service,
+                        "make_statuses",
+                        AsyncMock(side_effect=lambda rows, viewer: [_Status(row["url"]) for row in rows]))
+
+    block = await service._build_block(_trigger(), "https://x/actors/me")
+
+    assert block is not None
+    assert block["more"] == 1
 
