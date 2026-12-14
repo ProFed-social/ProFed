@@ -112,7 +112,7 @@ async def web_service(readiness):
 if __name__ == "__main__":
     config.set_defaults({"profed": {"run": STANDARD_COMPONENTS,
                                     "http_client_timeout": 5,
-                                    "readiness_timeout": 30}})
+                                    "readiness_timeout": 360}})
     cfg = config()
 
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")
