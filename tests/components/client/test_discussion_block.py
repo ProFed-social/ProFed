@@ -130,10 +130,10 @@ def test_a_change_is_no_full_post_any_more():
     assert "<p>" not in section
 
 
-def test_more_leads_into_the_tree_at_the_change():
+def test_more_puts_the_change_in_the_center_of_the_discussion():
     section = _section(_rendered([_status("4", "<p>a later reply</p>")]))
 
-    assert '<a class="change-more" href="https://example.com/statuses/4/discussion#status-4">more</a>' in section
+    assert '<a class="change-more" href="https://example.com/statuses/4#status-4">more</a>' in section
 
 
 def test_more_and_the_time_stay_together_when_the_line_wraps():
@@ -156,7 +156,7 @@ def test_a_boost_of_another_post_shows_what_was_shared_and_leads_to_it():
 
     assert ('<span class="change-who">dora</span> shared: '
             '<span class="change-text">a shared reply</span>') in section
-    assert 'href="https://example.com/statuses/4/discussion#status-4">more' in section
+    assert 'href="https://example.com/statuses/4#status-4">more' in section
 
 
 def test_a_change_behind_a_content_warning_shows_the_warning_and_not_the_text():
@@ -179,11 +179,17 @@ def test_the_changes_keep_their_order():
     assert section.count('<li class="change">') == 2
 
 
-def test_further_changes_are_counted_and_lead_into_the_tree():
+def test_further_changes_are_counted_and_lead_into_the_discussion():
     section = _section(_rendered([_status("4", "<p>a later reply</p>")], more=2))
 
-    assert ('<p class="changes-more"><a href="https://example.com/statuses/1/discussion">'
+    assert ('<p class="changes-more"><a href="https://example.com/statuses/1#status-1">'
             "2 more in this discussion</a></p>") in section
+
+
+def test_every_part_of_the_entry_leads_to_its_own_center():
+    body = _rendered([])
+
+    assert '<div class="thread-part entry" data-href="https://example.com/statuses/1#status-1">' in body
 
 
 def test_without_further_changes_nothing_is_counted():

@@ -178,6 +178,15 @@ def test_without_an_account_there_is_no_link():
     assert templating.profile_href(None) == ""
 
 
+def test_a_post_is_opened_in_the_center_of_its_discussion():
+    with patch.object(templating, "domain", lambda: "p.test"):
+        assert templating.focus_href({"id": "7"}) == "https://p.test/statuses/7#status-7"
+
+
+def test_a_post_without_an_id_keeps_its_url():
+    assert templating.focus_href({"url": "https://r.test/notes/9"}) == "https://r.test/notes/9"
+
+
 def test_excerpt_reads_the_text_without_markup():
     assert templating.excerpt('<p>hello <a href="x">@<span>bob</span></a> &amp; you</p>') == "hello @bob & you"
 

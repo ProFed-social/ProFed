@@ -6,14 +6,7 @@
 {%- elif text -%}: <span class="change-text">{{ text }}</span>
 {%- endif -%}
 {% endmacro %}
-{% macro timeline_block(block, own_acct=None) %}
-{% set parts = block.parts %}
-{% set head = parts[0] %}
-{% set part_ids = parts | map(attribute="id") | list %}
-<article class="h-entry status entry thread{% if parts|length > 1 %} multipart{% endif %}">
-  {% if head.in_reply_to_id %}
-  <p class="reply-head">responded to {% if head.mentions %}<span class="reply-who">@{{ head.mentions[0].acct }}</span>{% else %}a post{% endif %}</p>
-  {% endif %}
+{% macro thread_head(head) %}
   <header class="status-head">
     <a class="p-author h-card author" rel="author" href="{{ head.account | profile_href }}">
       <span class="avatar-wrap">
@@ -30,9 +23,17 @@
     </a>
     <data class="u-uid" value="{{ head.uri }}"></data>
   </header>
-  <div class="thread-body not-expandable">
-    {% for part in parts %}
-    <div class="thread-part entry">
+{% endmacro %}
+{% macro thread_part(part,
+                      own_acct=None,
+                      href=None,
+                      selected=false,
+                      anchor=false,
+                      media_rows_limit=3,
+                      cards_full=false) %}
+    <div class="thread-part entry{% if selected %} selected{% endif %}"
+         {%- if anchor %} id="status-{{ part.id }}"{% endif %}
+         {%- if href %} data-href="{{ href }}"{% endif %}>
       <div class="status-head meta-only">
         <span class="status-side">
           {{ visibility_icon(part) }}
@@ -42,11 +43,24 @@
       </div>
       {% call warned(part) %}
       <div class="e-content part-content">{{ part.content | sanitize | safe }}</div>
-      {% call covered(part) %}{{ media(part) }}{% endcall %}
-      {{ link_cards(part) }}
+      {% call covered(part) %}{{ media(part, media_rows_limit) }}{% endcall %}
+      {{ link_cards(part, cards_full) }}
       {% endcall %}
       {{ status_actions(part, uid=false, own_acct=own_acct) }}
     </div>
+{% endmacro %}
+{% macro timeline_block(block, own_acct=None) %}
+{% set parts = block.parts %}
+{% set head = parts[0] %}
+{% set part_ids = parts | map(attribute="id") | list %}
+<article class="h-entry status entry thread{% if parts|length > 1 %} multipart{% endif %}">
+  {% if head.in_reply_to_id %}
+  <p class="reply-head">responded to {% if head.mentions %}<span class="reply-who">@{{ head.mentions[0].acct }}</span>{% else %}a post{% endif %}</p>
+  {% endif %}
+  {{ thread_head(head) }}
+  <div class="thread-body not-expandable">
+    {% for part in parts %}
+    {{ thread_part(part, own_acct=own_acct, href=part | focus_href) }}
     {% endfor %}
   </div>
   <button type="button" class="show-more">show more</button>
@@ -60,7 +74,7 @@
         <span class="change-who">{{ change.account.display_name or change.account.username }}</span>
         {{ "shared" if change.reblog else "responded" }}{{ change_text(target, change.reblog and target.id in part_ids) }}
         <span class="change-tail">
-          <a class="change-more" href="{{ target | status_href }}/discussion#status-{{ target.id }}">more</a>
+          <a class="change-more" href="{{ target | focus_href }}">more</a>
           <time class="change-time" datetime="{{ change.created_at }}"
                 title="{{ change.created_at | local_minutes }}">{{ change.created_at | relative_time }}</time>
         </span>
@@ -68,7 +82,7 @@
       {% endfor %}
     </ul>
     {% if block.more %}
-    <p class="changes-more"><a href="{{ head | status_href }}/discussion">{{ block.more }} more in this discussion</a></p>
+    <p class="changes-more"><a href="{{ head | focus_href }}">{{ block.more }} more in this discussion</a></p>
     {% endif %}
   </section>
   {% endif %}

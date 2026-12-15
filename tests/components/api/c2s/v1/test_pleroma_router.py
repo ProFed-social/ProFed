@@ -54,6 +54,8 @@ def _store(reaction_of=None):
                  AsyncMock(return_value=Mock(get=AsyncMock(return_value=BOOSTED),
                                              mastodon_ids_for=AsyncMock(return_value={}),
                                              own_reaction=AsyncMock(return_value=reaction_of),
+                                             reply_counts=AsyncMock(return_value={}),
+                                             visible_among=AsyncMock(return_value=set()),
                                              boost_stats=AsyncMock(return_value={}),
                                              reaction_stats=AsyncMock(return_value={}),
                                              reaction_breakdown=AsyncMock(return_value={}),
@@ -66,8 +68,7 @@ def _formats(verb=None):
 
 
 def _understanding(supported=False):
-    return patch("profed.components.api.c2s.v1.pleroma.router.understands_reactions",
-                 AsyncMock(return_value=supported))
+    return patch("profed.components.api.c2s.v1.pleroma.router.understands_reactions", AsyncMock(return_value=supported))
 
 
 def _own(emoji):
@@ -266,5 +267,4 @@ def test_choosing_another_emoji_replaces_it_in_the_breakdown(client, fake_bus):
         reactions = _react(client, "🐶", reaction_of=_own("🎉")).json()["pleroma"]["emoji_reactions"]
 
     assert reactions == [{"name": "🐶", "count": 1, "me": True}]
-
 

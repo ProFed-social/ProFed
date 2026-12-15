@@ -1,7 +1,36 @@
 {% extends "base.html" %}
+{% from "discussion.html" import unit, subtree, reply_node, more %}
 {% block content %}
-<section class="status-detail">
-  {% include "status.html" %}
+<section class="status-detail discussion">
+  {% if discussion.missing_parent %}
+  <a class="subtree top" href="{{ discussion.missing_parent }}"
+     title="Earlier posts have not been loaded yet - open the original"
+     aria-label="Earlier posts have not been loaded yet, open the original">+</a>
+  {% endif %}
+  {% if discussion.ancestors %}
+  <ul class="ancestors">
+    {% for ancestor in discussion.ancestors %}
+    <li class="ancestor">
+      {{ unit(ancestor.parts, own_acct=current_acct, quote=ancestor.quote) }}
+      {% if ancestor.others %}{{ subtree(ancestor.others, ancestor.parts[0]) }}{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <div class="focus">
+    {{ unit(discussion.focus.parts,
+            own_acct=current_acct,
+            selected=discussion.focus.selected,
+            quote=discussion.focus.quote,
+            full=true) }}
+  </div>
+  {% if discussion.replies %}
+  <ul class="tree-replies" id="replies-{{ discussion.focus.parts[0].id }}" data-depth="1">
+    {% for node in discussion.replies %}
+    {{ reply_node(node, 1, current_acct) }}
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if discussion.next %}{{ more(discussion.focus.selected, discussion.next, depth) }}{% endif %}
 </section>
 {% endblock %}
-

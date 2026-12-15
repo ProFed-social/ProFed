@@ -68,14 +68,15 @@ class FakeStorage:
 
 
 def _patched_accounts(mapping):
-    return patch("profed.components.api.c2s.shared.statuses.service.cached_multiple",
-                 AsyncMock(return_value=mapping))
+    return patch("profed.components.api.c2s.shared.statuses.service.cached_multiple", AsyncMock(return_value=mapping))
 
 
 @pytest.fixture(autouse=True)
 def no_boosts():
     with patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
                AsyncMock(return_value=AsyncMock(boost_stats=AsyncMock(return_value={}),
+                                                reply_counts=AsyncMock(return_value={}),
+                                                visible_among=AsyncMock(return_value=set()),
                                                 reaction_stats=AsyncMock(return_value={}),
                                                 reaction_breakdown=AsyncMock(return_value={}),
                                                 cards_for=AsyncMock(return_value={})))):
@@ -220,8 +221,7 @@ def test_the_home_timeline_still_needs_a_login():
 def test_the_home_timeline_is_read_on_behalf_of_its_owner(fake_bus, client):
     storage = Mock(fetch=AsyncMock(return_value=[]))
 
-    with patch("profed.components.api.c2s.shared.statuses.user_timeline.storage",
-               AsyncMock(return_value=storage)):
+    with patch("profed.components.api.c2s.shared.statuses.user_timeline.storage", AsyncMock(return_value=storage)):
         client.get("/timelines/home")
 
     assert storage.fetch.await_args.kwargs["viewer"] == "https://example.com/actors/alice"

@@ -25,9 +25,6 @@
             title="More" aria-label="More">&#8943;</button>
     <ul popover id="menu-{{ s.id }}" class="action-menu-items">
       <li><a class="u-url action-menu-item" href="{{ s | status_href }}">View post</a></li>
-      {% if s.visibility != "direct" %}
-      <li><a class="action-menu-item" href="{{ s | status_href }}/discussion">View discussion</a></li>
-      {% endif %}
       {% if s.url and s.account and "@" in s.account.acct %}
       <li><a class="action-menu-item" href="{{ s.url }}">Original</a></li>
       {% endif %}
@@ -173,8 +170,18 @@
 {% if preview.url %}{{ link_card(preview) if all_full or loop.first else link_chip(preview) }}{% endif %}
 {% endfor %}
 {% endmacro %}
-{% macro status_entry(s, booster=None, show_author=true, own_acct=None, media_rows_limit=3, cards_full=false) %}
-<article class="h-entry status entry">
+{% macro status_entry(s,
+                       booster=None,
+                       show_author=true,
+                       own_acct=None,
+                       media_rows_limit=3,
+                       cards_full=false,
+                       quote=None,
+                       href=None,
+                       anchor=false) %}
+<article class="h-entry status entry"
+         {%- if anchor %} id="status-{{ s.id }}"{% endif %}
+         {%- if href %} data-href="{{ href }}"{% endif %}>
   <header class="status-head{% if not show_author %} meta-only{% endif %}">
     {% if show_author %}
     <a class="p-author h-card author" rel="author" href="{{ s.account | profile_href }}">
@@ -200,6 +207,7 @@
             title="{{ s.created_at | local_minutes }}">{{ s.created_at | relative_time }}</time>
     </span>
   </header>
+  {% if quote %}<p class="part-quote">{{ quote.content | excerpt }}</p>{% endif %}
   {% call warned(s) %}
   <div class="e-content not-expandable">{{ s.content | sanitize | safe }}</div>
   <button type="button" class="show-more">show more</button>
@@ -225,15 +233,15 @@
 {% if status.reblog %}
 <div class="boost">
   <p class="boost-head"><span class="boost-who">{{ status.account.display_name or status.account.username }}</span> shared</p>
-  {{ status_entry(status.reblog, booster=status.account, show_author=true, own_acct=page_own_acct, media_rows_limit=page_media_rows, cards_full=page_cards_full) }}
+  {{ status_entry(status.reblog, booster=status.account, show_author=true, own_acct=page_own_acct, media_rows_limit=page_media_rows, cards_full=page_cards_full, href=status.reblog | focus_href) }}
 </div>
 {% elif status.in_reply_to_id %}
 <div class="reply">
   <p class="reply-head">responded to {% if status.mentions %}<span class="reply-who">@{{ status.mentions[0].acct }}</span>{% else %}a post{% endif %}</p>
-  {{ status_entry(status, show_author=page_show_author, own_acct=page_own_acct, media_rows_limit=page_media_rows, cards_full=page_cards_full) }}
+  {{ status_entry(status, show_author=page_show_author, own_acct=page_own_acct, media_rows_limit=page_media_rows, cards_full=page_cards_full, href=status | focus_href) }}
 </div>
 {% else %}
-{{ status_entry(status, show_author=page_show_author, own_acct=page_own_acct, media_rows_limit=page_media_rows, cards_full=page_cards_full) }}
+{{ status_entry(status, show_author=page_show_author, own_acct=page_own_acct, media_rows_limit=page_media_rows, cards_full=page_cards_full, href=status | focus_href) }}
 {% endif %}
 {%- endif -%}
 

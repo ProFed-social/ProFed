@@ -23,11 +23,7 @@ STATUS = {"id": "1",
                       "username": "alice",
                       "avatar": ""}}
 
-BOOSTER = {"url": "https://example.com/@bob",
-           "acct": "bob",
-           "display_name": "Bob",
-           "username": "bob",
-           "avatar": ""}
+BOOSTER = {"url": "https://example.com/@bob", "acct": "bob", "display_name": "Bob", "username": "bob", "avatar": ""}
 
 
 def _render(status=STATUS, **context):
@@ -83,8 +79,7 @@ def test_categories_omit_the_leading_hash(entry):
 
 
 def test_hashtag_links_carry_rel_tag():
-    assert _parse()["rels"]["tag"] == ["https://example.com/tags/python",
-                                       "https://example.com/tags/fediverse"]
+    assert _parse()["rels"]["tag"] == ["https://example.com/tags/python", "https://example.com/tags/fediverse"]
 
 
 def test_a_status_without_tags_has_no_categories():
@@ -241,6 +236,21 @@ def test_a_reply_names_whom_it_answers_when_known():
 
 def test_the_entry_url_points_at_our_own_page(entry):
     assert entry["properties"]["url"] == ["https://example.com/statuses/1"]
+
+
+def test_the_menu_offers_no_separate_discussion_any_more():
+    assert "/discussion" not in _render(STATUS)
+
+
+def test_a_post_leads_to_the_center_of_its_discussion():
+    assert '<article class="h-entry status entry" data-href="https://example.com/statuses/1#status-1">' in _render()
+
+
+def test_a_boost_leads_to_the_shared_post():
+    body = _render({"id": "9", "account": BOOSTER, "reblog": STATUS})
+
+    assert 'data-href="https://example.com/statuses/1#status-1"' in body
+    assert "statuses/9#status-9" not in body
 
 
 def test_a_local_post_offers_no_original_elsewhere():

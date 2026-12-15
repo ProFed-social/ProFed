@@ -41,3 +41,11 @@ def test_the_scripts_for_cards_and_errors_are_loaded():
     assert '<script src="/static/card_player.js" defer></script>' in html
     assert '<script src="/static/client_errors.js" defer></script>' in html
 
+
+def test_the_script_that_opens_a_post_on_click_is_loaded():
+    assert '<script src="/static/entry_link.js" defer></script>' in _render()
+
+
+def test_the_script_that_keeps_the_tree_levels_in_a_cookie_is_loaded():
+    assert '<script src="/static/tree_levels.js" defer></script>' in _render()
+

@@ -1,0 +1,58 @@
+{% from "status.html" import status_entry %}
+{% from "block.html" import thread_head, thread_part %}
+{% macro unit(parts, own_acct=None, selected=None, quote=None, full=false) %}
+{% if parts | length > 1 %}
+<article class="h-entry status entry thread multipart">
+  {{ thread_head(parts[0]) }}
+  {% if quote %}<p class="part-quote">{{ quote.content | excerpt }}</p>{% endif %}
+  <div class="thread-body">
+    {% for part in parts %}
+    {{ thread_part(part,
+                   own_acct=own_acct,
+                   href=None if part.id == selected else part | focus_href,
+                   selected=part.id == selected,
+                   anchor=true,
+                   media_rows_limit=None if full else 2,
+                   cards_full=full) }}
+    {% endfor %}
+  </div>
+</article>
+{% else %}
+{{ status_entry(parts[0],
+                own_acct=own_acct,
+                media_rows_limit=None if full else 2,
+                cards_full=full,
+                quote=quote,
+                href=None if parts[0].id == selected else parts[0] | focus_href,
+                anchor=true) }}
+{% endif %}
+{% endmacro %}
+{% macro subtree(count, target, cut=false, level=None) %}
+{%- set replies = "reply" if count == 1 else "replies" -%}
+<a class="subtree{% if cut %} cut{% endif %}" href="{{ target | focus_href }}"
+   {%- if level %} data-level="{{ level }}" hx-get="/statuses/{{ target.id }}/subtree?level={{ level }}"
+   hx-trigger="deeper" hx-swap="outerHTML"{% endif %}
+   title="{{ count }} more {{ replies }} - open this post in the center"
+   aria-label="{{ count }} more {{ replies }}, open this post in the center">+ {{ count }}</a>
+{%- endmacro %}
+{% macro reply_node(node, level, own_acct=None) %}
+<li class="tree-node">
+  {{ unit(node.parts, own_acct=own_acct, quote=node.quote) }}
+  {% if node.count and node.deeper %}
+  {{ subtree(node.count, node.parts[0], level=level) }}
+  {% elif node.count %}
+  <ul class="tree-replies" id="replies-{{ node.parts[0].id }}" data-depth="{{ level + 1 }}">
+    {% for reply in node.replies %}
+    {{ reply_node(reply, level + 1, own_acct) }}
+    {% endfor %}
+  </ul>
+  {{ subtree(node.count, node.parts[0], cut=true) }}
+  {% endif %}
+</li>
+{% endmacro %}
+{% macro more(id, cursor, depth) %}
+<div class="more" hx-get="/statuses/{{ id }}/more?after={{ cursor | urlencode }}&amp;levels={{ depth }}"
+     hx-trigger="revealed" hx-swap="outerHTML">
+  <span class="more-hint" role="status"><span class="spinner" aria-hidden="true"></span>Loading more&#8230;</span>
+</div>
+{% endmacro %}

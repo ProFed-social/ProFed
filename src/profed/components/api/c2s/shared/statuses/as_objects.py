@@ -443,6 +443,9 @@ class _storage(BaseStorage):
                               as_objects_target_idx
                               ON api.as_objects (target_url)""")
         await self.execute("""CREATE INDEX IF NOT EXISTS
+                              as_objects_reply_idx
+                              ON api.as_objects ((status->>'in_reply_to_id'))""")
+        await self.execute("""CREATE INDEX IF NOT EXISTS
                               reactions_object_actor_idx
                               ON api.reactions (object_url, actor_url)""")
         await self.execute("""CREATE INDEX IF NOT EXISTS
@@ -861,6 +864,45 @@ class _storage(BaseStorage):
                                     viewer)
         return {row["object_url"]: row for row in rows}
 
+    async def reply_counts(self, object_urls: list[str]) -> dict:
+        rows = await self.fetch_all("""
+            SELECT
+                status->>'in_reply_to_id' AS object_url,
+                count(*) AS n_of_replies
+            FROM
+                api.as_objects
+            WHERE
+                status->>'in_reply_to_id' = ANY($1::text[]) AND
+                kind = 'content' AND
+                visibility = 'public'
+            GROUP BY
+                status->>'in_reply_to_id'""",
+                                    object_urls)
+        return {row["object_url"]: row["n_of_replies"] for row in rows}
+
+    async def visible_among(self, urls: list[str], viewer: Optional[str]) -> set:
+        rows = await self.fetch_all("""
+            SELECT
+                o.url
+            FROM
+                api.as_objects AS o LEFT JOIN
+                api.private_object_access AS a ON
+                    a.object_url = o.url AND
+                    a.actor_url = $2 LEFT JOIN
+                api.follows AS f ON
+                    f.following = o.actor_url AND
+                    f.follower = $2 AND
+                    f.state = 'accepted'
+            WHERE
+                o.url = ANY($1::text[]) AND
+                (o.visibility = 'public' OR
+                 o.actor_url IS NOT DISTINCT FROM $2 OR
+                 a.object_url IS NOT NULL OR
+                 (o.visibility = 'followers' AND f.follower IS NOT NULL))""",
+                                    urls,
+                                    viewer)
+        return {row["url"] for row in rows}
+
     async def mastodon_ids_for(self, urls: list[str]) -> dict:
         rows = await self.fetch_all("""SELECT url, mastodon_id
                                        FROM api.as_objects
@@ -1063,10 +1105,6 @@ class _storage(BaseStorage):
                                     object_urls,
                                     viewer,
                                     list(hide))
-
-    async def discussion_root_of(self, url: str, max_depth: int = 20) -> Optional[str]:
-        row = await self.fetch_one("SELECT api.discussion_root($1, $2) AS root", url, max_depth)
-        return row["root"] if row else None
 
     async def compress_chains(self) -> int:
         row = await self.fetch_one("SELECT api.compress_reblogs('chain') AS changed")

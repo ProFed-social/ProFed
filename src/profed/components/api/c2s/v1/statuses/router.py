@@ -17,7 +17,7 @@ from profed.models.activity_pub import (AnnounceActivity,
                                         UndoAnnounceActivity,
                                         LikeActivity,
                                         UndoLikeActivity)
-from profed.models.mastodon import Status, StatusContext, media_attachments_from_attachment
+from profed.models.mastodon import DiscussionContext, Status, StatusContext, media_attachments_from_attachment
 from profed.components.api.c2s.shared.auth import current_user, current_user_optional
 from profed.components.api.c2s.shared.actors.service import resolve_actor
 from profed.models.mastodon import mentions_from_tag
@@ -25,7 +25,7 @@ from profed.components.api.c2s.shared.pagination import cursor_in, only, paginat
 from profed.topics.bookmarks_topic import publish_bookmark
 from profed.components.api.c2s.shared.known_accounts.service import cached_multiple
 from profed.components.api.c2s.shared.known_accounts import storage as known_accounts_storage
-from profed.components.api.c2s.shared.statuses import as_objects, hidden, service
+from profed.components.api.c2s.shared.statuses import as_objects, service, tree
 from profed.components.api.c2s.shared.conversations import storage as conversations_storage
 from profed.components.api.c2s.shared.media import storage as media_attachment_storage
 from profed.components.api.config import cfg
@@ -232,7 +232,10 @@ async def delete_status(id: str, claims: Annotated[dict, Depends(current_user)])
 
 
 @router.get("/statuses/{id}/context")
-async def status_context(id: str, claims: Annotated[dict | None, Depends(current_user_optional)]):
+async def status_context(id: str,
+                         claims: Annotated[dict | None, Depends(current_user_optional)],
+                         profed_levels: Annotated[Optional[int], Query(ge=1, le=20)] = None,
+                         profed_after: Optional[str] = None):
     if not id.isdigit():
         return StatusContext()
     storage = await as_objects.storage()
@@ -241,15 +244,47 @@ async def status_context(id: str, claims: Annotated[dict | None, Depends(current
     if row is None:
         return StatusContext()
 
-    async def without_the_hidden(parts):
-        shown, placeholders = hidden.collapse(parts)
-        return sorted([part for part in shown if part["url"] != row["url"]] + hidden.as_rows(placeholders),
-                      key=lambda part: int(part["mastodon_id"]))
+    chain = tree.top_down(await storage.discussion_ancestors(row["url"], viewer=viewer))
 
-    ancestors = await without_the_hidden(await storage.discussion_ancestors(row["url"], viewer=viewer))
-    descendants = await without_the_hidden(await storage.discussion_of(row["url"], viewer=viewer))
-    return StatusContext(ancestors=await service.make_statuses(ancestors, viewer),
-                         descendants=await service.make_statuses(descendants, viewer))
+    async def thread_from(run):
+        return ([part for part in await storage.thread_of(run[0]["url"], viewer=viewer) if part["visible"]]
+                if run[0].get("visible") else
+                run)
+
+    def after():
+        try:
+            return tree.position(profed_after or "")
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=422, detail="profed_after is not a cursor of this API")
+
+    async def centered(levels, start):
+        runs = tree.runs(chain)
+        threads = [await thread_from(run) for run in runs[:-1]] if profed_after is None else []
+        top = runs[-1][0]["url"]
+        structure = tree.centered(threads,
+                                  top,
+                                  await storage.discussion_of(top, viewer=viewer),
+                                  levels,
+                                  await storage.reply_counts([part["url"] for thread in threads for part in thread])
+                                  if threads else
+                                  {})
+        shown, following = tree.page(structure["replies"], start)
+        below = [*(part for part in structure["focus"]["parts"] if part["url"] != row["url"]),
+                 *(part for unit in shown for part in unit["parts"])]
+        return DiscussionContext(ancestors=await service.make_statuses([part
+                                                                        for unit in structure["ancestors"]
+                                                                        for part in unit["parts"]],
+                                                                       viewer),
+                                 descendants=await service.make_statuses(below, viewer),
+                                 profed=tree.envelope({**structure, "replies": shown}, following))
+
+    async def as_mastodon():
+        below = tree.depth_first(await storage.discussion_of(row["url"], viewer=viewer), row["url"])
+        above = [part for part in chain if part["url"] != row["url"]]
+        return StatusContext(ancestors=await service.make_statuses(above, viewer),
+                             descendants=await service.make_statuses(below, viewer))
+
+    return await (as_mastodon() if profed_levels is None else centered(profed_levels, after()))
 
 
 @router.post("/statuses/{id}/favourite")

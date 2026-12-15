@@ -70,8 +70,7 @@ def anon_client():
 
 
 def test_verify_credentials_returns_account(client):
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.credential_account",
                    new=AsyncMock(return_value=LOCAL_ACCOUNT)):
             response = client.get("/accounts/verify_credentials")
@@ -85,10 +84,8 @@ def test_verify_credentials_returns_account(client):
 
 
 def test_verify_credentials_unknown_actor_returns_404(client):
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
-        with patch("profed.components.api.c2s.v1.accounts.router.credential_account",
-                   new=AsyncMock(return_value=None)):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+        with patch("profed.components.api.c2s.v1.accounts.router.credential_account", new=AsyncMock(return_value=None)):
             response = client.get("/accounts/verify_credentials")
     assert response.status_code == 404
 
@@ -107,8 +104,7 @@ ROW = {"account_id": 123456,
 def test_follow_by_numeric_id_publishes_events(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -129,8 +125,7 @@ def test_follow_by_numeric_id_publishes_events(client):
 def test_follow_publishes_followers_requested(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -147,10 +142,8 @@ def test_follow_publishes_followers_requested(client):
 
 
 def test_follow_unknown_account_returns_404(client):
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
-        with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
-                   AsyncMock(return_value=None)):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+        with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=None)):
             response = client.post("/accounts/999999/follow")
 
     assert response.status_code == 404
@@ -169,10 +162,8 @@ def _relationships_storage(flags):
 
 
 def test_relationships_not_following(client):
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
-        with patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
-                   _relationships_storage(FLAGS_NONE)):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+        with patch("profed.components.api.c2s.v1.accounts.router.follows_storage", _relationships_storage(FLAGS_NONE)):
             response = client.get("/accounts/relationships?id[]=42")
 
     assert response.status_code == 200
@@ -189,8 +180,7 @@ def test_relationships_not_following(client):
 
 
 def test_relationships_follow_requested(client):
-    with Cfg({"profed": {"run": "api"},
-              "api": {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
                    _relationships_storage(FLAGS_REQUESTED)):
             response = client.get("/accounts/relationships?id[]=42")
@@ -202,8 +192,7 @@ def test_relationships_follow_requested(client):
 
 
 def test_relationships_following(client):
-    with Cfg({"profed": {"run": "api"},
-              "api": {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
                    _relationships_storage(FLAGS_FOLLOWING)):
             response = client.get("/accounts/relationships?id[]=42")
@@ -215,8 +204,7 @@ def test_relationships_following(client):
 
 
 def test_relationships_followed_by(client):
-    with Cfg({"profed": {"run": "api"},
-              "api": {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
                    _relationships_storage(FLAGS_FOLLOWED_BY)):
             response = client.get("/accounts/relationships?id[]=42")
@@ -233,10 +221,8 @@ def test_follow_requests_returns_pending_accounts(client):
                                                        "follower_id": 123456,
                                                        "follow_activity_id": None}])
 
-    with Cfg({"profed": {"run": "api"},
-              "api": {"domain": "example.com"}}):
-        with patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
-                   AsyncMock(return_value=follows)), \
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+        with patch("profed.components.api.c2s.v1.accounts.router.follows_storage", AsyncMock(return_value=follows)), \
              patch("profed.components.api.c2s.v1.accounts.router.lookup_by_acct",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -255,15 +241,13 @@ def test_authorize_publishes_accepted_and_federates(client):
     follows = AsyncMock()
     follows.get = AsyncMock(return_value={"follow_activity_id": "https://remote.example/follows/1"})
 
-    with Cfg({"profed": {"run": "api"},
-              "api": {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.lookup_by_id",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
                                                              uri=ROW["actor_url"],
                                                              url=ROW["actor_url"]))), \
-             patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
-                   AsyncMock(return_value=follows)), \
+             patch("profed.components.api.c2s.v1.accounts.router.follows_storage", AsyncMock(return_value=follows)), \
              patch.object(message_bus, "_instance", fake_bus):
             response = client.post("/follow_requests/123456/authorize")
 
@@ -280,15 +264,13 @@ def test_reject_publishes_rejected_and_federates(client):
     follows = AsyncMock()
     follows.get = AsyncMock(return_value={"follow_activity_id": "https://remote.example/follows/1"})
 
-    with Cfg({"profed": {"run": "api"},
-              "api": {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.lookup_by_id",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
                                                              uri=ROW["actor_url"],
                                                              url=ROW["actor_url"]))), \
-             patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
-                   AsyncMock(return_value=follows)), \
+             patch("profed.components.api.c2s.v1.accounts.router.follows_storage", AsyncMock(return_value=follows)), \
              patch.object(message_bus, "_instance", fake_bus):
             response = client.post("/follow_requests/123456/reject")
 
@@ -301,8 +283,7 @@ def test_reject_publishes_rejected_and_federates(client):
 def test_follow_publishes_follow_activity_id_consistently(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -333,8 +314,7 @@ def _mock_storage_with(row):
 def test_unfollow_returns_relationship(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -353,8 +333,7 @@ def test_unfollow_returns_relationship(client):
 def test_unfollow_publishes_followers_deleted(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -373,8 +352,7 @@ def test_unfollow_publishes_followers_deleted(client):
 def test_unfollow_publishes_undo_follow_with_correct_follow_id(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -402,8 +380,7 @@ def test_unfollow_without_follow_activity_id_uses_fallback_id(client):
     fake_bus = FakeMessageBus()
     following_no_id = {**FOLLOWING_WITH_ACTIVITY_ID, "follow_activity_id": None}
 
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -421,10 +398,8 @@ def test_unfollow_without_follow_activity_id_uses_fallback_id(client):
 
 
 def test_unfollow_unknown_account_returns_404(client):
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
-        with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
-                   AsyncMock(return_value=None)):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+        with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=None)):
             response = client.post("/accounts/999999/unfollow")
 
     assert response.status_code == 404
@@ -484,17 +459,14 @@ def _follows_count_storage(followers, following):
 
 
 def test_lookup_local_account_includes_counts(client):
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(LOCAL_ROW["actor_data"],
                                                              acct=LOCAL_ROW["acct"],
                                                              uri=LOCAL_ROW["actor_url"],
                                                              url=LOCAL_ROW["actor_url"]))), \
-             patch("profed.components.api.c2s.v1.accounts.router.user_statuses_storage",
-                   _count_storage(3)), \
-             patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
-                   _follows_count_storage(5, 2)):
+             patch("profed.components.api.c2s.v1.accounts.router.user_statuses_storage", _count_storage(3)), \
+             patch("profed.components.api.c2s.v1.accounts.router.follows_storage", _follows_count_storage(5, 2)):
             response = client.get("/accounts/lookup?acct=alice@example.com")
 
     assert response.status_code == 200
@@ -505,8 +477,7 @@ def test_lookup_local_account_includes_counts(client):
 
 
 def test_lookup_remote_account_keeps_zero_counts(client):
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW_FULL["actor_data"],
                                                              acct=ROW_FULL["acct"],
@@ -522,8 +493,7 @@ def test_lookup_remote_account_keeps_zero_counts(client):
 
 
 def test_lookup_returns_404_when_not_found(client):
-    with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
-               AsyncMock(return_value=None)):
+    with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=None)):
         response = client.get("/accounts/lookup?acct=nobody@example.com")
 
     assert response.status_code == 404
@@ -542,8 +512,7 @@ def test_get_account_returns_account(client):
 
 
 def test_get_account_returns_404_when_not_found(client):
-    with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
-               AsyncMock(return_value=None)):
+    with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=None)):
         response = client.get("/accounts/999999")
 
     assert response.status_code == 404
@@ -563,8 +532,7 @@ def test_account_followers_returns_accounts(client):
                                                           url=ROW_FOLLOWING["actor_url"])}
     with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                AsyncMock(side_effect=lambda query, _config: resolved.get(query))), \
-         patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
-               AsyncMock(return_value=mock_followers)):
+         patch("profed.components.api.c2s.v1.accounts.router.follows_storage", AsyncMock(return_value=mock_followers)):
         response = client.get("/accounts/123456/followers")
 
     assert response.status_code == 200
@@ -583,8 +551,7 @@ def test_account_followers_skips_unknown_followers(client):
                                              url=ROW_FULL["actor_url"])}
     with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                AsyncMock(side_effect=lambda query, _config: resolved.get(query))), \
-         patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
-               AsyncMock(return_value=mock_followers)):
+         patch("profed.components.api.c2s.v1.accounts.router.follows_storage", AsyncMock(return_value=mock_followers)):
         response = client.get("/accounts/123456/followers")
 
     assert response.status_code == 200
@@ -592,8 +559,7 @@ def test_account_followers_skips_unknown_followers(client):
 
 
 def test_account_followers_returns_404_when_account_not_found(client):
-    with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
-               AsyncMock(return_value=None)):
+    with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=None)):
         response = client.get("/accounts/999999/followers")
 
     assert response.status_code == 404
@@ -613,8 +579,7 @@ def test_account_following_returns_accounts_for_known_user(client):
                                                           url=ROW_FOLLOWING["actor_url"])}
     with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                AsyncMock(side_effect=lambda query, _config: resolved.get(query))), \
-         patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
-               AsyncMock(return_value=mock_storage)):
+         patch("profed.components.api.c2s.v1.accounts.router.follows_storage", AsyncMock(return_value=mock_storage)):
         response = client.get("/accounts/123456/following")
 
     assert response.status_code == 200
@@ -634,8 +599,7 @@ def test_account_following_skips_unresolvable_accounts(client):
                                              url=ROW_FULL["actor_url"])}
     with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                AsyncMock(side_effect=lambda query, _config: resolved.get(query))), \
-         patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
-               AsyncMock(return_value=mock_storage)):
+         patch("profed.components.api.c2s.v1.accounts.router.follows_storage", AsyncMock(return_value=mock_storage)):
         response = client.get("/accounts/123456/following")
 
     assert response.status_code == 200
@@ -643,8 +607,7 @@ def test_account_following_skips_unresolvable_accounts(client):
 
 
 def test_account_following_returns_404_when_account_not_found(client):
-    with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
-               AsyncMock(return_value=None)):
+    with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=None)):
         response = client.get("/accounts/999999/following")
 
     assert response.status_code == 404
@@ -723,9 +686,7 @@ def test_update_credentials_publishes_preferences(client):
     assert len(events) == 1
     assert events[0]["event_type"] == "updated"
     assert events[0]["object_id"] == "alice"
-    assert events[0]["payload"] == {"privacy": "private",
-                                    "sensitive": True,
-                                    "language": "de"}
+    assert events[0]["payload"] == {"privacy": "private", "sensitive": True, "language": "de"}
     source = response.json()["source"]
     assert source["privacy"] == "private"
     assert source["sensitive"] is True
@@ -733,10 +694,8 @@ def test_update_credentials_publishes_preferences(client):
 
 
 def test_update_credentials_rejects_invalid_privacy(client):
-    with patch("profed.components.api.c2s.v1.accounts.router.credential_account",
-               AsyncMock(return_value=CRED_ACCOUNT)):
-        response = client.patch("/accounts/update_credentials",
-                                data={"source[privacy]": "loud"})
+    with patch("profed.components.api.c2s.v1.accounts.router.credential_account", AsyncMock(return_value=CRED_ACCOUNT)):
+        response = client.patch("/accounts/update_credentials", data={"source[privacy]": "loud"})
 
     assert response.status_code == 422
 
@@ -755,21 +714,20 @@ def test_get_suggestions_returns_empty_list(client):
 
 def test_account_statuses_anonymous_returns_list(anon_client):
     store = AsyncMock(fetch_by_actor=AsyncMock(return_value=[]),
+                      reply_counts=AsyncMock(return_value={}),
+                      visible_among=AsyncMock(return_value=set()),
                       boost_stats=AsyncMock(return_value={}),
                       reaction_stats=AsyncMock(return_value={}),
                       reaction_breakdown=AsyncMock(return_value={}),
                       cards_for=AsyncMock(return_value={}))
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW_FULL["actor_data"],
                                                              acct=ROW_FULL["acct"],
                                                              uri=ROW_FULL["actor_url"],
                                                              url=ROW_FULL["actor_url"]))), \
-             patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-                   AsyncMock(return_value=store)), \
-             patch("profed.components.api.c2s.shared.statuses.service.cached_multiple",
-                   AsyncMock(return_value={})):
+             patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)), \
+             patch("profed.components.api.c2s.shared.statuses.service.cached_multiple", AsyncMock(return_value={})):
             response = anon_client.get("/accounts/123456/statuses")
 
     assert response.status_code == 200
@@ -793,16 +751,16 @@ def test_account_statuses_returns_rendered_statuses(fake_bus, anon_client):
            "status": status,
            "content": {"status": status, "actor": actor_url, "url": "https://x/notes/1", "mastodon_id": status["id"]}}
     store = AsyncMock(fetch_by_actor=AsyncMock(return_value=[row]),
+                      reply_counts=AsyncMock(return_value={}),
+                      visible_among=AsyncMock(return_value=set()),
                       boost_stats=AsyncMock(return_value={}),
                       reaction_stats=AsyncMock(return_value={}),
                       reaction_breakdown=AsyncMock(return_value={}),
                       cards_for=AsyncMock(return_value={}))
 
     with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
-        with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
-                   AsyncMock(return_value=account)), \
-             patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-                   AsyncMock(return_value=store)), \
+        with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=account)), \
+             patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)), \
              patch("profed.components.api.c2s.shared.statuses.service.cached_multiple",
                    AsyncMock(return_value={actor_url: account})):
             response = anon_client.get("/accounts/123456/statuses")
@@ -822,10 +780,8 @@ def test_lookup_returns_resume(anon_client):
                       url="https://remote.example/actors/bob",
                       resume={"skills": [{"name": "Python"}]})
 
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
-        with patch("profed.components.api.c2s.v1.accounts.router.lookup_by_acct",
-                   new=AsyncMock(return_value=account)):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+        with patch("profed.components.api.c2s.v1.accounts.router.lookup_by_acct", new=AsyncMock(return_value=account)):
             response = anon_client.get("/accounts/lookup?acct=bob@remote.example")
 
     assert response.json()["resume"]["skills"] == [{"name": "Python"}]
@@ -836,8 +792,7 @@ def test_verify_credentials_sanitises_note_but_keeps_source_raw(client):
         "note":   "<p>rendered</p><script>evil</script>",
         "source": {"note": "raw <b>markup</b> the user typed", "privacy": "public"}})
 
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.credential_account",
                    new=AsyncMock(return_value=account)):
             response = client.get("/accounts/verify_credentials")
@@ -853,16 +808,16 @@ def test_account_statuses_are_looked_up_by_the_actor_url(anon_client):
                                  uri="https://remote.example/users/bob",
                                  url="https://remote.example/@bob")
     store = AsyncMock(fetch_by_actor=AsyncMock(return_value=[]),
+                      reply_counts=AsyncMock(return_value={}),
+                      visible_among=AsyncMock(return_value=set()),
                       boost_stats=AsyncMock(return_value={}),
                       reaction_stats=AsyncMock(return_value={}),
                       reaction_breakdown=AsyncMock(return_value={}),
                       cards_for=AsyncMock(return_value={}))
 
     with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
-        with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
-                   AsyncMock(return_value=account)), \
-             patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-                   AsyncMock(return_value=store)):
+        with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=account)), \
+             patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)):
             anon_client.get("/accounts/123456/statuses")
 
     assert store.fetch_by_actor.call_args[0][0] == "https://remote.example/users/bob"
@@ -870,6 +825,8 @@ def test_account_statuses_are_looked_up_by_the_actor_url(anon_client):
 
 def _profile_store(rows):
     return AsyncMock(fetch_by_actor=AsyncMock(return_value=rows),
+                     reply_counts=AsyncMock(return_value={}),
+                     visible_among=AsyncMock(return_value=set()),
                      boost_stats=AsyncMock(return_value={}),
                      reaction_stats=AsyncMock(return_value={}),
                      reaction_breakdown=AsyncMock(return_value={}),
@@ -883,8 +840,7 @@ def test_the_profile_hands_the_cursor_to_the_storage(anon_client, fake_bus):
     with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=_remote_account())), \
-             patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-                   AsyncMock(return_value=store)):
+             patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)):
             anon_client.get("/accounts/123456/statuses?max_id=400&since_id=100&limit=7")
 
     assert store.fetch_by_actor.call_args.kwargs == {"limit": 7, "max_id": "400", "since_id": "100", "viewer": None}
@@ -896,8 +852,7 @@ def test_the_profile_without_a_cursor_asks_for_the_front(anon_client, fake_bus):
     with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=_remote_account())), \
-             patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-                   AsyncMock(return_value=store)):
+             patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)):
             anon_client.get("/accounts/123456/statuses")
 
     assert store.fetch_by_actor.call_args.kwargs == {"limit": 20, "max_id": None, "since_id": None, "viewer": None}
@@ -942,8 +897,7 @@ def test_the_profile_is_read_on_behalf_of_the_logged_in_user(fake_bus):
     with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=_remote_account())), \
-             patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-                   AsyncMock(return_value=store)):
+             patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)):
             TestClient(app).get("/accounts/123456/statuses")
 
     assert store.fetch_by_actor.call_args.kwargs["viewer"] == "https://example.com/actors/alice"

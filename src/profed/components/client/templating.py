@@ -88,6 +88,11 @@ def status_href(status) -> str:
     return f"https://{domain()}/statuses/{id}" if id else (status or {}).get("url", "")
 
 
+def focus_href(status) -> str:
+    id = (status or {}).get("id")
+    return f"{status_href(status)}#status-{id}" if id else status_href(status)
+
+
 def link_field(value: str) -> str:
     return (f'<a rel="me" href="{escape(value)}">{escape(value)}</a>'
             if value.startswith("https://") or value.startswith("http://") else
@@ -119,6 +124,7 @@ def build_environment(standard_dir, theme_dir):
                                excerpt=excerpt,
                                profile_href=profile_href,
                                status_href=status_href,
+                               focus_href=focus_href,
                                rfc822=rfc822,
                                relative_time=relative_time,
                                local_minutes=local_minutes)

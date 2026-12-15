@@ -46,7 +46,7 @@ async def test_ensure_schema_creates_table_function_view_and_compression_functio
 
     statements = [call.args[0] for call in fake_conn.execute.await_args_list]
 
-    assert fake_conn.execute.await_count == 29
+    assert fake_conn.execute.await_count == 30
     assert any("CREATE UNLOGGED TABLE" in s for s in statements)
     assert any("CREATE TYPE api.visibility AS ENUM ('public', 'followers', 'direct')" in s for s in statements)
     assert any("api.as_objects" in s and "visibility    api.visibility NOT NULL" in s for s in statements)
@@ -102,6 +102,8 @@ async def test_ensure_schema_indexes_the_boost_lookups(fake_pool, fake_conn):
     statements = [call.args[0] for call in fake_conn.execute.await_args_list]
 
     assert any("as_objects_target_idx" in s and "ON api.as_objects (target_url)" in s for s in statements)
+    assert any("as_objects_reply_idx" in s and "ON api.as_objects ((status->>'in_reply_to_id'))" in s
+               for s in statements)
     assert any("boosts_object_actor_idx" in s and "ON api.boosts (object_url," in s for s in statements)
     assert not any("boosts_object_actor_idx" in s and "UNIQUE" in s for s in statements)
 
@@ -372,25 +374,6 @@ async def test_thread_of_keeps_every_row_and_only_marks_the_hidden_ones(fake_poo
 
 
 @pytest.mark.asyncio
-async def test_discussion_root_of_walks_up_without_breaking_at_the_author(fake_pool, fake_conn):
-    fake_conn.fetchrow.return_value = {"root": "https://r/root"}
-
-    result = await (await as_objects.storage()).discussion_root_of("https://r/a3", 10)
-
-    sql, *args = fake_conn.fetchrow.await_args.args
-    assert "api.discussion_root($1, $2) AS root" in sql
-    assert args == ["https://r/a3", 10]
-    assert result == "https://r/root"
-
-
-@pytest.mark.asyncio
-async def test_an_unknown_post_has_no_discussion_root(fake_pool, fake_conn):
-    fake_conn.fetchrow.return_value = None
-
-    assert await (await as_objects.storage()).discussion_root_of("https://r/gone") is None
-
-
-@pytest.mark.asyncio
 async def test_boosts_in_collects_the_announces_of_the_given_objects(fake_pool, fake_conn):
     fake_conn.fetch.return_value = [{"url": "https://r/ann", "kind": "announce"}]
 
@@ -564,6 +547,39 @@ async def test_boost_stats_joins_counts_and_the_viewers_own_boost(fake_pool, fak
     assert "b.actor_url = $2) AS reblogged" in sql
     assert args == [["https://x/notes/5"], "https://x/actors/me"]
     assert result["https://x/notes/5"]["n_of_boosts"] == 3
+
+
+@pytest.mark.asyncio
+async def test_reply_counts_count_the_public_replies_of_each_post(fake_pool, fake_conn):
+    fake_conn.fetch.return_value = [{"object_url": "https://x/notes/5", "n_of_replies": 3}]
+
+    result = await (await as_objects.storage()).reply_counts(["https://x/notes/5", "https://x/notes/6"])
+
+    sql, *args = fake_conn.fetch.await_args.args
+    assert "status->>'in_reply_to_id' = ANY($1::text[]) AND" in sql
+    assert "kind = 'content' AND" in sql
+    assert "visibility = 'public'" in sql
+    assert "GROUP BY\n                status->>'in_reply_to_id'" in sql
+    assert args == [["https://x/notes/5", "https://x/notes/6"]]
+    assert result == {"https://x/notes/5": 3}
+
+
+@pytest.mark.asyncio
+async def test_visible_among_keeps_what_the_viewer_may_see(fake_pool, fake_conn):
+    fake_conn.fetch.return_value = [{"url": "https://x/notes/5"}]
+
+    result = await (await as_objects.storage()).visible_among(["https://x/notes/5", "https://x/notes/6"],
+                                                              "https://x/actors/me")
+
+    sql, *args = fake_conn.fetch.await_args.args
+    assert "o.url = ANY($1::text[]) AND" in sql
+    assert "o.visibility = 'public' OR" in sql
+    assert "o.actor_url IS NOT DISTINCT FROM $2 OR" in sql
+    assert "a.object_url IS NOT NULL OR" in sql
+    assert "(o.visibility = 'followers' AND f.follower IS NOT NULL)" in sql
+    assert "f.state = 'accepted'" in sql
+    assert args == [["https://x/notes/5", "https://x/notes/6"], "https://x/actors/me"]
+    assert result == {"https://x/notes/5"}
 
 
 @pytest.mark.asyncio

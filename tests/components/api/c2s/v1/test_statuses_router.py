@@ -102,6 +102,8 @@ def _store_returning(row):
     return patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
                  AsyncMock(return_value=Mock(get=AsyncMock(return_value=row),
                                              mastodon_ids_for=AsyncMock(return_value={}),
+                                             reply_counts=AsyncMock(return_value={}),
+                                             visible_among=AsyncMock(return_value=set()),
                                              boost_stats=AsyncMock(return_value={}),
                                              reaction_stats=AsyncMock(return_value={}),
                                              reaction_breakdown=AsyncMock(return_value={}),
@@ -259,12 +261,17 @@ def test_status_context_returns_empty_context(client, fake_bus):
     assert data["descendants"] == []
 
 
-def _tree_row(url, parent=None, visible=True, mastodon_id="1"):
+def _tree_row(url, parent=None, visible=True, mastodon_id="1", actor=None):
+    status = {"created_at": "2026-10-01T12:00:00+00:00", "visibility": "public", "in_reply_to_id": parent}
     return {"url": url,
             "in_reply_to": parent,
             "visible": visible,
             "mastodon_id": mastodon_id,
-            "emitted_at": "2026-10-01T12:00:00+00:00"}
+            "emitted_at": "2026-10-01T12:00:00+00:00",
+            "actor_url": (actor or f"{url}/author") if visible else None,
+            "kind": "content" if visible else None,
+            "status": status if visible else None,
+            "content": {"mastodon_id": mastodon_id, "url": url, "status": status} if visible else None}
 
 
 def test_status_context_walks_the_discussion_tree_excluding_the_status_itself(client, fake_bus):
@@ -283,6 +290,21 @@ def test_status_context_walks_the_discussion_tree_excluding_the_status_itself(cl
     storage.discussion_ancestors.assert_awaited_once_with("https://r/s", viewer="https://example.com/actors/alice")
     storage.discussion_of.assert_awaited_once_with("https://r/s", viewer="https://example.com/actors/alice")
     assert [row["url"] for row in make.await_args_list[1].args[0]] == ["https://r/reply"]
+
+
+def test_status_context_lists_the_descendants_depth_first(client, fake_bus):
+    storage = Mock(get=AsyncMock(return_value={"url": "https://r/s", "visible": True}),
+                   discussion_ancestors=AsyncMock(return_value=[]),
+                   discussion_of=AsyncMock(return_value=[_tree_row("https://r/s", mastodon_id="1"),
+                                                         _tree_row("https://r/a", "https://r/s", True, "2"),
+                                                         _tree_row("https://r/b", "https://r/s", True, "3"),
+                                                         _tree_row("https://r/a1", "https://r/a", True, "4")]))
+    make = AsyncMock(return_value=[])
+    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=storage)), \
+         patch("profed.components.api.c2s.shared.statuses.service.make_statuses", make):
+        client.get("/statuses/42/context")
+
+    assert [row["url"] for row in make.await_args_list[1].args[0]] == ["https://r/a", "https://r/a1", "https://r/b"]
 
 
 def test_status_context_is_read_on_behalf_of_the_logged_in_user(client, fake_bus):
@@ -308,6 +330,172 @@ def test_status_context_puts_a_placeholder_where_a_subtree_is_hidden(client, fak
     handed = make.await_args_list[1].args[0]
     assert [row["url"] for row in handed] == ["https://r/x", "https://r/y"]
     assert handed[0]["content"]["status"]["content"] == hidden.HIDDEN_CONTENT
+
+
+def test_the_mastodon_context_carries_no_structure(client, fake_bus):
+    storage = Mock(get=AsyncMock(return_value={"url": "https://r/s", "visible": True}),
+                   discussion_ancestors=AsyncMock(return_value=[_tree_row("https://r/s", mastodon_id="1")]),
+                   discussion_of=AsyncMock(return_value=[_tree_row("https://r/s", mastodon_id="1")]))
+    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=storage)), \
+         patch("profed.components.api.c2s.shared.statuses.service.make_statuses", AsyncMock(return_value=[])):
+        response = client.get("/statuses/42/context")
+
+    assert response.json() == {"ancestors": [], "descendants": []}
+
+
+def test_the_ancestors_come_from_the_top_even_when_a_parent_arrived_later(client, fake_bus):
+    storage = Mock(get=AsyncMock(return_value={"url": "https://r/s", "visible": True}),
+                   discussion_ancestors=AsyncMock(return_value=[_tree_row("https://r/top", mastodon_id="9"),
+                                                                _tree_row("https://r/mid", "https://r/top", True, "5"),
+                                                                _tree_row("https://r/s", "https://r/mid", True, "7")]),
+                   discussion_of=AsyncMock(return_value=[]))
+    make = AsyncMock(return_value=[])
+    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=storage)), \
+         patch("profed.components.api.c2s.shared.statuses.service.make_statuses", make):
+        client.get("/statuses/42/context")
+
+    assert [row["url"] for row in make.await_args_list[0].args[0]] == ["https://r/top", "https://r/mid"]
+
+
+def discussion_store(chain, below, threads=None, counts=None):
+    return Mock(get=AsyncMock(return_value={"url": chain[-1]["url"], "visible": True}),
+                discussion_ancestors=AsyncMock(return_value=chain),
+                discussion_of=AsyncMock(return_value=below),
+                thread_of=AsyncMock(side_effect=lambda url, viewer: (threads or {})[url]),
+                reply_counts=AsyncMock(return_value=counts or {}))
+
+
+def centered_context(client, storage, levels="5"):
+    make = AsyncMock(return_value=[])
+    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=storage)), \
+         patch("profed.components.api.c2s.shared.statuses.service.make_statuses", make):
+        response = client.get(f"/statuses/42/context?profed_levels={levels}")
+    return response, make
+
+
+def handed(make, call):
+    return [row["url"] for row in make.await_args_list[call].args[0]]
+
+
+def test_profed_levels_put_the_whole_thread_in_the_center_and_walk_below_its_head(client, fake_bus):
+    chain = [_tree_row("https://r/a1", mastodon_id="1", actor="alice"),
+             _tree_row("https://r/s", "https://r/a1", True, "2", actor="alice")]
+    below = [*chain, _tree_row("https://r/b1", "https://r/a1", True, "3", actor="bob")]
+    storage = discussion_store(chain, below)
+
+    response, make = centered_context(client, storage)
+
+    storage.discussion_of.assert_awaited_once_with("https://r/a1", viewer="https://example.com/actors/alice")
+    storage.thread_of.assert_not_awaited()
+    assert handed(make, 0) == []
+    assert handed(make, 1) == ["https://r/a1", "https://r/b1"]
+    assert response.json()["profed"]["focus"] == {"parts": ["1", "2"], "quote": None, "count": 1}
+
+
+def test_profed_levels_bring_the_threads_above_whole(client, fake_bus):
+    chain = [_tree_row("https://r/a1", mastodon_id="1", actor="alice"),
+             _tree_row("https://r/b1", "https://r/a1", True, "3", actor="bob"),
+             _tree_row("https://r/s", "https://r/b1", True, "4", actor="carol")]
+    threads = {"https://r/a1": [chain[0],
+                                _tree_row("https://r/a2", "https://r/a1", True, "2", actor="alice"),
+                                _tree_row("https://r/a3", "https://r/a2", False, "5")],
+               "https://r/b1": [chain[1]]}
+    storage = discussion_store(chain, [chain[2]], threads, {"https://r/a1": 3})
+
+    response, make = centered_context(client, storage)
+
+    assert handed(make, 0) == ["https://r/a1", "https://r/a2", "https://r/b1"]
+    storage.reply_counts.assert_awaited_once_with(["https://r/a1", "https://r/a2", "https://r/b1"])
+    assert response.json()["profed"]["ancestors"] == [{"parts": ["1", "2"], "quote": None, "others": 1},
+                                                      {"parts": ["3"], "quote": "1", "others": 0}]
+
+
+def test_a_hidden_link_above_stays_a_placeholder_without_a_walk(client, fake_bus):
+    chain = [_tree_row("https://r/x", mastodon_id="1", visible=False),
+             _tree_row("https://r/s", "https://r/x", True, "2", actor="carol")]
+    storage = discussion_store(chain, [chain[1]])
+
+    _, make = centered_context(client, storage)
+
+    storage.thread_of.assert_not_awaited()
+    assert handed(make, 0) == ["https://r/x"]
+
+
+def test_profed_levels_leave_out_what_lies_deeper(client, fake_bus):
+    chain = [_tree_row("https://r/s", mastodon_id="1", actor="alice")]
+    below = [chain[0],
+             _tree_row("https://r/b1", "https://r/s", True, "2", actor="bob"),
+             _tree_row("https://r/c1", "https://r/b1", True, "3", actor="carol")]
+
+    response, make = centered_context(client, discussion_store(chain, below), levels="1")
+
+    assert handed(make, 1) == ["https://r/b1"]
+    assert response.json()["profed"]["replies"] == [{"parts": ["2"],
+                                                     "parent": "1",
+                                                     "level": 1,
+                                                     "quote": None,
+                                                     "count": 1}]
+
+
+def many_replies(count):
+    chain = [_tree_row("https://r/s", mastodon_id="1", actor="alice")]
+    return chain, [chain[0], *(_tree_row(f"https://r/r{n}", "https://r/s", True, str(n)) for n in range(2, count + 2))]
+
+
+def test_a_page_holds_twenty_units_and_points_to_the_next(client, fake_bus):
+    chain, below = many_replies(25)
+
+    response, make = centered_context(client, discussion_store(chain, below))
+
+    profed = response.json()["profed"]
+    assert len(profed["replies"]) == 20
+    assert len(handed(make, 1)) == 20
+    assert profed["focus"]["count"] == 25
+    assert profed["next"] is not None
+
+
+def test_the_next_page_skips_the_threads_above(client, fake_bus):
+    chain = [_tree_row("https://r/a1", mastodon_id="1", actor="alice"),
+             _tree_row("https://r/s", "https://r/a1", True, "2", actor="carol")]
+    below = [chain[1], *(_tree_row(f"https://r/r{n}", "https://r/s", True, str(n)) for n in range(3, 28))]
+    storage = discussion_store(chain, below, {"https://r/a1": [chain[0]]})
+    first, _ = centered_context(client, storage)
+    storage.thread_of.reset_mock()
+    storage.reply_counts.reset_mock()
+
+    response, make = centered_context(client, storage, f"5&profed_after={first.json()['profed']['next']}")
+
+    storage.thread_of.assert_not_awaited()
+    storage.reply_counts.assert_not_awaited()
+    assert handed(make, 0) == []
+    assert response.json()["profed"]["ancestors"] == []
+    assert [unit["parts"] for unit in response.json()["profed"]["replies"]] == [[str(n)] for n in range(23, 28)]
+    assert response.json()["profed"]["next"] is None
+
+
+def test_an_empty_cursor_starts_from_the_beginning_without_the_threads_above(client, fake_bus):
+    chain = [_tree_row("https://r/a1", mastodon_id="1", actor="alice"),
+             _tree_row("https://r/s", "https://r/a1", True, "2", actor="carol")]
+    storage = discussion_store(chain, [chain[1], _tree_row("https://r/b1", "https://r/s", True, "3")])
+
+    response, _ = centered_context(client, storage, "5&profed_after=")
+
+    storage.thread_of.assert_not_awaited()
+    assert response.json()["profed"]["ancestors"] == []
+    assert [unit["parts"] for unit in response.json()["profed"]["replies"]] == [["3"]]
+
+
+def test_a_cursor_that_is_not_one_of_ours_is_refused(client, fake_bus):
+    chain, below = many_replies(1)
+
+    response, _ = centered_context(client, discussion_store(chain, below), "5&profed_after=bm9wZQ")
+
+    assert response.status_code == 422
+
+
+def test_profed_levels_outside_one_to_twenty_are_refused(client, fake_bus):
+    assert client.get("/statuses/42/context?profed_levels=0").status_code == 422
+    assert client.get("/statuses/42/context?profed_levels=21").status_code == 422
 
 
 def test_favourite_returns_404(client, fake_bus):
@@ -570,6 +758,8 @@ def _store_with_reacted(reaction_of=None, stats=None):
                  AsyncMock(return_value=Mock(get=AsyncMock(return_value=BOOSTED),
                                              mastodon_ids_for=AsyncMock(return_value={}),
                                              reaction_of=AsyncMock(return_value=reaction_of),
+                                             reply_counts=AsyncMock(return_value={}),
+                                             visible_among=AsyncMock(return_value=set()),
                                              boost_stats=AsyncMock(return_value={}),
                                              reaction_stats=AsyncMock(return_value=stats or {}),
                                              reaction_breakdown=AsyncMock(return_value={}),
@@ -661,6 +851,8 @@ def _store_with_boosted(boost_of=None, stats=None):
                  AsyncMock(return_value=Mock(get=AsyncMock(return_value=BOOSTED),
                                              mastodon_ids_for=AsyncMock(return_value={}),
                                              boost_of=AsyncMock(return_value=boost_of),
+                                             reply_counts=AsyncMock(return_value={}),
+                                             visible_among=AsyncMock(return_value=set()),
                                              boost_stats=AsyncMock(return_value=stats or {}),
                                              reaction_stats=AsyncMock(return_value={}),
                                              reaction_breakdown=AsyncMock(return_value={}),
@@ -814,6 +1006,8 @@ def test_bookmarking_publishes_the_bookmark(client, fake_bus):
 
     with patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
                AsyncMock(return_value=Mock(get=AsyncMock(return_value=row),
+                                           reply_counts=AsyncMock(return_value={}),
+                                           visible_among=AsyncMock(return_value=set()),
                                            boost_stats=AsyncMock(return_value={}),
                                            reaction_stats=AsyncMock(return_value={}),
                                            reaction_breakdown=AsyncMock(return_value={}),
@@ -843,6 +1037,8 @@ def test_unbookmarking_publishes_the_removal(client, fake_bus):
 
     with patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
                AsyncMock(return_value=Mock(get=AsyncMock(return_value=row),
+                                           reply_counts=AsyncMock(return_value={}),
+                                           visible_among=AsyncMock(return_value=set()),
                                            boost_stats=AsyncMock(return_value={}),
                                            reaction_stats=AsyncMock(return_value={}),
                                            reaction_breakdown=AsyncMock(return_value={}),

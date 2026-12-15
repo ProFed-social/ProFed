@@ -23,6 +23,8 @@ def _emoji_reactions(rows: list[dict], default: str) -> list[dict]:
 def _make_status(row: dict,
                  accounts: dict,
                  replies: dict,
+                 counts: dict,
+                 visible_parents: set,
                  boosts: dict,
                  reactions: dict,
                  breakdown: dict,
@@ -57,6 +59,7 @@ def _make_status(row: dict,
                          **card_fields(row["content"]["url"]),
                          "in_reply_to_id": replies.get(status.get("in_reply_to_id")),
                          "reply_to": reply(row, accounts),
+                         "replies_count": counts.get(row["content"]["url"], 0),
                          "reblogs_count": stats.get("n_of_boosts", 0),
                          "reblogged": stats.get("reblogged", False),
                          "favourites_count": reaction.get("n_of_reactions", 0),
@@ -65,7 +68,10 @@ def _make_status(row: dict,
                          "pleroma": {"emoji_reactions":
                                      _emoji_reactions(breakdown.get(row["content"]["url"], []), default_emoji),
                                      "local": is_local_actor_url(row["content"]["actor"]),
-                                     "in_reply_to_account_acct": parent_acct(row, accounts)}},
+                                     "in_reply_to_account_acct": parent_acct(row, accounts),
+                                     "parent_visible": (status["in_reply_to_id"] in visible_parents
+                                                        if status.get("in_reply_to_id") else
+                                                        None)}},
                       account=account(accounts, row["content"]["actor"]))
 
     def wrapper(row, accounts):
@@ -92,9 +98,28 @@ async def make_statuses(rows: list[dict], viewer: str | None = None) -> list[Sta
 
     async def do_make_statuses(rows, viewer, store, accounts, reply_urls, content_urls):
 
-        async def build_statuses_list(rows, accounts, replies, boosts, reactions, breakdown, marked, cards):
+        async def build_statuses_list(rows,
+                                      accounts,
+                                      replies,
+                                      counts,
+                                      visible_parents,
+                                      boosts,
+                                      reactions,
+                                      breakdown,
+                                      marked,
+                                      cards):
             default_emoji = cfg["default_reaction_emoji"] if any(breakdown.values()) else ""
-            return [_make_status(row, accounts, replies, boosts, reactions, breakdown, marked, cards, default_emoji)
+            return [_make_status(row,
+                                 accounts,
+                                 replies,
+                                 counts,
+                                 visible_parents,
+                                 boosts,
+                                 reactions,
+                                 breakdown,
+                                 marked,
+                                 cards,
+                                 default_emoji)
                     for row in rows]
 
         return await (build_statuses_list(rows,
@@ -102,6 +127,10 @@ async def make_statuses(rows: list[dict], viewer: str | None = None) -> list[Sta
                                           replies=await (await as_objects.storage()).mastodon_ids_for(reply_urls)
                                                   if reply_urls else
                                                   {},
+                                          counts=await store.reply_counts(content_urls),
+                                          visible_parents=(await store.visible_among(reply_urls, viewer)
+                                                           if reply_urls else
+                                                           set()),
                                           boosts=await store.boost_stats(content_urls, viewer),
                                           reactions=await store.reaction_stats(content_urls, viewer),
                                           breakdown=await store.reaction_breakdown(content_urls, viewer),
@@ -113,6 +142,8 @@ async def make_statuses(rows: list[dict], viewer: str | None = None) -> list[Sta
                                           replies=await (await as_objects.storage()).mastodon_ids_for(reply_urls)
                                                   if reply_urls else
                                                   {},
+                                          counts={},
+                                          visible_parents=set(),
                                           boosts={},
                                           reactions={},
                                           breakdown={},

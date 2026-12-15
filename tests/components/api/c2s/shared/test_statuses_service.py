@@ -35,7 +35,9 @@ def _row(status, actor="https://x/actors/alice", url="https://x/notes/5"):
 
 
 def _store(**kwargs):
-    return AsyncMock(**{"boost_stats": AsyncMock(return_value={}),
+    return AsyncMock(**{"reply_counts": AsyncMock(return_value={}),
+                        "visible_among": AsyncMock(return_value=set()),
+                        "boost_stats": AsyncMock(return_value={}),
                         "reaction_stats": AsyncMock(return_value={}),
                         "reaction_breakdown": AsyncMock(return_value={}),
                         "cards_for": AsyncMock(return_value={}),
@@ -85,6 +87,67 @@ async def test_make_statuses_skips_the_lookup_for_a_top_level_post(fake_bus):
 
     assert result[0].in_reply_to_id is None
     store.mastodon_ids_for.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_status_counts_its_replies(fake_bus):
+    store = _store(reply_counts=AsyncMock(return_value={"https://x/notes/5": 4}))
+    cached, storage = _patches(store)
+
+    with cached, storage:
+        result = await service.make_statuses([_row({"id": "5"})])
+
+    assert result[0].replies_count == 4
+    store.reply_counts.assert_awaited_once_with(["https://x/notes/5"])
+
+
+@pytest.mark.asyncio
+async def test_a_status_nobody_answered_has_no_replies(fake_bus):
+    cached, storage = _patches(_store())
+
+    with cached, storage:
+        result = await service.make_statuses([_row({"id": "5"})])
+
+    assert result[0].replies_count == 0
+
+
+@pytest.mark.asyncio
+async def test_a_reply_whose_parent_the_viewer_sees_says_so(fake_bus):
+    row = _row({"id": "5", "in_reply_to_id": "https://x/notes/1"})
+    store = _store(mastodon_ids_for=AsyncMock(return_value={"https://x/notes/1": "99"}),
+                   visible_among=AsyncMock(return_value={"https://x/notes/1"}))
+    cached, storage = _patches(store)
+
+    with cached, storage:
+        result = await service.make_statuses([row], "https://x/actors/me")
+
+    assert result[0].pleroma["parent_visible"] is True
+    store.visible_among.assert_awaited_once_with(["https://x/notes/1"], "https://x/actors/me")
+
+
+@pytest.mark.asyncio
+async def test_a_reply_whose_parent_is_unknown_or_hidden_says_so(fake_bus):
+    row = _row({"id": "5", "in_reply_to_id": "https://x/unknown"})
+    store = _store(mastodon_ids_for=AsyncMock(return_value={}))
+    cached, storage = _patches(store)
+
+    with cached, storage:
+        result = await service.make_statuses([row])
+
+    assert result[0].in_reply_to_id is None
+    assert result[0].pleroma["parent_visible"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_top_level_post_has_no_parent_to_be_visible(fake_bus):
+    store = _store(mastodon_ids_for=AsyncMock(return_value={}))
+    cached, storage = _patches(store)
+
+    with cached, storage:
+        result = await service.make_statuses([_row({"id": "5", "in_reply_to_id": None})])
+
+    assert result[0].pleroma["parent_visible"] is None
+    store.visible_among.assert_not_awaited()
 
 
 @pytest.mark.asyncio

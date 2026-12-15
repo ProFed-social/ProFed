@@ -1,0 +1,8 @@
+{% from "discussion.html" import reply_node, subtree %}
+<ul class="tree-replies" id="replies-{{ head.id }}" data-depth="{{ level + 1 }}">
+  {% for reply in replies %}
+  {{ reply_node(reply, level + 1, current_acct) }}
+  {% endfor %}
+  {% if rest %}<li class="tree-rest">{{ subtree(rest, head) }}</li>{% endif %}
+</ul>
+{{ subtree(count, head, cut=true) }}

@@ -1,0 +1,9 @@
+{% from "discussion.html" import reply_node, more %}
+{% for group in groups %}
+<ul hx-swap-oob="beforeend:#replies-{{ group.parent }}">
+  {% for node in group.nodes %}
+  {{ reply_node(node, node.level, current_acct) }}
+  {% endfor %}
+</ul>
+{% endfor %}
+{% if next %}{{ more(id, next, depth) }}{% endif %}

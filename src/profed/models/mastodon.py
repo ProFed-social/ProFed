@@ -40,13 +40,7 @@ class Account(BaseModel):
     resume: Resume | None = None
 
     @classmethod
-    def from_actor(cls,
-                   actor: dict,
-                   *,
-                   acct: str,
-                   uri: str,
-                   url: str,
-                   created_at=None) -> "Account":
+    def from_actor(cls, actor: dict, *, acct: str, uri: str, url: str, created_at=None) -> "Account":
         username = acct.split("@")[0]
 
         icon  = actor.get("icon", {}).get("url") if isinstance(actor.get("icon"), dict) else None
@@ -86,10 +80,7 @@ class Relationship(BaseModel):
 
 
 def _mention_object(acct: str, url: str) -> dict:
-    return {"id": account_id(acct),
-            "username": acct.split("@")[0],
-            "url": url,
-            "acct": acct}
+    return {"id": account_id(acct), "username": acct.split("@")[0], "url": url, "acct": acct}
 
 
 def mentions_from_tag(tag: list) -> list[dict]:
@@ -299,6 +290,10 @@ class Status(BaseModel):
 class StatusContext(BaseModel):
     ancestors:   list[Status] = []
     descendants: list[Status] = []
+
+
+class DiscussionContext(StatusContext):
+    profed: dict
 
 
 class Conversation(BaseModel):

@@ -4,7 +4,7 @@
 import logging
 from functools import cache
 from hashlib import sha256
-from typing import Annotated
+from typing import Annotated, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response
@@ -14,6 +14,7 @@ from profed.core.config import config
 
 from .errors import ClientRoute
 from .api_client import api_client
+from . import discussion
 from .auth import current_user_optional, page_context, requires_login, save_session
 from profed.emoji import grid, tones
 from .reactions import after_react, after_unreact, quick_access
@@ -23,31 +24,59 @@ logger = logging.getLogger(__name__)
 router = APIRouter(route_class=ClientRoute)
 
 
+async def fetched(path: str, token: str) -> dict:
+    response = await api_client().get(path, token=token)
+    if response.status_code != 200:
+        logger.warning("fetching %s failed: %s %s", path, response.status_code, response.text)
+        raise HTTPException(status_code=response.status_code, detail="status not found")
+
+    return response.json()
+
+
+async def centered(id: str, depth: int, token: str, after: Optional[str] = None) -> dict:
+    status = await fetched(f"/api/v1/statuses/{id}", token)
+    focus = status.get("reblog") or status
+    paging = f"&profed_after={quote(after, safe='')}" if after is not None else ""
+    context = await fetched(f"/api/v1/statuses/{focus['id']}/context?profed_levels={depth}{paging}", token)
+    return discussion.view(focus, context, depth)
+
+
 @router.get("/statuses/{id}", response_class=HTMLResponse)
 @requires_login
 async def status_page(request: Request, session, id: str):
-    response = await api_client().get(f"/api/v1/statuses/{id}", token=session["token"])
-    if response.status_code != 200:
-        logger.warning("fetching a status failed: %s %s", response.status_code, response.text)
-        raise HTTPException(status_code=response.status_code, detail="status not found")
-
+    depth = discussion.levels(request.cookies.get(discussion.COOKIE))
+    view = await centered(id, depth, session["token"])
     return HTMLResponse(environment().get_template("status_detail.html")
-                        .render(status=response.json(),
-                                media_rows_limit=None,
-                                cards_full=True,
+                        .render(discussion=view, depth=depth, **(await page_context(request, session))))
+
+
+@router.get("/statuses/{id}/more", response_class=HTMLResponse)
+@requires_login
+async def more_fragment(request: Request, session, id: str, after: str, levels: str):
+    depth = discussion.levels(levels)
+    view = await centered(id, depth, session["token"], after)
+    return HTMLResponse(environment().get_template("discussion_more.html")
+                        .render(groups=view["groups"],
+                                next=view["next"],
+                                id=id,
+                                depth=depth,
                                 **(await page_context(request, session))))
 
 
-@router.get("/statuses/{id}/discussion", response_class=HTMLResponse)
+@router.get("/statuses/{id}/subtree", response_class=HTMLResponse)
 @requires_login
-async def discussion_page(request: Request, session, id: str):
-    response = await api_client().get(f"/api/profed/statuses/{id}/discussion", token=session["token"])
-    if response.status_code != 200:
-        logger.warning("fetching a discussion failed: %s %s", response.status_code, response.text)
-        raise HTTPException(status_code=response.status_code, detail="discussion not found")
-
-    return HTMLResponse(environment().get_template("discussion_page.html")
-                        .render(nodes=response.json(), focus=id, **(await page_context(request, session))))
+async def subtree_fragment(request: Request, session, id: str, level: int):
+    view = await centered(id,
+                          max(discussion.levels(request.cookies.get(discussion.COOKIE)) - level, 1),
+                          session["token"],
+                          "")
+    return HTMLResponse(environment().get_template("discussion_subtree.html")
+                        .render(replies=view["replies"],
+                                head=view["focus"]["parts"][0],
+                                count=view["focus"]["count"],
+                                rest=view["rest"],
+                                level=level,
+                                **(await page_context(request, session))))
 
 
 @router.delete("/statuses/{id}", response_class=HTMLResponse)
