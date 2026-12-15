@@ -112,6 +112,107 @@ async def test_a_full_buffer_is_written_without_waiting_for_the_end(store, pool)
         assert pool.calls == [("executemany", INSERT, [(number,) for number in range(BATCH)])]
 
 
+class SlowPool(FakePool):
+    def __init__(self):
+        super().__init__()
+        self.gate = asyncio.Event()
+
+    def acquire(self):
+        handed = super().acquire()
+        conn = self.handed_out[-1]
+        record = conn.executemany.side_effect
+
+        async def slow(sql, rows):
+            self.calls.append(("begin", sql))
+            if len(self.handed_out) == 1:
+                await self.gate.wait()
+            record(sql, rows)
+
+        conn.executemany = AsyncMock(side_effect=slow)
+        return handed
+
+
+@pytest.fixture
+def slow_pool():
+    return SlowPool()
+
+
+@pytest.fixture
+def slow_store(slow_pool):
+    return BaseStorage(slow_pool)
+
+
+async def released(pool):
+    await asyncio.sleep(.01)
+    pool.gate.set()
+
+
+async def two_full_buffers(store, pool):
+    async def first():
+        for number in range(BATCH):
+            await store.execute(INSERT, number)
+
+    async def second():
+        await asyncio.sleep(0)
+        for number in range(BATCH):
+            await store.execute(DELETE, number)
+
+    async with store.batched():
+        await asyncio.gather(first(), second(), released(pool))
+
+
+@pytest.mark.asyncio
+async def test_a_second_flush_waits_until_the_first_is_written(slow_store, slow_pool):
+    await two_full_buffers(slow_store, slow_pool)
+
+    assert [call[0] for call in slow_pool.calls] == ["begin", "executemany", "begin", "executemany"]
+
+
+@pytest.mark.asyncio
+async def test_flushes_write_in_the_order_the_statements_came(slow_store, slow_pool):
+    await two_full_buffers(slow_store, slow_pool)
+
+    assert [call[1] for call in slow_pool.calls if call[0] == "executemany"] == [INSERT, DELETE]
+
+
+@pytest.mark.asyncio
+async def test_a_flush_cancelled_while_it_waits_leaves_its_statements_to_the_next(slow_store, slow_pool):
+    async def first():
+        for number in range(BATCH):
+            await slow_store.execute(INSERT, number)
+
+    async def second():
+        for number in range(BATCH):
+            await slow_store.execute(DELETE, number)
+
+    async with slow_store.batched():
+        writing = asyncio.create_task(first())
+        await asyncio.sleep(0)
+        waiting = asyncio.create_task(second())
+        await asyncio.sleep(0)
+        waiting.cancel()
+        slow_pool.gate.set()
+        await asyncio.gather(writing, waiting, return_exceptions=True)
+
+    assert [call[1] for call in slow_pool.calls if call[0] == "executemany"] == [INSERT, DELETE]
+
+
+@pytest.mark.asyncio
+async def test_a_write_outside_a_batch_waits_for_the_batch_still_being_written(slow_store, slow_pool):
+    async def batch():
+        async with slow_store.batched():
+            await slow_store.execute(INSERT, 1)
+            await slow_store.execute(INSERT, 2)
+
+    async def live():
+        await asyncio.sleep(0)
+        await slow_store.execute(DELETE, 1)
+
+    await asyncio.gather(batch(), live(), released(slow_pool))
+
+    assert [call[:2] for call in slow_pool.calls] == [("begin", INSERT), ("executemany", INSERT), ("execute", DELETE)]
+
+
 @pytest.mark.asyncio
 async def test_nothing_is_read_out_of_a_buffer(store, pool):
     async with store.batched():

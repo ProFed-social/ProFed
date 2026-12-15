@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any, Optional
 import asyncpg
@@ -37,6 +38,7 @@ class BaseStorage:
         self._pool = pool
         self._buffered: list = []
         self._batching = 0
+        self._flushing = asyncio.Lock()
 
     @asynccontextmanager
     async def batched(self):
@@ -50,27 +52,23 @@ class BaseStorage:
                 await self.flush()
 
     async def flush(self) -> None:
-        pending, self._buffered = self._buffered, []
+        async with self._flushing:
+            pending, self._buffered = self._buffered, []
 
-        if not pending:
-            return
+            if not pending:
+                return
 
-        async with self._pool.acquire() as conn:
-            for sql, arguments in runs(pending):
-                if len(arguments) == 1:
-                    await conn.execute(sql, *arguments[0])
-                else:
-                    await conn.executemany(sql, arguments)
+            async with self._pool.acquire() as conn:
+                for sql, arguments in runs(pending):
+                    if len(arguments) == 1:
+                        await conn.execute(sql, *arguments[0])
+                    else:
+                        await conn.executemany(sql, arguments)
 
     async def execute(self, sql: str, *args: Any) -> None:
-        if self._batching == 0:
-            async with self._pool.acquire() as conn:
-                await conn.execute(sql, *args)
-            return
-
         self._buffered.append((sql, args))
 
-        if len(self._buffered) >= BATCH:
+        if self._batching == 0 or len(self._buffered) >= BATCH:
             await self.flush()
 
     async def write_row(self, sql: str, *args: Any) -> Optional[dict]:
