@@ -11,7 +11,7 @@
                    own_acct=own_acct,
                    href=None if part.id == selected else part | focus_href,
                    selected=part.id == selected,
-                   anchor=true,
+                   anchor=part.id != selected,
                    media_rows_limit=None if full else 2,
                    cards_full=full) }}
     {% endfor %}
@@ -24,7 +24,7 @@
                 cards_full=full,
                 quote=quote,
                 href=None if parts[0].id == selected else parts[0] | focus_href,
-                anchor=true) }}
+                anchor=parts[0].id != selected) }}
 {% endif %}
 {% endmacro %}
 {% macro subtree(count, target, cut=false, level=None) %}

@@ -650,8 +650,9 @@ body:has(.conversations-layout) .compose-open { display: none; }
   border-radius: 8px;
   background: var(--ground);
 }
-.thread .thread-part.selected { margin-left: calc(-1.4rem - 2px); padding-left: calc(1.4rem - 1px);
-                                border-left: 3px solid var(--accent); }
+.focus .thread-part.selected { margin-left: -.75rem; padding-left: calc(.75rem - 3px);
+                               border-left: 3px solid var(--accent); }
+.discussion .thread.multipart .thread-body { margin-left: 0; padding-left: 0; border-left: 0; }
 .part-quote { margin: -.1rem 0 .45rem; padding: .1rem .4rem; border-left: 2px solid var(--accent);
               color: var(--muted); font-size: .78rem; white-space: nowrap; overflow: hidden;
               text-overflow: ellipsis; }

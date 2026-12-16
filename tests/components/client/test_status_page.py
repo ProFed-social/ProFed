@@ -228,9 +228,9 @@ async def test_the_ancestors_stand_above_the_post_and_the_replies_below(monkeypa
                       descendants=[C4],
                       shaped=structure(unit(B3), [unit(A1, others=0)], [unit(C4, parent=B3)]))
 
-    assert body.index("Kleine Änderungen") < body.index('<div class="focus">') < body.index("post 3 by bob")
+    assert body.index("Kleine Änderungen") < body.index('<div class="focus"') < body.index("post 3 by bob")
     assert body.index("post 3 by bob") < body.index("post 4 by carol")
-    assert body.index('<ul class="ancestors">') < body.index('<div class="focus">')
+    assert body.index('<ul class="ancestors">') < body.index('<div class="focus"')
 
 
 async def test_every_post_but_the_one_in_the_center_leads_to_its_own_center(monkeypatch):
@@ -373,7 +373,7 @@ async def test_an_ancestor_with_answers_off_the_path_links_to_its_thread(monkeyp
                       ancestors=[A1, A2],
                       shaped=structure(unit(B3, quote=A1), [unit(A1, A2, others=2)]))
 
-    ancestors = body[body.index('<ul class="ancestors">'):body.index('<div class="focus">')]
+    ancestors = body[body.index('<ul class="ancestors">'):body.index('<div class="focus"')]
     assert '<a class="subtree" href="https://test.local/statuses/1#status-1"' in ancestors
     assert ">+ 2</a>" in ancestors
 
@@ -384,7 +384,7 @@ async def test_the_center_quotes_the_earlier_part_of_the_thread_above_it_answers
                       ancestors=[A1, A2],
                       shaped=structure(unit(B3, quote=A1), [unit(A1, A2, others=0)]))
 
-    assert body.index("post 2 by alice") < body.index('<div class="focus">') < body.index(
+    assert body.index("post 2 by alice") < body.index('<div class="focus"') < body.index(
         '<p class="part-quote">Kleine Änderungen sind der Kern.</p>') < body.index("post 3 by bob")
 
 
@@ -405,7 +405,7 @@ async def test_a_parent_that_is_not_loaded_is_a_bare_plus_to_the_original(monkey
 
     assert '<a class="subtree top" href="https://remote.example/notes/2"' in body
     assert ">+</a>" in body
-    assert body.index('class="subtree top"') < body.index('<div class="focus">')
+    assert body.index('class="subtree top"') < body.index('<div class="focus"')
 
 
 async def test_the_plus_on_top_asks_the_top_of_the_threads_above(monkeypatch):
@@ -427,10 +427,24 @@ async def test_the_chosen_part_of_a_thread_is_marked_in_the_center(monkeypatch):
 
     body = await page(monkeypatch, A2, descendants=[A1, third], shaped=structure(unit(A1, A2, third)))
 
-    assert opening_tag(body, 'id="status-2"')[0].startswith('<div class="thread-part entry selected"')
-    assert "data-href" not in opening_tag(body, 'id="status-2"')[0]
+    assert opening_tag(body, "thread-part entry selected") == ['<div class="thread-part entry selected">']
     assert opening_tag(body, 'id="status-1"')[0].startswith('<div class="thread-part entry"')
     assert '<ul class="ancestors">' not in body
+
+
+async def test_the_page_opens_at_the_start_of_the_thread_in_the_center(monkeypatch):
+    third = post("6", "alice", "2")
+
+    body = await page(monkeypatch, third, descendants=[A1, A2], shaped=structure(unit(A1, A2, third)))
+
+    assert opening_tag(body, 'id="status-6"') == ['<div class="focus" id="status-6">']
+    assert body.index('id="status-6"') < body.index("Kleine Änderungen")
+
+
+async def test_the_page_opens_at_a_single_post_in_the_center(monkeypatch):
+    body = await page(monkeypatch, B3, ancestors=[A1], shaped=structure(unit(B3), [unit(A1, others=0)]))
+
+    assert opening_tag(body, 'id="status-3"') == ['<div class="focus" id="status-3">']
 
 
 async def test_a_reply_to_an_earlier_part_quotes_the_part(monkeypatch):
@@ -542,6 +556,28 @@ def test_the_width_rule_sets_the_levels_and_hides_what_does_not_fit_in_one_place
         assert f"main.column > * {{ --tree-levels: {levels}; }}" in rules
         assert f'.tree-replies[data-depth="{levels + 1}"] {{ display: none; }}' in rules
         assert f'.tree-replies[data-depth="{levels + 1}"] ~ .subtree.cut {{ display: inline-flex; }}' in rules
+
+
+def declarations(selector):
+    [found] = re.findall(r"^" + re.escape(selector) + r" \{([^}]*)\}",
+                         STYLE_CSS.read_text(encoding="utf-8"),
+                         re.MULTILINE)
+    return {name.strip(): value.strip()
+            for name, value in (item.split(":", 1) for item in found.split(";") if item.strip())}
+
+
+def test_a_thread_in_the_discussion_takes_no_level_of_its_own():
+    flat = {"margin-left": "0", "padding-left": "0", "border-left": "0"}
+
+    assert declarations(".discussion .thread.multipart .thread-body") == flat
+
+
+def test_the_chosen_part_is_marked_at_the_edge_of_the_center():
+    inset = declarations(".focus")["padding"].split()[1]
+
+    assert declarations(".focus .thread-part.selected") == {"margin-left": f"-{inset}",
+                                                            "padding-left": f"calc({inset} - 3px)",
+                                                            "border-left": "3px solid var(--accent)"}
 
 
 def test_a_header_wraps_instead_of_running_over():

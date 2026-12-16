@@ -17,7 +17,7 @@
     {% endfor %}
   </ul>
   {% endif %}
-  <div class="focus">
+  <div class="focus" id="status-{{ discussion.focus.selected }}">
     {{ unit(discussion.focus.parts,
             own_acct=current_acct,
             selected=discussion.focus.selected,
