@@ -17,7 +17,8 @@ def _record_initializers(monkeypatch):
     monkeypatch.setattr(c2s.statuses_compressor, "start", lambda config: None)
     monkeypatch.setattr(c2s.statuses_sweeper, "start", lambda config: None)
     monkeypatch.setattr(c2s, "init_media_storage", AsyncMock())
-    monkeypatch.setattr(c2s.oauth, "init", AsyncMock())
+    monkeypatch.setattr(c2s.oauth, "init", AsyncMock(side_effect=lambda config: awaited.append("c2s_oauth")))
+    monkeypatch.setattr(c2s.oauth, "init_tokens", AsyncMock(side_effect=lambda: awaited.append("c2s_oauth_tokens")))
     monkeypatch.setattr(c2s.v1, "init", AsyncMock())
     monkeypatch.setattr(c2s.v2, "init", AsyncMock())
 
@@ -83,6 +84,21 @@ async def test_the_accounts_router_brings_the_actors_projection(monkeypatch):
     await c2s.init({}, ["v1_search", "v2_search", "v1_media", "v2_media", "oauth"])
 
     assert "c2s_actor" in awaited
+
+
+async def test_a_node_without_the_login_still_knows_the_tokens(monkeypatch):
+    awaited = _record_initializers(monkeypatch)
+    await c2s.init({}, ["oauth"])
+
+    assert "c2s_oauth_tokens" in awaited
+    assert "c2s_oauth" not in awaited
+
+
+async def test_a_node_with_the_login_knows_the_tokens_too(monkeypatch):
+    awaited = _record_initializers(monkeypatch)
+    await c2s.init({}, [])
+
+    assert {"c2s_oauth_tokens", "c2s_oauth"} <= set(awaited)
 
 
 async def test_the_initializer_hands_the_config_to_the_projection(monkeypatch):

@@ -3,15 +3,11 @@
 
 import time
 import secrets
-from typing import Optional
 from urllib.parse import urlencode
 from profed.core.message_bus import message_bus
-from profed.topics import oauth_tokens
 from profed.http.client import HttpClient
-from ..shared.oidc import _fetch_oidc_config
+from .provider import configuration
 
-_oidc_config: Optional[dict] = None
-_jwks: Optional[dict] = None
 CODE_TTL = 600
 
 
@@ -20,7 +16,7 @@ async def authorization_url(issuer: str,
                             callback_url: str,
                             state: str,
                             scope: str = "openid profile email") -> str:
-    oidc_config = await _fetch_oidc_config(issuer)
+    oidc_config = await configuration(issuer)
     params = urlencode({"client_id": client_id,
                         "redirect_uri": callback_url,
                         "response_type": "code",
@@ -30,12 +26,8 @@ async def authorization_url(issuer: str,
     return f"{oidc_config['authorization_endpoint']}?{params}"
 
 
-async def exchange_code(issuer: str,
-                        nc_client_id: str,
-                        nc_client_secret: str,
-                        callback_url: str,
-                        code: str) -> dict:
-    oidc_config = await _fetch_oidc_config(issuer)
+async def exchange_code(issuer: str, nc_client_id: str, nc_client_secret: str, callback_url: str, code: str) -> dict:
+    oidc_config = await configuration(issuer)
 
     return (await HttpClient().post(oidc_config["token_endpoint"],
                                     data={"grant_type":    "authorization_code",
@@ -45,9 +37,7 @@ async def exchange_code(issuer: str,
                                           "client_secret":  nc_client_secret})).json()
 
 
-async def issue_code(client_id: str,
-                     username: str,
-                     id_token: str) -> str:
+async def issue_code(client_id: str, username: str, id_token: str) -> str:
     code = secrets.token_urlsafe(32)
 
     async with message_bus().topic("oauth_codes").publish() as publish:
@@ -69,10 +59,7 @@ async def issue_token(client_id: str, username: str) -> str:
     token = secrets.token_urlsafe(32)
 
     async with message_bus().topic("oauth_tokens").publish() as publish:
-        await publish(event_type="issued",
-                      object_id=token,
-                      payload={"username": username,
-                               "client_id": client_id})
+        await publish(event_type="issued", object_id=token, payload={"username": username, "client_id": client_id})
 
     return token
 

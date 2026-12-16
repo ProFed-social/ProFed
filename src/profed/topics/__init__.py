@@ -22,6 +22,7 @@ from profed.topics import (account_resolution_topic,
                            oauth_apps_topic,
                            oauth_codes_topic,
                            oauth_tokens_topic,
+                           oidc_provider_topic,
                            person_topic,
                            preferences_topic,
                            raw_activities_topic,
@@ -56,6 +57,7 @@ media = media_topic.topic
 oauth_apps = oauth_apps_topic.topic
 oauth_codes = oauth_codes_topic.topic
 oauth_tokens = oauth_tokens_topic.topic
+oidc_provider = oidc_provider_topic.topic
 person = person_topic.topic
 preferences = preferences_topic.topic
 raw_activities = raw_activities_topic.topic
@@ -91,6 +93,7 @@ def names():
             oauth_apps["name"],
             oauth_codes["name"],
             oauth_tokens["name"],
+            oidc_provider["name"],
             person["name"],
             preferences["name"],
             raw_activities["name"],

@@ -6,28 +6,27 @@ import secrets
 from urllib.parse import urlencode
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
+from profed.core.key_value_store import key_value_store
 from .projection import get_app, get_code, get_token, register_token
-from .service import (authorization_url,
-                      exchange_code,
-                      issue_code,
-                      consume_code,
-                      issue_token,
-                      revoke_token)
-from ..shared.oidc import validate_token, set_oidc_issuer
+from .service import authorization_url, exchange_code, issue_code, consume_code, issue_token, revoke_token
+from .provider import claims_of
 
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+STATE_TTL = 600
 
 _config: dict = {}
-_pending: dict[str, tuple[str, str, str]] = {}
 
 
 def init(config: dict) -> None:
     global _config
     _config = config
-    set_oidc_issuer(config.get("oidc_issuer", ""))
+
+
+def state_key(state: str) -> str:
+    return f"api:oauth:state:{state}"
 
 
 @router.get("/oauth/authorize")
@@ -47,27 +46,30 @@ async def authorize(response_type: str = Query(),
         raise HTTPException(status_code=400, detail="invalid_redirect_uri")
 
     nc_state = secrets.token_urlsafe(16)
-    _pending[nc_state] = (client_id, redirect_uri, state)
 
     try:
-        return RedirectResponse(await authorization_url(issuer=_config["oidc_issuer"],
-                                                        client_id=_config["oidc_client_id"],
-                                                        callback_url=_config["oidc_callback_url"],
-                                                        state=nc_state))
+        location = await authorization_url(issuer=_config["oidc_issuer"],
+                                           client_id=_config["oidc_client_id"],
+                                           callback_url=_config["oidc_callback_url"],
+                                           state=nc_state)
     except Exception:
         logger.warning("reaching the identity provider failed", exc_info=True)
-        _pending.pop(nc_state, None)
         raise HTTPException(status_code=503, detail="identity_provider_unavailable")
+
+    await key_value_store().set(state_key(nc_state),
+                                {"client_id": client_id, "redirect_uri": redirect_uri, "state": state},
+                                STATE_TTL)
+    return RedirectResponse(location)
 
 
 @router.get("/oauth/callback")
-async def callback(code: str = Query(),
-                    state: str = Query()):
-    pending = _pending.pop(state, None)
+async def callback(code: str = Query(), state: str = Query()):
+    pending = await key_value_store().get(state_key(state))
     if pending is None:
         raise HTTPException(status_code=400, detail="invalid_state")
 
-    client_id, redirect_uri, original_state = pending
+    await key_value_store().delete(state_key(state))
+    client_id, redirect_uri, original_state = pending["client_id"], pending["redirect_uri"], pending["state"]
     try:
         tokens = await exchange_code(issuer=_config["oidc_issuer"],
                                      nc_client_id=_config["oidc_client_id"],
@@ -81,7 +83,7 @@ async def callback(code: str = Query(),
     if not id_token:
         raise HTTPException(status_code=502, detail="no_id_token")
 
-    claims = await validate_token(_config["oidc_issuer"], id_token)
+    claims = await claims_of(_config["oidc_issuer"], _config["oidc_client_id"], id_token)
     if claims is None:
         raise HTTPException(status_code=502, detail="invalid_token")
 
@@ -95,9 +97,9 @@ async def callback(code: str = Query(),
 @router.post("/oauth/token")
 async def token(request: Request):
     form = await request.form()
-    grant_type    = form.get("grant_type")
-    code          = form.get("code")
-    client_id     = form.get("client_id")
+    grant_type = form.get("grant_type")
+    code = form.get("code")
+    client_id = form.get("client_id")
     client_secret = form.get("client_secret")
 
     if grant_type != "authorization_code":
@@ -115,14 +117,12 @@ async def token(request: Request):
     access_token = await issue_token(client_id, entry["username"])
     register_token(access_token, entry["username"], client_id)
 
-    return {"access_token": access_token,
-            "token_type":   "Bearer",
-            "scope":        app["scopes"]}
+    return {"access_token": access_token, "token_type": "Bearer", "scope": app["scopes"]}
 
 
 @router.post("/oauth/revoke")
 async def revoke(request: Request):
-    form  = await request.form()
+    form = await request.form()
     token = form.get("token")
 
     if token and get_token(token) is not None:

@@ -3,7 +3,7 @@
 
 import asyncio
 import logging
-from typing import Optional, Dict, Callable, Awaitable, Tuple, Any
+from typing import Optional, Dict, Callable, Awaitable, Coroutine, Tuple, Any
 from profed.core.message_bus import message_bus, TICK, CatchUp
 from profed.core.message_bus.source_key import source_key
 
@@ -68,6 +68,9 @@ with_emitted_at = _EventHandlerSignature(include_emitted_at=True)
 with_sequence_id = _EventHandlerSignature(include_sequence_id=True)
 
 
+Runner = Callable[[], Coroutine[Any, Any, None]]
+
+
 def build_projection(topic: Dict,
                      init: Callable[[], Awaitable[None]],
                      on_message_type: Dict[str, Callable[..., Awaitable[None]]],
@@ -75,7 +78,7 @@ def build_projection(topic: Dict,
                      verify_event: Optional[Callable[[str, Dict], bool]] = None,
                      verify_snapshot_item: Optional[Callable[[Dict], bool]] = None,
                      event_handler_signature: _EventHandlerSignature = standard) \
-        -> Tuple[Callable[[], Awaitable[None]], Callable[[], Awaitable[None]], Callable[[int], None]]:
+        -> Tuple[Runner, Runner, Callable[[int], None]]:
     verify_event = (verify_event if verify_event is not None else lambda et, p: True)
     verify_snapshot_item = (verify_snapshot_item if verify_snapshot_item is not None else lambda i: True)
     last_seen = 0
@@ -141,6 +144,7 @@ def build_projection(topic: Dict,
                 await on_snapshot_item(item)
 
         catch_up = CatchUp()
+
         async def _drain():
             nonlocal last_seen
 

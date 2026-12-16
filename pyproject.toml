@@ -12,6 +12,8 @@ authors = [
 dependencies = [
     "asyncpg>=0.29",
     "fastapi",
+    "pydantic>=2",
+    "starlette",
     "jinja2>=3.1",
     "uvicorn",
     "authlib>=1.3",

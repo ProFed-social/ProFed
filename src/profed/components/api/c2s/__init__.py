@@ -23,6 +23,8 @@ from . import oauth
 from . import v1, v2, profed
 from .router import mount_routers
 
+__all__ = ["init", "mount_routers"]
+
 
 def _projection_initializer(projection, handle_events, name):
     async def _init(config: dict):
@@ -135,6 +137,7 @@ async def init(config: dict, deactivate: List[str]) -> None:
                               _media_projection_initializer(media_projection, media_projection.handle_events))]:
         if any(r not in deactivate for r in routers):
             await init_fn(config)
+    await oauth.init_tokens()
     if "oauth" not in deactivate:
         await oauth.init(config)
     await v1.init(config, v1_deactivate)
