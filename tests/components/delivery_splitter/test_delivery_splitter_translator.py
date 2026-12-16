@@ -142,8 +142,7 @@ def test_follow_target_of_dict_is_none():
 
 
 def test_directed_recipients_is_the_target_url():
-    result = translator._directed_recipients(translator._accept_target,
-                                             {"object": {"actor": "https://r.example/bob"}})
+    result = translator._directed_recipients(translator._accept_target, {"object": {"actor": "https://r.example/bob"}})
 
     assert result == {"https://r.example/bob"}
 
@@ -339,10 +338,7 @@ async def test_create_of_a_direct_note_does_not_query_the_followers(fake_bus, fa
 async def test_create_of_an_unlisted_note_reaches_the_followers(fake_bus, fake_storage):
     with patch.object(translator, "recipients_at", AsyncMock(return_value={"bob@remote.example"})), \
          patch.object(translator, "actor_url_from_username", return_value="https://example.com/actors/alice"):
-        await translator._create("Create",
-                                 "https://example.com/act/1",
-                                 _payload(to=[], cc=[PUBLIC]),
-                                 AT)
+        await translator._create("Create", "https://example.com/act/1", _payload(to=[], cc=[PUBLIC]), AT)
 
     queued = {p["object_id"].split("|", 1)[1] for p in fake_bus.topic("deliveries").published}
     assert queued == {"bob@remote.example"}
@@ -375,9 +371,7 @@ async def test_update_of_a_direct_note_keeps_the_stored_recipients(fake_bus, fak
 
 
 def test_audience_collects_to_and_cc_from_activity_and_object():
-    activity = {"to": ["https://a/1"],
-                "cc": ["https://a/2"],
-                "object": {"to": ["https://o/1"], "cc": ["https://o/2"]}}
+    activity = {"to": ["https://a/1"], "cc": ["https://a/2"], "object": {"to": ["https://o/1"], "cc": ["https://o/2"]}}
 
     assert translator._audience(activity) == {"https://a/1", "https://a/2", "https://o/1", "https://o/2"}
 
@@ -455,12 +449,27 @@ async def test_an_undone_like_goes_to_the_addressed_author(fake_bus, fake_storag
     assert {message["object_id"].split("|")[1] for message in published} == {"https://r.example/bob"}
 
 
-def test_the_addressed_target_is_the_first_recipient():
-    assert translator._addressed_target({"to": ["https://r.example/bob"]}) == "https://r.example/bob"
+@pytest.mark.asyncio
+async def test_a_boost_reaches_the_named_actors_but_not_the_public_collection(fake_bus, fake_storage):
+    payload = {"username": "alice",
+               "activity": {"actor": "https://example.com/actors/alice",
+                            "object": "https://r.example/notes/7",
+                            "to": [PUBLIC],
+                            "cc": [PUBLIC, "https://example.com/actors/alice/followers", "https://r.example/bob"]}}
+    with patch.object(translator, "recipients_at", AsyncMock(return_value=set())), \
+         patch.object(translator, "actor_url_from_username", return_value="https://example.com/actors/alice"):
+        await translator._announce("Announce", "https://example.com/actors/alice#announce/1", payload, AT)
+
+    published = fake_bus.topic("deliveries").published
+    assert {message["object_id"].split("|")[1] for message in published} == {"https://r.example/bob"}
 
 
-def test_an_unaddressed_activity_has_no_target():
-    assert translator._addressed_target({}) is None
+def test_the_sole_addressee_is_the_one_actor_in_to():
+    assert translator.sole_addressee({"to": ["https://r.example/bob"]}) == "https://r.example/bob"
+
+
+def test_an_unaddressed_activity_has_no_sole_addressee():
+    assert translator.sole_addressee({}) is None
 
 
 async def test_a_like_from_the_activities_topic_is_delivered(fake_bus, fake_storage):

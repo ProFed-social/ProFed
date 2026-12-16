@@ -1,13 +1,12 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import pytest
 from unittest.mock import AsyncMock, patch
 from profed.core import message_bus
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from profed.core.config import config, raw
+from _fakes import configured
 from profed.identity import account_id
 from profed.models.mastodon import Account, Status
 from profed.components.api.c2s.v1.accounts import router as accounts_module
@@ -15,23 +14,6 @@ from profed.components.api.c2s.shared.auth import current_user, current_user_opt
 from profed.core.message_bus.source_key import source_key
 
 from _fakes import FakeMessageBus
-
-
-class Cfg:
-    def __init__(self, cfg):
-        raw.paths = []
-        raw.argv = [""] + [f"--{s}.{k}={v}"
-                            for s, d in cfg.items()
-                            for k, v in d.items()]
-        os.environ = {k: v for k, v in os.environ.items()
-                      if not k.startswith("PROFED_")}
-
-    def __enter__(self):
-        config.reset()
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        if exc_type:
-            raise exc_val
 
 
 CLAIMS = {"preferred_username": "alice", "sub": "alice"}
@@ -70,7 +52,7 @@ def anon_client():
 
 
 def test_verify_credentials_returns_account(client):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.credential_account",
                    new=AsyncMock(return_value=LOCAL_ACCOUNT)):
             response = client.get("/accounts/verify_credentials")
@@ -84,7 +66,7 @@ def test_verify_credentials_returns_account(client):
 
 
 def test_verify_credentials_unknown_actor_returns_404(client):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.credential_account", new=AsyncMock(return_value=None)):
             response = client.get("/accounts/verify_credentials")
     assert response.status_code == 404
@@ -104,7 +86,7 @@ ROW = {"account_id": 123456,
 def test_follow_by_numeric_id_publishes_events(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -125,7 +107,7 @@ def test_follow_by_numeric_id_publishes_events(client):
 def test_follow_publishes_followers_requested(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -142,7 +124,7 @@ def test_follow_publishes_followers_requested(client):
 
 
 def test_follow_unknown_account_returns_404(client):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=None)):
             response = client.post("/accounts/999999/follow")
 
@@ -162,7 +144,7 @@ def _relationships_storage(flags):
 
 
 def test_relationships_not_following(client):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.follows_storage", _relationships_storage(FLAGS_NONE)):
             response = client.get("/accounts/relationships?id[]=42")
 
@@ -180,7 +162,7 @@ def test_relationships_not_following(client):
 
 
 def test_relationships_follow_requested(client):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
                    _relationships_storage(FLAGS_REQUESTED)):
             response = client.get("/accounts/relationships?id[]=42")
@@ -192,7 +174,7 @@ def test_relationships_follow_requested(client):
 
 
 def test_relationships_following(client):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
                    _relationships_storage(FLAGS_FOLLOWING)):
             response = client.get("/accounts/relationships?id[]=42")
@@ -204,7 +186,7 @@ def test_relationships_following(client):
 
 
 def test_relationships_followed_by(client):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
                    _relationships_storage(FLAGS_FOLLOWED_BY)):
             response = client.get("/accounts/relationships?id[]=42")
@@ -221,7 +203,7 @@ def test_follow_requests_returns_pending_accounts(client):
                                                        "follower_id": 123456,
                                                        "follow_activity_id": None}])
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.follows_storage", AsyncMock(return_value=follows)), \
              patch("profed.components.api.c2s.v1.accounts.router.lookup_by_acct",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
@@ -241,7 +223,7 @@ def test_authorize_publishes_accepted_and_federates(client):
     follows = AsyncMock()
     follows.get = AsyncMock(return_value={"follow_activity_id": "https://remote.example/follows/1"})
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.lookup_by_id",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -264,7 +246,7 @@ def test_reject_publishes_rejected_and_federates(client):
     follows = AsyncMock()
     follows.get = AsyncMock(return_value={"follow_activity_id": "https://remote.example/follows/1"})
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.lookup_by_id",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -283,7 +265,7 @@ def test_reject_publishes_rejected_and_federates(client):
 def test_follow_publishes_follow_activity_id_consistently(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -299,10 +281,10 @@ def test_follow_publishes_follow_activity_id_consistently(client):
     assert activities_events[0]["object_id"] == follow_id
 
 
-FOLLOWING_WITH_ACTIVITY_ID = {"account_id":         123456,
-                               "following_user":     "alice",
-                               "accepted":           False,
-                               "follow_activity_id": "https://example.com/actors/alice#follows/test-uuid"}
+FOLLOWING_WITH_ACTIVITY_ID = {"account_id": 123456,
+                              "following_user": "alice",
+                              "accepted": False,
+                              "follow_activity_id": "https://example.com/actors/alice#follows/test-uuid"}
 
 
 def _mock_storage_with(row):
@@ -314,7 +296,7 @@ def _mock_storage_with(row):
 def test_unfollow_returns_relationship(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -333,7 +315,7 @@ def test_unfollow_returns_relationship(client):
 def test_unfollow_publishes_followers_deleted(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -349,10 +331,11 @@ def test_unfollow_publishes_followers_deleted(client):
     assert events[0]["event_type"] == "deleted"
     assert events[0]["object_id"] == "https://example.com/actors/alice|" + ROW["actor_url"]
 
+
 def test_unfollow_publishes_undo_follow_with_correct_follow_id(client):
     fake_bus = FakeMessageBus()
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -368,7 +351,7 @@ def test_unfollow_publishes_undo_follow_with_correct_follow_id(client):
     assert len(events) == 1
     assert events[0]["event_type"] == "Undo"
     activity = events[0]["payload"]["activity"]
-    assert activity["actor"]      == "https://example.com/actors/alice"
+    assert activity["actor"] == "https://example.com/actors/alice"
     obj = activity["object"]
     assert obj["type"] == "Follow"
     assert obj["id"] == FOLLOWING_WITH_ACTIVITY_ID["follow_activity_id"]
@@ -380,7 +363,7 @@ def test_unfollow_without_follow_activity_id_uses_fallback_id(client):
     fake_bus = FakeMessageBus()
     following_no_id = {**FOLLOWING_WITH_ACTIVITY_ID, "follow_activity_id": None}
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW["actor_data"],
                                                              acct=ROW["acct"],
@@ -398,7 +381,7 @@ def test_unfollow_without_follow_activity_id_uses_fallback_id(client):
 
 
 def test_unfollow_unknown_account_returns_404(client):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=None)):
             response = client.post("/accounts/999999/unfollow")
 
@@ -432,9 +415,9 @@ def test_lookup_returns_account(client):
 
     assert response.status_code == 200
     data = response.json()
-    assert data["id"]       == account_id(ROW_FULL["acct"])
+    assert data["id"] == account_id(ROW_FULL["acct"])
     assert data["username"] == "bob"
-    assert data["acct"]     == "bob@remote.example"
+    assert data["acct"] == "bob@remote.example"
 
 
 LOCAL_ROW = {"account_id": 7,
@@ -459,7 +442,7 @@ def _follows_count_storage(followers, following):
 
 
 def test_lookup_local_account_includes_counts(client):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(LOCAL_ROW["actor_data"],
                                                              acct=LOCAL_ROW["acct"],
@@ -477,7 +460,7 @@ def test_lookup_local_account_includes_counts(client):
 
 
 def test_lookup_remote_account_keeps_zero_counts(client):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW_FULL["actor_data"],
                                                              acct=ROW_FULL["acct"],
@@ -537,7 +520,7 @@ def test_account_followers_returns_accounts(client):
 
     assert response.status_code == 200
     data = response.json()
-    assert len(data)           == 1
+    assert len(data) == 1
     assert data[0]["username"] == "alice"
 
 
@@ -584,8 +567,8 @@ def test_account_following_returns_accounts_for_known_user(client):
 
     assert response.status_code == 200
     data = response.json()
-    assert len(data)           == 1
-    assert data[0]["id"]       == account_id(ROW_FOLLOWING["acct"])
+    assert len(data) == 1
+    assert data[0]["id"] == account_id(ROW_FOLLOWING["acct"])
     assert data[0]["username"] == "alice"
 
 
@@ -720,7 +703,7 @@ def test_account_statuses_anonymous_returns_list(anon_client):
                       reaction_stats=AsyncMock(return_value={}),
                       reaction_breakdown=AsyncMock(return_value={}),
                       cards_for=AsyncMock(return_value={}))
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=Account.from_actor(ROW_FULL["actor_data"],
                                                              acct=ROW_FULL["acct"],
@@ -758,7 +741,7 @@ def test_account_statuses_returns_rendered_statuses(fake_bus, anon_client):
                       reaction_breakdown=AsyncMock(return_value={}),
                       cards_for=AsyncMock(return_value={}))
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=account)), \
              patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)), \
              patch("profed.components.api.c2s.shared.statuses.service.cached_multiple",
@@ -780,7 +763,7 @@ def test_lookup_returns_resume(anon_client):
                       url="https://remote.example/actors/bob",
                       resume={"skills": [{"name": "Python"}]})
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.lookup_by_acct", new=AsyncMock(return_value=account)):
             response = anon_client.get("/accounts/lookup?acct=bob@remote.example")
 
@@ -792,7 +775,7 @@ def test_verify_credentials_sanitises_note_but_keeps_source_raw(client):
         "note":   "<p>rendered</p><script>evil</script>",
         "source": {"note": "raw <b>markup</b> the user typed", "privacy": "public"}})
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router.credential_account",
                    new=AsyncMock(return_value=account)):
             response = client.get("/accounts/verify_credentials")
@@ -815,7 +798,7 @@ def test_account_statuses_are_looked_up_by_the_actor_url(anon_client):
                       reaction_breakdown=AsyncMock(return_value={}),
                       cards_for=AsyncMock(return_value={}))
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=account)), \
              patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)):
             anon_client.get("/accounts/123456/statuses")
@@ -837,7 +820,7 @@ def _profile_store(rows):
 def test_the_profile_hands_the_cursor_to_the_storage(anon_client, fake_bus):
     store = _profile_store([])
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=_remote_account())), \
              patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)):
@@ -849,7 +832,7 @@ def test_the_profile_hands_the_cursor_to_the_storage(anon_client, fake_bus):
 def test_the_profile_without_a_cursor_asks_for_the_front(anon_client, fake_bus):
     store = _profile_store([])
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=_remote_account())), \
              patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)):
@@ -866,7 +849,7 @@ def _remote_account():
 
 
 def test_a_follow_edge_uses_the_actor_url(client, fake_bus):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=_remote_account())), \
              patch.object(message_bus, "_instance", fake_bus):
@@ -877,7 +860,7 @@ def test_a_follow_edge_uses_the_actor_url(client, fake_bus):
 
 
 def test_a_follow_activity_targets_the_actor_url(client, fake_bus):
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=_remote_account())), \
              patch.object(message_bus, "_instance", fake_bus):
@@ -894,7 +877,7 @@ def test_the_profile_is_read_on_behalf_of_the_logged_in_user(fake_bus):
     app.dependency_overrides[current_user_optional] = lambda: CLAIMS
     store = _profile_store([])
 
-    with Cfg({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
         with patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
                    AsyncMock(return_value=_remote_account())), \
              patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)):

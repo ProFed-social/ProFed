@@ -3,27 +3,9 @@
 
 import pytest
 from unittest.mock import AsyncMock, patch
-import os
 from datetime import datetime, timezone
-from profed.core.config import config as profed_config, raw
+from _fakes import configured
 from profed.components.api.c2s.shared.statuses import hidden, service
-
-
-class Cfg:
-    def __init__(self, cfg):
-        raw.paths = []
-        raw.argv = [""] + [f"--{s}.{k}={v}"
-                           for s, d in cfg.items()
-                           for k, v in d.items()]
-        os.environ = {k: v for k, v in os.environ.items()
-                      if not k.startswith("PROFED_")}
-
-    def __enter__(self):
-        profed_config.reset()
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        if exc_type:
-            raise exc_val
 
 
 def _row(status, actor="https://x/actors/alice", url="https://x/notes/5"):
@@ -312,7 +294,7 @@ async def test_make_statuses_carries_the_breakdown_under_pleroma(fake_bus):
                    reaction_breakdown=AsyncMock(return_value={"https://x/notes/5": [_counted("🎉", 2, True)]}))
     cached, storage = _patches(store)
 
-    with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
+    with cached, storage, configured({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
         result = await service.make_statuses([_row({"id": "5"})], "https://x/actors/me")
 
     assert result[0].pleroma["emoji_reactions"] == [{"name": "🎉", "count": 2, "me": True}]
@@ -455,7 +437,7 @@ async def test_a_status_carries_the_card_of_its_link(fake_bus):
                    cards_for=AsyncMock(return_value={"https://x/notes/5": [card]}))
     cached, storage = _patches(store)
 
-    with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
+    with cached, storage, configured({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
         result = await service.make_statuses([_row({"id": "5"})])
 
     assert result[0].card is not None
@@ -470,7 +452,7 @@ async def test_every_link_of_a_status_carries_its_own_card(fake_bus):
                    cards_for=AsyncMock(return_value={"https://x/notes/5": cards}))
     cached, storage = _patches(store)
 
-    with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
+    with cached, storage, configured({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
         result = await service.make_statuses([_row({"id": "5"})])
 
     assert [entry["title"] for entry in result[0].profed["cards"]] == ["A", "B"]
@@ -484,7 +466,7 @@ async def test_the_mastodon_card_is_the_one_of_the_first_link(fake_bus):
                    cards_for=AsyncMock(return_value={"https://x/notes/5": cards}))
     cached, storage = _patches(store)
 
-    with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
+    with cached, storage, configured({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
         result = await service.make_statuses([_row({"id": "5"})])
 
     assert result[0].card["title"] == "A"
@@ -494,7 +476,7 @@ async def test_the_mastodon_card_is_the_one_of_the_first_link(fake_bus):
 async def test_a_status_without_a_card_carries_none(fake_bus):
     cached, storage = _patches(_store(mastodon_ids_for=AsyncMock(return_value={})))
 
-    with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
+    with cached, storage, configured({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
         result = await service.make_statuses([_row({"id": "5"})])
 
     assert result[0].card is None
@@ -506,7 +488,7 @@ async def test_the_cards_are_asked_for_once_for_every_content_url(fake_bus):
     store = _store(mastodon_ids_for=AsyncMock(return_value={}))
     cached, storage = _patches(store)
 
-    with cached, storage, Cfg({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
+    with cached, storage, configured({"profed": {"run": "api"}, "api": {"default_reaction_emoji": "❤️"}}):
         await service.make_statuses([_row({"id": "5"}), _row({"id": "6"}, url="https://x/notes/6")])
 
     assert sorted(store.cards_for.await_args.args[0]) == ["https://x/notes/5", "https://x/notes/6"]

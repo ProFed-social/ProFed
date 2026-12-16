@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-_PUBLIC = "https://www.w3.org/ns/activitystreams#Public"
+from profed.models.activity_pub.vocabulary import public_collection
 
 _ACTOR_OBJECT_VERBS = ("Follow", "Block", "Accept", "Reject", "Undo")
 
@@ -16,7 +16,7 @@ def _audience(part: dict):
     return (url
             for key in ("to", "cc")
             for url in (part.get(key) or [])
-            if url != _PUBLIC and not url.endswith("/followers"))
+            if url != public_collection() and not url.endswith("/followers"))
 
 
 def _mention_hrefs(part: dict):

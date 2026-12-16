@@ -3,7 +3,7 @@
 
 from datetime import datetime
 from typing import Optional, Dict
-from profed.federation.audience import recipients_of, visibility_of
+from profed.models.activity_pub.audience import recipients_of, visibility_of
 from profed.identity import status_id
 from profed.links import link_urls
 from profed.models.activity_pub.activity_streams import ActivityStreamsObject
@@ -11,21 +11,13 @@ from profed.models.mastodon import Status
 from profed.topics.common import StatusEvent, validate_payload, validate_verb
 
 
-STATUS_VERBS = {"Create",
-                "Update",
-                "Delete",
-                "Announce",
-                "Like"}
+STATUS_VERBS = {"Create", "Update", "Delete", "Announce", "Like"}
 
 _KEYED_BY_ACTIVITY = {"Announce", "Like"}
 
 _UNDOABLE_TYPES = {"Announce", "Like", "EmojiReact"}
 
-_ACTOR_TYPES = {"Person",
-                "Service",
-                "Group",
-                "Organization",
-                "Application"}
+_ACTOR_TYPES = {"Person", "Service", "Group", "Organization", "Application"}
 
 
 def validate_statuses_event(event_type: str, payload: Dict) -> Optional[Dict]:
@@ -127,7 +119,5 @@ def undo_event(event_type: str, object_id: str, payload: dict) -> dict | None:
             None)
 
 
-topic = {"name": "statuses",
-         "validate": validate_statuses_event,
-         "snapshot_validate": validate_statuses_snapshot_item}
+topic = {"name": "statuses", "validate": validate_statuses_event, "snapshot_validate": validate_statuses_snapshot_item}
 

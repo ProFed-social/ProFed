@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from typing import Any
 
 from .media_object import MediaKind
+from .activity_pub.vocabulary import public_collection
 from .resume import Resume
 from profed.identity import account_id, heuristic_acct
 from profed.sanitize import sanitize_html, strip_tags
@@ -43,7 +44,7 @@ class Account(BaseModel):
     def from_actor(cls, actor: dict, *, acct: str, uri: str, url: str, created_at=None) -> "Account":
         username = acct.split("@")[0]
 
-        icon  = actor.get("icon", {}).get("url") if isinstance(actor.get("icon"), dict) else None
+        icon = actor.get("icon", {}).get("url") if isinstance(actor.get("icon"), dict) else None
         image = actor.get("image", {}).get("url") if isinstance(actor.get("image"), dict) else None
         resume = actor.get("resume")
 
@@ -104,10 +105,10 @@ def tags_from_tag(tag: list) -> list[dict]:
 def property_value_fields(attachment) -> list[dict]:
     return [{"name": item["name"], "value": item["value"], "verified_at": None}
             for item in (attachment or [])
-            if isinstance(item, dict) and
-               item.get("type") == "PropertyValue" and
-               item.get("name") and
-               item.get("value")]
+            if (isinstance(item, dict) and
+                item.get("type") == "PropertyValue" and
+                item.get("name") and
+                item.get("value"))]
 
 
 def _href(value) -> str | None:
@@ -124,20 +125,17 @@ def _href(value) -> str | None:
     return None
 
 
-_PUBLIC = "https://www.w3.org/ns/activitystreams#Public"
-
-
 def _visibility(obj: dict, activity: dict, mentions: list[dict]) -> str:
     def as_list(value) -> list:
         return value if isinstance(value, list) else [] if value is None else [value]
 
     to = as_list(obj.get("to")) or as_list(activity.get("to"))
     cc = as_list(obj.get("cc")) or as_list(activity.get("cc"))
-    if _PUBLIC in to:
+    if public_collection() in to:
         return "public"
-    if _PUBLIC in cc:
+    if public_collection() in cc:
         return "unlisted"
-    recipients = (set(to) | set(cc)) - {_PUBLIC}
+    recipients = (set(to) | set(cc)) - {public_collection()}
     hrefs = {mention["url"] for mention in mentions}
     return ("direct"
             if recipients and recipients <= hrefs else

@@ -11,11 +11,11 @@
   {%- endif -%}
 </span>
 {% endmacro %}
-{% macro status_actions(s, uid=true, author=true, own_acct=None) %}
+{% macro status_actions(s, uid=true, own_acct=None) %}
 <footer class="actions">
   <button type="button" class="action respond reply-trigger" title="Reply" aria-label="Reply"
           data-reply-id="{{ s.id }}"
-          data-reply-name="{{ (s.account.display_name or s.account.username) if author and s.account else '' }}"
+          data-reply-name="{{ (s.account.display_name or s.account.username) if s.account else '' }}"
           data-reply-text="{{ s.content | striptags | truncate(160) }}">&#8617;</button>
   {% with status = s %}{% include "boost_button.html" %}{% endwith %}
   {% with status = s %}{% include "reaction_button.html" %}{% endwith %}
@@ -222,7 +222,7 @@
     {% endfor %}
   </ul>
   {% endif %}
-  {{ status_actions(s, author=show_author, own_acct=own_acct) }}
+  {{ status_actions(s, own_acct=own_acct) }}
 </article>
 {% endmacro %}
 {%- if status is defined -%}

@@ -6,12 +6,10 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
-from profed.components.api.http import MastodonJSONResponse
+from profed.components.api.http import MastodonJSONResponse, not_found_if_none
 from profed.sanitize import skip_source
 from profed.identity import actor_url_from_username, acct_from_username, domain as instance_domain
-from profed.components.api.c2s.shared.known_accounts.service import (lookup_by_id,
-                                                                     lookup_by_acct,
-                                                                     lookup_by_actor_url)
+from profed.components.api.c2s.shared.known_accounts.service import (lookup_by_id, lookup_by_acct, lookup_by_actor_url)
 from profed.components.api.c2s.v1.accounts.credentials.service import credential_account
 from profed.components.api.c2s.shared.auth import current_user, current_user_optional
 from profed.components.api.c2s.shared.pagination import paginated
@@ -29,6 +27,7 @@ from profed.topics.preferences_topic import PRIVACY_VALUES
 router = APIRouter()
 active = False
 
+
 def init(config: dict) -> None:
     global active
     active = True
@@ -41,11 +40,10 @@ async def verify_credentials(claims: Annotated[dict, Depends(current_user)]):
     if not username:
         raise HTTPException(status_code=401, detail="invalid_token")
 
-    account = await credential_account(username)
-    if account is None:
-        raise HTTPException(status_code=404, detail="account_not_found")
+    account = not_found_if_none(await credential_account(username), "account_not_found")
 
     return MastodonJSONResponse(jsonable_encoder(account), skip=skip_source)
+
 
 @router.get("/accounts/relationships")
 async def relationships(id: list[str] = Query(default=[], alias="id[]"),
@@ -61,14 +59,11 @@ async def relationships(id: list[str] = Query(default=[], alias="id[]"),
         return None
 
     resolved = {query: account_id
-                async for query, account_id in ((q, int(q)
-                                              if q.isdigit() else
-                                              await _resolve_account_id(q))
-                                          for q in id)
+                async for query, account_id in ((q, int(q) if q.isdigit() else await _resolve_account_id(q))
+                                                for q in id)
                 if account_id is not None}
 
-    flags = await (await follows_storage()).relationships(acct_from_username(username),
-                                                          list(resolved.values()))
+    flags = await (await follows_storage()).relationships(acct_from_username(username), list(resolved.values()))
     return [Relationship(id=str(resolved[query]),
                          following=flags[resolved[query]]["following"],
                          requested=flags[resolved[query]]["requested"],
@@ -99,15 +94,12 @@ async def _with_counts(account: Account) -> Account:
 
 
 @router.post("/accounts/{id}/follow")
-async def follow(id: str,
-                 claims: Annotated[dict, Depends(current_user)]):
+async def follow(id: str, claims: Annotated[dict, Depends(current_user)]):
     username = claims.get("preferred_username") or claims.get("sub")
     if not username:
         raise HTTPException(status_code=401, detail="invalid_token")
 
-    account = await _resolve_account(id, {})
-    if account is None:
-        raise HTTPException(status_code=404, detail="account_not_found")
+    account = not_found_if_none(await _resolve_account(id, {}), "account_not_found")
 
     actor_url = account.uri or account.url
     follow_id = f"{actor_url_from_username(username)}#follows/{uuid.uuid4()}"
@@ -124,9 +116,7 @@ async def follow(id: str,
                       object_id=f"{actor_url_from_username(username)}|{actor_url}",
                       payload={"follow_activity_id": follow_id})
 
-    return {"id": account.id,
-            "following": False,
-            "requested": True}
+    return {"id": account.id, "following": False, "requested": True}
 
 
 @router.get("/accounts/familiar_followers")
@@ -153,9 +143,7 @@ async def account_statuses(id: str,
                            max_id: Optional[str] = Query(default=None),
                            since_id: Optional[str] = Query(default=None),
                            claims: Annotated[dict | None, Depends(current_user_optional)] = None):
-    account = await _resolve_account(id, {})
-    if account is None:
-        raise HTTPException(status_code=404)
+    account = not_found_if_none(await _resolve_account(id, {}))
 
     return await service.make_statuses(await (await as_objects.storage()).fetch_by_actor(account.uri or account.url,
                                                                                          limit=limit,
@@ -166,22 +154,18 @@ async def account_statuses(id: str,
 
 
 @router.post("/accounts/{id}/unfollow")
-async def unfollow(id: str,
-                   claims: Annotated[dict, Depends(current_user)]):
+async def unfollow(id: str, claims: Annotated[dict, Depends(current_user)]):
     username = claims.get("preferred_username") or claims.get("sub")
     if not username:
         raise HTTPException(status_code=401, detail="invalid_token")
 
-    account = await _resolve_account(id, {})
-    if account is None:
-        raise HTTPException(status_code=404, detail="account_not_found")
+    account = not_found_if_none(await _resolve_account(id, {}), "account_not_found")
 
     edge = await (await follows_storage()).get(acct_from_username(username), account.acct)
-    follow_id = ((edge or {}).get("follow_activity_id") or
-                 f"{actor_url_from_username(username)}#follows/{account.id}")
-    actor_url   = actor_url_from_username(username)
-    target_url  = account.uri or account.url
-    undo_id     = f"{actor_url}#unfollows/{uuid.uuid4()}"
+    follow_id = ((edge or {}).get("follow_activity_id") or f"{actor_url_from_username(username)}#follows/{account.id}")
+    actor_url = actor_url_from_username(username)
+    target_url = account.uri or account.url
+    undo_id = f"{actor_url}#unfollows/{uuid.uuid4()}"
 
     async with message_bus().topic("raw_activities").publish() as publish:
         await publish(event_type="Undo",
@@ -194,90 +178,66 @@ async def unfollow(id: str,
                                                        "object": target_url}}})
 
     async with message_bus().topic("followers").publish() as publish:
-        await publish(event_type="deleted",
-                      object_id=f"{actor_url_from_username(username)}|{target_url}",
-                      payload={})
+        await publish(event_type="deleted", object_id=f"{actor_url_from_username(username)}|{target_url}", payload={})
 
-    return {"id": account.id,
-            "following": False,
-            "requested": False}
+    return {"id": account.id, "following": False, "requested": False}
 
 
 @router.get("/accounts/lookup")
-async def lookup(acct: str,
-                 claims: Annotated[dict | None, Depends(current_user_optional)] = None):
-    account = await _resolve_account(acct, {})
-    if account is None:
-        raise HTTPException(status_code=404, detail="account_not_found")
-    return await _with_counts(account)
+async def lookup(acct: str, claims: Annotated[dict | None, Depends(current_user_optional)] = None):
+    return await _with_counts(not_found_if_none(await _resolve_account(acct, {}), "account_not_found"))
 
 
 @router.get("/accounts/{id}")
-async def get_account(id: str,
-                      claims: Annotated[dict | None, Depends(current_user_optional)] = None):
-    account = await _resolve_account(id, {})
-    if account is None:
-        raise HTTPException(status_code=404, detail="account_not_found")
-    return await _with_counts(account)
+async def get_account(id: str, claims: Annotated[dict | None, Depends(current_user_optional)] = None):
+    return await _with_counts(not_found_if_none(await _resolve_account(id, {}), "account_not_found"))
 
 
 @router.get("/accounts/{id}/followers")
-async def account_followers(id: str,
-                            claims: Annotated[dict, Depends(current_user)] = None):
-    account = await _resolve_account(id, {})
-    if account is None:
-        raise HTTPException(status_code=404, detail="account_not_found")
+async def account_followers(id: str, claims: Annotated[dict, Depends(current_user)] = None):
+    account = not_found_if_none(await _resolve_account(id, {}), "account_not_found")
 
     return [a for a in [await _resolve_account(acct, {})
                         for acct in await (await follows_storage()).get_followers(account.acct)]
-              if a is not None]
+            if a is not None]
 
 
 @router.get("/accounts/{id}/following")
-async def account_following(id: str,
-                            claims: Annotated[dict, Depends(current_user)] = None):
-    account = await _resolve_account(id, {})
-    if account is None:
-        raise HTTPException(status_code=404, detail="account_not_found")
+async def account_following(id: str, claims: Annotated[dict, Depends(current_user)] = None):
+    account = not_found_if_none(await _resolve_account(id, {}), "account_not_found")
 
     return [a for a in [await _resolve_account(acct, {})
                         for acct in await (await follows_storage()).get_following(account.acct)]
-              if a is not None]
+            if a is not None]
 
 
 @router.post("/accounts/{id}/block")
-async def block_account(id: str,
-                        claims: Annotated[dict, Depends(current_user)]):
+async def block_account(id: str, claims: Annotated[dict, Depends(current_user)]):
     return Relationship(id=id, blocking=True)
 
 
 @router.post("/accounts/{id}/unblock")
-async def unblock_account(id: str,
-                          claims: Annotated[dict, Depends(current_user)]):
+async def unblock_account(id: str, claims: Annotated[dict, Depends(current_user)]):
     return Relationship(id=id, blocking=False)
 
 
 @router.post("/accounts/{id}/mute")
-async def mute_account(id: str,
-                       claims: Annotated[dict, Depends(current_user)]):
+async def mute_account(id: str, claims: Annotated[dict, Depends(current_user)]):
     return Relationship(id=id, muting=True)
 
 
 @router.post("/accounts/{id}/unmute")
-async def unmute_account(id: str,
-                         claims: Annotated[dict, Depends(current_user)]):
+async def unmute_account(id: str, claims: Annotated[dict, Depends(current_user)]):
     return Relationship(id=id, muting=False)
 
 
 @router.get("/blocks")
-async def get_blocks(claims: Annotated[dict, Depends(current_user)],
-                     limit: int = Query(default=40, ge=1, le=80)):
+async def get_blocks(claims: Annotated[dict, Depends(current_user)], limit: int = Query(default=40, ge=1, le=80)):
     return []
 
 
 @router.get("/mutes")
-async def get_mutes(claims: Annotated[dict, Depends(current_user)],
-                    limit: int = Query(default=40, ge=1, le=80)):
+async def get_mutes(claims: Annotated[dict, Depends(current_user)], limit: int = Query(default=40, ge=1, le=80)):
     return []
 
 
@@ -295,23 +255,15 @@ async def get_follow_requests(claims: Annotated[dict, Depends(current_user)],
             if account is not None]
 
 
-async def _federate_follow_response(username: str,
-                                    requester: Account,
-                                    edge: dict | None,
-                                    decision: str) -> None:
+async def _federate_follow_response(username: str, requester: Account, edge: dict | None, decision: str) -> None:
     if requester.acct.endswith("@" + instance_domain()):
         return
 
     requester_url = requester.uri or requester.url
     follow_id = (edge or {}).get("follow_activity_id") or f"{requester_url}#follows/unknown"
-    follow = {"id": follow_id,
-              "type": "Follow",
-              "actor": requester_url,
-              "object": actor_url_from_username(username)}
+    follow = {"id": follow_id, "type": "Follow", "actor": requester_url, "object": actor_url_from_username(username)}
     activity = AcceptActivity if decision == "accepted" else RejectActivity
-    response = activity(id=f"{follow_id}#{decision}/",
-                        actor=actor_url_from_username(username),
-                        object=follow)
+    response = activity(id=f"{follow_id}#{decision}/", actor=actor_url_from_username(username), object=follow)
 
     async with message_bus().topic("raw_activities").publish() as publish:
         await publish(event_type=response.type,
@@ -325,16 +277,12 @@ async def _resolve_follow_request(id: str, claims: dict, decision: str) -> Relat
     if not username:
         raise HTTPException(status_code=401, detail="invalid_token")
 
-    requester = await lookup_by_id(int(id), {})
-    if requester is None:
-        raise HTTPException(status_code=404, detail="account_not_found")
+    requester = not_found_if_none(await lookup_by_id(int(id), {}), "account_not_found")
 
     edge = await (await follows_storage()).get(requester.acct, acct_from_username(username))
 
     async with message_bus().topic("followers").publish() as publish:
-        await publish(event_type=decision,
-                      object_id=f"{requester.url}|{actor_url_from_username(username)}",
-                      payload={})
+        await publish(event_type=decision, object_id=f"{requester.url}|{actor_url_from_username(username)}", payload={})
 
     await _federate_follow_response(username, requester, edge, decision)
 
@@ -342,14 +290,12 @@ async def _resolve_follow_request(id: str, claims: dict, decision: str) -> Relat
 
 
 @router.post("/follow_requests/{id}/authorize")
-async def authorize_follow_request(id: str,
-                                   claims: Annotated[dict, Depends(current_user)]):
+async def authorize_follow_request(id: str, claims: Annotated[dict, Depends(current_user)]):
     return await _resolve_follow_request(id, claims, "accepted")
 
 
 @router.post("/follow_requests/{id}/reject")
-async def reject_follow_request(id: str,
-                                claims: Annotated[dict, Depends(current_user)]):
+async def reject_follow_request(id: str, claims: Annotated[dict, Depends(current_user)]):
     return await _resolve_follow_request(id, claims, "rejected")
 
 
@@ -387,12 +333,9 @@ def _preferences_delta(form) -> dict:
 
 
 @router.patch("/accounts/update_credentials")
-async def update_credentials(request: Request,
-                             claims: Annotated[dict, Depends(current_user)]):
+async def update_credentials(request: Request, claims: Annotated[dict, Depends(current_user)]):
     username = claims.get("preferred_username") or claims.get("sub")
-    account = await credential_account(username)
-    if account is None:
-        raise HTTPException(status_code=404, detail="account_not_found")
+    account = not_found_if_none(await credential_account(username), "account_not_found")
 
     delta = _preferences_delta(await request.form())
     if delta:
@@ -414,8 +357,7 @@ async def get_followed_tags(claims: Annotated[dict, Depends(current_user)]):
 
 
 @router.get("/suggestions")
-async def get_suggestions(claims: Annotated[dict, Depends(current_user)],
-                          limit: int = Query(default=40, ge=1, le=80)):
+async def get_suggestions(claims: Annotated[dict, Depends(current_user)], limit: int = Query(default=40, ge=1, le=80)):
     return []
 
 
@@ -425,20 +367,17 @@ async def get_endorsements(claims: Annotated[dict, Depends(current_user)]):
 
 
 @router.post("/accounts/{id}/pin")
-async def pin_account(id: str,
-                      claims: Annotated[dict, Depends(current_user)]):
+async def pin_account(id: str, claims: Annotated[dict, Depends(current_user)]):
     return Relationship(id=id, endorsed=True)
 
 
 @router.post("/accounts/{id}/unpin")
-async def unpin_account(id: str,
-                        claims: Annotated[dict, Depends(current_user)]):
+async def unpin_account(id: str, claims: Annotated[dict, Depends(current_user)]):
     return Relationship(id=id, endorsed=False)
 
 
 @router.get("/accounts/{id}/lists")
-async def account_lists(id: str,
-                        claims: Annotated[dict, Depends(current_user)] = None):
+async def account_lists(id: str, claims: Annotated[dict, Depends(current_user)] = None):
     return []
 
 

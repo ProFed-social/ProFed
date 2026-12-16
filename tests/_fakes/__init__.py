@@ -1,12 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from .message_bus import (FakeLastSnapshot,
-                          FakeMessageBus,
-                          FakePublishContext,
-                          FakeTopic)
+from .message_bus import FakeLastSnapshot, FakeMessageBus, FakePublishContext, FakeTopic
 from .media_storage import FakeMediaStorage
 from .key_value_storage import FakeKeyValueStorage
+from .background_task import background_task_driver
+from .config import configured
 
 
 __all__ = ["FakeLastSnapshot",
@@ -14,6 +13,7 @@ __all__ = ["FakeLastSnapshot",
            "FakePublishContext",
            "FakeTopic",
            "FakeMediaStorage",
-           "FakeKeyValueStorage"]
+           "FakeKeyValueStorage",
+           "background_task_driver",
+           "configured"]
 
-from .background_task import background_task_driver

@@ -13,9 +13,7 @@ _ENV = templating.build_environment(templating.STANDARD_TEMPLATES, None)
 
 
 def _resp(status_code, **kwargs):
-    return httpx.Response(status_code,
-                          request=httpx.Request("GET", "https://test.local/api"),
-                          **kwargs)
+    return httpx.Response(status_code, request=httpx.Request("GET", "https://test.local/api"), **kwargs)
 
 
 class _FakeClient:
@@ -85,8 +83,7 @@ async def _fetch(app, path):
 
 
 async def test_profile_renders_header_cv_and_posts(monkeypatch):
-    app = _app(monkeypatch, {"lookup": _resp(200, json=_account()),
-                             "statuses": _resp(200, json=_posts())})
+    app = _app(monkeypatch, {"lookup": _resp(200, json=_account()), "statuses": _resp(200, json=_posts())})
 
     response = await _fetch(app, "/@alice")
 
@@ -112,8 +109,7 @@ async def test_profile_returns_404_for_unknown_account(monkeypatch):
 
 
 async def test_profile_renders_without_posts_and_logs_when_statuses_fail(monkeypatch, caplog):
-    app = _app(monkeypatch, {"lookup": _resp(200, json=_account()),
-                             "statuses": _resp(500, text="boom")})
+    app = _app(monkeypatch, {"lookup": _resp(200, json=_account()), "statuses": _resp(500, text="boom")})
 
     with caplog.at_level(logging.WARNING):
         response = await _fetch(app, "/@alice")
@@ -122,7 +118,6 @@ async def test_profile_renders_without_posts_and_logs_when_statuses_fail(monkeyp
     assert "No posts yet." in response.text
     assert any("statuses" in record.getMessage() and "500" in record.getMessage()
                for record in caplog.records)
-
 
 
 def test_status_fragment_author_block_is_optional():
@@ -141,7 +136,7 @@ def test_status_fragment_author_block_is_optional():
     assert "Bob" in template.render(status=status)
     shown = template.render(status=status, show_author=True)
     assert "@bob@remote.tld" in shown
-    assert "Bob" not in template.render(status=status, show_author=False)
+    assert "p-author" not in template.render(status=status, show_author=False)
 
 
 def test_a_remote_author_links_to_the_local_profile():
@@ -176,17 +171,28 @@ def test_status_fragment_respond_button_carries_the_reply_target():
     assert 'data-reply-name="Bob"' in out
 
 
+def test_the_reply_target_names_the_author_where_the_page_hides_the_author_line():
+    status = {"id": "55",
+              "content": "<p>hi there</p>",
+              "created_at": "2026-01-01T00:00:00+00:00",
+              "reblogs_count": 0,
+              "favourites_count": 0,
+              "account": {"display_name": "Bob", "username": "bob"}}
+
+    out = _ENV.get_template("status.html").render(status=status, show_author=False)
+
+    assert 'data-reply-name="Bob"' in out
+
+
 def test_masthead_nav_when_logged_in():
-    out = _ENV.get_template("base.html").render(current_username="alice",
-                                                login_url="/login?next=%2F%40alice")
+    out = _ENV.get_template("base.html").render(current_username="alice", login_url="/login?next=%2F%40alice")
     assert '<a href="/@alice">My profile</a>' in out
     assert "/settings" in out and "/logout" in out
     assert ">Login</a>" not in out and "/login?next=" not in out
 
 
 def test_masthead_nav_when_logged_out():
-    out = _ENV.get_template("base.html").render(current_username=None,
-                                                login_url="/login?next=%2F%40bob")
+    out = _ENV.get_template("base.html").render(current_username=None, login_url="/login?next=%2F%40bob")
     assert '<a href="/login?next=%2F%40bob">Login</a>' in out
     assert "My profile" not in out
     assert "/settings" not in out and "/logout" not in out
@@ -202,11 +208,11 @@ def test_a_narrow_screen_gets_a_menu_button_for_the_one_nav():
 
 _ENV.filters["sanitize"] = templating.sanitize_html
 
+
 async def test_profile_render_sanitizes_malicious_note(monkeypatch):
     account = _account()
     account["note"] = "<p>ok</p><script>alert(1)</script>"
-    app = _app(monkeypatch, {"lookup": _resp(200, json=account),
-                             "statuses": _resp(200, json=[])})
+    app = _app(monkeypatch, {"lookup": _resp(200, json=account), "statuses": _resp(200, json=[])})
     response = await _fetch(app, "/@alice")
     assert "<p>ok</p>" in response.text
     assert "<script>" not in response.text

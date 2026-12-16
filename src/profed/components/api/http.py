@@ -3,6 +3,7 @@
 
 import hashlib
 from functools import partial
+from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from profed.sanitize import sanitize_egress, sanitize_as_object, sanitize_c2s_object, skip_nothing
 
@@ -19,16 +20,13 @@ class ActivityPubJSONResponse(JSONResponse):
         self.headers.update({k: v(self) if callable(v) else v
                              for k, v in {"Cache-Control": "max-age=180, public", **(headers or {})}.items()})
 
-
     def render(self, content):
         return super().render(sanitize_egress(content, sanitize_as_object, "activitypub response"))
 
 
 class PublicActivityPubResponse(ActivityPubJSONResponse):
     def __init__(self, *args, headers=None, **kwargs):
-        super().__init__(*args,
-                         headers={"ETag": _hash_of_body, "Vary": "Signature", **(headers or {})},
-                         **kwargs)
+        super().__init__(*args, headers={"ETag": _hash_of_body, "Vary": "Signature", **(headers or {})}, **kwargs)
 
 
 class PrivateActivityPubResponse(PublicActivityPubResponse):
@@ -44,4 +42,10 @@ class MastodonJSONResponse(JSONResponse):
     def render(self, content):
         sanitise = partial(sanitize_c2s_object, skip=self._skip)
         return super().render(sanitize_egress(content, sanitise, "mastodon response"))
+
+
+def not_found_if_none(value, detail: str | None = None):
+    if value is None:
+        raise HTTPException(status_code=404, detail=detail)
+    return value
 

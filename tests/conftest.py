@@ -1,17 +1,16 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import pytest
 from unittest.mock import patch
 
 from profed import identity
 from profed.http import client
 from profed.core import message_bus, media_storage, workers
-from profed.core.config import config, raw
+from profed.core.config import config
 from profed.components.api.c2s.shared.bookmarks import storage as bookmarks_storage
 from profed.components.api.c2s.shared.media import storage as media_projection
-from _fakes import FakeMediaStorage, FakeMessageBus
+from _fakes import FakeMediaStorage, FakeMessageBus, configured
 
 
 class _EveryUploadIsReadable:
@@ -53,14 +52,8 @@ def readable_uploads():
 
 @pytest.fixture
 def api_config():
-    raw.paths = []
-    raw.argv = ["", "--profed.run=api", "--api.domain=example.com"]
-    os.environ = {key: value
-                  for key, value in os.environ.items()
-                  if not key.startswith("PROFED_")}
-    config.reset()
-
-    return config()
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+        return config()
 
 
 @pytest.fixture

@@ -211,7 +211,6 @@ def test_a_local_profile_has_no_origin_link():
     assert 'class="origin"' not in _card_for("alice", "https://example.com/actors/alice")
 
 
-
 def _boost_button(status):
     return build_environment(STANDARD_TEMPLATES, None).get_template("boost_button.html").render(status=status)
 
@@ -257,4 +256,18 @@ def test_an_own_reaction_replaces_the_heart_in_the_timeline():
 
     assert 'aria-label="React">🎉' in rendered
     assert "is-reacted" in rendered
+
+
+def test_new_posts_of_the_viewer_go_into_the_home_timeline():
+    assert "data-new-posts" in _render_home([])
+
+
+def test_new_posts_of_the_viewer_stay_out_of_a_profile():
+    assert "data-new-posts" not in _card_for("bob@remote.tld", "https://remote.tld/@bob")
+
+
+def test_new_posts_of_the_viewer_stay_out_of_the_bookmarks():
+    rendered = build_environment(STANDARD_TEMPLATES, None).get_template("bookmarks.html").render(statuses=[])
+
+    assert "data-new-posts" not in rendered
 

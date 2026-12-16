@@ -5,19 +5,16 @@ import asyncio
 import logging
 import uuid
 from profed.core.message_bus import message_bus
-from profed.core.persistence.projections import (build_projection,
-                                                 with_event_type,
-                                                 with_emitted_at)
+from profed.core.persistence.projections import (build_projection, with_event_type, with_emitted_at)
 from profed.topics import deliverable_activities
 from profed.identity import actor_url_from_username
+from profed.models.activity_pub.vocabulary import public_collection
 from profed.util import noop
 from .projections import recipients_at
 from .storage import storage
 
 
 logger = logging.getLogger(__name__)
-
-_PUBLIC = "https://www.w3.org/ns/activitystreams#Public"
 
 
 def _follow_target(activity: dict) -> str | None:
@@ -30,7 +27,7 @@ def _accept_target(activity: dict) -> str | None:
     return obj.get("actor") if isinstance(obj, dict) else None
 
 
-def _addressed_target(activity: dict) -> str | None:
+def sole_addressee(activity: dict) -> str | None:
     recipients = activity.get("to") or []
     return recipients[0] if recipients else None
 
@@ -73,7 +70,7 @@ def _audience(activity: dict) -> set[str]:
 
 
 def _addresses_followers(activity: dict, actor_url: str) -> bool:
-    return bool({_PUBLIC, f"{actor_url}/followers"} & _audience(activity))
+    return bool({public_collection(), f"{actor_url}/followers"} & _audience(activity))
 
 
 async def _followers_and_mentions(activity: dict, username: str, emitted_at) -> set[str]:
@@ -97,7 +94,7 @@ async def _announce_recipients(object_url: str, activity: dict, username: str, e
     return (await _followers_and_mentions(activity, username, emitted_at) |
             {url
              for url in activity.get("cc") or []
-             if url != _PUBLIC and not url.endswith("/followers")})
+             if url != public_collection() and not url.endswith("/followers")})
 
 
 async def _delete_recipients(object_url: str, activity: dict, username: str, emitted_at) -> set[str]:
@@ -167,7 +164,7 @@ _announce = _object_fan_out(_announce_recipients, _store)
 _follow = _directed_fan_out(_follow_target)
 _accept = _directed_fan_out(_accept_target)
 _undo_announce = _object_fan_out(_undo_announce_recipients, _forget, object_url_of=_undo_target)
-_reaction = _directed_fan_out(_addressed_target)
+_reaction = _directed_fan_out(sole_addressee)
 _undo = _undo_fan_out({"Announce": _undo_announce, "Like": _reaction, "EmojiReact": _reaction},
                       _directed_fan_out(_undo_target))
 

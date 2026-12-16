@@ -18,6 +18,7 @@ from profed.models.activity_pub import (AnnounceActivity,
                                         LikeActivity,
                                         UndoLikeActivity)
 from profed.models.mastodon import DiscussionContext, Status, StatusContext, media_attachments_from_attachment
+from profed.models.activity_pub.vocabulary import public_collection
 from profed.components.api.c2s.shared.auth import current_user, current_user_optional
 from profed.components.api.c2s.shared.actors.service import resolve_actor
 from profed.models.mastodon import mentions_from_tag
@@ -33,8 +34,6 @@ from profed.components.api.c2s.shared.media.upload import as_type
 from profed.models import MediaKind
 from profed.sanitize import sanitize_html
 from profed import links, mentions
-
-_PUBLIC = "https://www.w3.org/ns/activitystreams#Public"
 
 router = APIRouter()
 active = False
@@ -127,9 +126,9 @@ async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(curr
                     if body.visibility == "direct" else
                     {"to": [followers], "cc": []}
                     if body.visibility == "private" else
-                    {"to": [followers], "cc": [_PUBLIC]}
+                    {"to": [followers], "cc": [public_collection()]}
                     if body.visibility == "unlisted" else
-                    {"to": [_PUBLIC], "cc": [followers]})
+                    {"to": [public_collection()], "cc": [followers]})
         return await build_adressing(followers=f"{actor_url}/followers",
                                      recipients=(await direct_recipients(actor_url, in_reply_to, mentioned)
                                                  if body.visibility == "direct" else
@@ -410,7 +409,7 @@ async def reblog_status(id: str, claims: Annotated[dict, Depends(current_user)])
                                                  actor=actor_url,
                                                  object=row["content"]["url"],
                                                  published=datetime.now(timezone.utc).isoformat(),
-                                                 to=[_PUBLIC],
+                                                 to=[public_collection()],
                                                  cc=[f"{actor_url}/followers", row["content"]["actor"]]))
     return _boost_state((await service.make_statuses([row], actor_url))[0], reblogged=True)
 

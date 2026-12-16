@@ -3,7 +3,10 @@
 
 from typing import ClassVar
 
+from pydantic import Field
+
 from .activity_streams import ActivityStreamsObject
+from .vocabulary import public_collection
 
 
 class Note(ActivityStreamsObject):
@@ -21,7 +24,7 @@ class Note(ActivityStreamsObject):
     inReplyTo: str | None = None
     published: str
     attachment: list[dict] | None = None
-    to: list[str] = ["https://www.w3.org/ns/activitystreams#Public"]
+    to: list[str] = Field(default_factory=lambda: [public_collection()])
     tag: list[dict] = []
     cc: list[str] = []
 

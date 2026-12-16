@@ -696,6 +696,7 @@ class _storage(BaseStorage):
                 ($3::numeric IS NULL OR o.mastodon_id < $3::numeric) AND
                 ($4::numeric IS NULL OR o.mastodon_id > $4::numeric) AND
                 r.content IS NOT NULL AND
+                o.visibility <> 'direct' AND
                 (o.visibility = 'public' OR
                  o.actor_url = $5 OR
                  a.object_url IS NOT NULL OR

@@ -1,7 +1,8 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.federation.audience import PUBLIC, recipients_of, visibility_of
+from profed.models.activity_pub.audience import recipients_of, visibility_of
+from profed.models.activity_pub.vocabulary import public_collection
 
 
 ALICE = "https://example.com/actors/alice"
@@ -9,7 +10,7 @@ ALICE = "https://example.com/actors/alice"
 BOB = "https://r.example/users/bob"
 
 
-def _create(**addressing):
+def created(**addressing):
     return {"id": f"{ALICE}#create/1",
             "type": "Create",
             "actor": ALICE,
@@ -17,27 +18,30 @@ def _create(**addressing):
 
 
 def test_the_public_collection_makes_it_public():
-    assert visibility_of(_create(to=[PUBLIC], cc=[f"{ALICE}/followers"])) == "public"
+    assert visibility_of(created(to=[public_collection()], cc=[f"{ALICE}/followers"])) == "public"
 
 
 def test_the_public_collection_in_cc_still_makes_it_public():
-    assert visibility_of(_create(to=[f"{ALICE}/followers"], cc=[PUBLIC])) == "public"
+    assert visibility_of(created(to=[f"{ALICE}/followers"], cc=[public_collection()])) == "public"
 
 
 def test_the_authors_followers_alone_make_it_followers_only():
-    assert visibility_of(_create(to=[f"{ALICE}/followers"], cc=[])) == "followers"
+    assert visibility_of(created(to=[f"{ALICE}/followers"], cc=[])) == "followers"
 
 
 def test_named_actors_alone_make_it_direct():
-    assert visibility_of(_create(to=[BOB], cc=[])) == "direct"
+    assert visibility_of(created(to=[BOB], cc=[])) == "direct"
 
 
 def test_another_actors_followers_do_not_make_it_followers_only():
-    assert visibility_of(_create(to=[f"{BOB}/followers"], cc=[])) == "direct"
+    assert visibility_of(created(to=[f"{BOB}/followers"], cc=[])) == "direct"
 
 
 def test_the_addressing_of_the_activity_counts_too():
-    assert visibility_of({"type": "Create", "actor": ALICE, "to": [PUBLIC], "object": {"id": "x"}}) == "public"
+    assert visibility_of({"type": "Create",
+                          "actor": ALICE,
+                          "to": [public_collection()],
+                          "object": {"id": "x"}}) == "public"
 
 
 def test_an_activity_without_an_inner_object_is_read_as_well():
@@ -45,7 +49,7 @@ def test_an_activity_without_an_inner_object_is_read_as_well():
 
 
 def test_the_recipients_are_the_named_actors():
-    assert recipients_of(_create(to=[BOB], cc=[f"{ALICE}/followers", PUBLIC])) == [BOB]
+    assert recipients_of(created(to=[BOB], cc=[f"{ALICE}/followers", public_collection()])) == [BOB]
 
 
 def test_the_recipients_are_sorted_and_free_of_duplicates():
@@ -57,5 +61,5 @@ def test_the_recipients_are_sorted_and_free_of_duplicates():
 
 
 def test_a_post_to_nobody_has_no_recipients():
-    assert recipients_of(_create(to=[PUBLIC], cc=[f"{ALICE}/followers"])) == []
+    assert recipients_of(created(to=[public_collection()], cc=[f"{ALICE}/followers"])) == []
 

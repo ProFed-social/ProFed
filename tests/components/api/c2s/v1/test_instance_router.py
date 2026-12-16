@@ -1,29 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from profed.core.config import config, raw
+from _fakes import configured
 from profed.components.api.c2s.v1.instance import router as instance_module
-
-
-class Cfg:
-    def __init__(self, cfg):
-        raw.paths = []
-        raw.argv = [""] + [f"--{s}.{k}={v}"
-                            for s, d in cfg.items()
-                            for k, v in d.items()]
-        os.environ = {k: v for k, v in os.environ.items()
-                      if not k.startswith("PROFED_")}
-
-    def __enter__(self):
-        config.reset()
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        if exc_type:
-            raise exc_val
 
 
 @pytest.fixture
@@ -38,23 +20,20 @@ def client():
 
 
 def test_instance_returns_uri(client):
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api":    {"domain": "example.com"}}):
         response = client.get("/instance")
     assert response.status_code == 200
     assert response.json()["uri"] == "example.com"
 
 
 def test_instance_returns_title(client):
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api":    {"domain": "example.com"}}):
         response = client.get("/instance")
     assert response.json()["title"] == "Test ProFed"
 
 
 def test_instance_returns_max_characters(client):
-    with Cfg({"profed": {"run": "api"},
-              "api":    {"domain": "example.com"}}):
+    with configured({"profed": {"run": "api"}, "api":    {"domain": "example.com"}}):
         response = client.get("/instance")
     cfg = response.json()["configuration"]
     assert cfg["statuses"]["max_characters"] == 5000

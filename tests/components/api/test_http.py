@@ -3,16 +3,18 @@
 
 import json
 import hashlib
+import pytest
+from fastapi import HTTPException
 from profed.components.api.http import (ActivityPubJSONResponse,
                                         MastodonJSONResponse,
                                         PrivateActivityPubResponse,
-                                        PublicActivityPubResponse)
+                                        PublicActivityPubResponse,
+                                        not_found_if_none)
 from profed.sanitize import skip_source
 
 
 def test_activitypub_response_sanitises_body():
-    response = ActivityPubJSONResponse({"type": "Create",
-                                        "object": {"content": "<p>hi</p><script>evil</script>"}})
+    response = ActivityPubJSONResponse({"type": "Create", "object": {"content": "<p>hi</p><script>evil</script>"}})
 
     assert json.loads(response.body)["object"]["content"] == "<p>hi</p>"
 
@@ -74,4 +76,22 @@ def test_a_caller_may_override_a_default_header():
 
 def test_a_caller_may_add_a_header_of_its_own():
     assert PublicActivityPubResponse({"type": "Note"}, headers={"X-Thing": "yes"}).headers["x-thing"] == "yes"
+
+
+def test_a_found_value_passes_the_not_found_check_unchanged():
+    assert not_found_if_none({}, "account_not_found") == {}
+
+
+def test_a_missing_value_answers_404_with_the_given_detail():
+    with pytest.raises(HTTPException) as caught:
+        not_found_if_none(None, "account_not_found")
+
+    assert (caught.value.status_code, caught.value.detail) == (404, "account_not_found")
+
+
+def test_a_missing_value_without_detail_answers_a_plain_404():
+    with pytest.raises(HTTPException) as caught:
+        not_found_if_none(None)
+
+    assert (caught.value.status_code, caught.value.detail) == (404, "Not Found")
 

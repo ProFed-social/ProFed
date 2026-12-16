@@ -924,6 +924,17 @@ async def test_fetch_by_actor_shows_a_stranger_only_the_public_posts(fake_pool, 
 
 
 @pytest.mark.asyncio
+async def test_fetch_by_actor_shows_no_direct_messages_not_even_to_their_author(fake_pool, fake_conn):
+    fake_conn.fetch.return_value = []
+
+    await (await as_objects.storage()).fetch_by_actor("https://r/bob", viewer="https://r/bob")
+
+    sql = fake_conn.fetch.await_args.args[0]
+    assert "o.visibility <> 'direct' AND" in sql
+    assert sql.index("o.visibility <> 'direct' AND") < sql.index("(o.visibility = 'public' OR")
+
+
+@pytest.mark.asyncio
 async def test_fetch_by_actor_also_weighs_the_post_a_boost_points_at(fake_pool, fake_conn):
     fake_conn.fetch.return_value = []
 
