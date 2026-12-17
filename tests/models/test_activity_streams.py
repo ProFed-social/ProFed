@@ -18,9 +18,7 @@ def test_default_context_set_when_empty():
 
 
 def test_context_not_overwritten_when_provided():
-    obj = ActivityStreamsObject(id="https://example.com/1",
-                                type="Note",
-                                **{"@context": ["https://custom.example/ns"]})
+    obj = ActivityStreamsObject(id="https://example.com/1", type="Note", **{"@context": ["https://custom.example/ns"]})
 
     assert obj.context == ["https://custom.example/ns"]
 
@@ -45,43 +43,38 @@ def test_person_gets_extended_context():
 
 
 def test_person_context_not_overwritten_when_provided():
-    p = Person(id="https://example.com/actors/alice",
-               type="Person",
-               preferredUsername="alice",
-               inbox="https://example.com/actors/alice/inbox",
-               outbox="https://example.com/actors/alice/outbox",
-               **{"@context": ["https://custom.example/ns"]})
+    p = Person.model_validate({"id": "https://example.com/actors/alice",
+                               "type": "Person",
+                               "preferredUsername": "alice",
+                               "inbox": "https://example.com/actors/alice/inbox",
+                               "outbox": "https://example.com/actors/alice/outbox",
+                               "@context": ["https://custom.example/ns"]})
 
     assert p.context == ["https://custom.example/ns"]
 
+
 def test_person_from_user_with_avatar_uses_large_variant(fake_media_storage):
-    profile = UserProfile(username= "alice",
-                          avatar=   MediaReference(media_id="abcdef", variants={"large", "small"}))
+    profile = UserProfile(username="alice", avatar=MediaReference(media_id="abcdef", variants={"large", "small"}))
 
     person = Person.from_user(profile)
 
-    assert person.icon == {"type": "Image",
-                           "url": "https://fake.example.com/abcdef_large"}
+    assert person.icon == {"type": "Image", "url": "https://fake.example.com/abcdef_large"}
 
 
 def test_person_from_user_with_header_uses_wide_variant(fake_media_storage):
-    profile = UserProfile(username= "alice",
-                          header=   MediaReference(media_id="cdef12", variants={"wide"}))
+    profile = UserProfile(username="alice", header=MediaReference(media_id="cdef12", variants={"wide"}))
 
     person = Person.from_user(profile)
 
-    assert person.image == {"type": "Image",
-                            "url": "https://fake.example.com/cdef12_wide"}
+    assert person.image == {"type": "Image", "url": "https://fake.example.com/cdef12_wide"}
 
 
 def test_person_from_user_avatar_without_variant_falls_back_to_original(fake_media_storage):
-    profile = UserProfile(username= "alice",
-                          avatar=   MediaReference(media_id="abcdef", variants=set()))
+    profile = UserProfile(username="alice", avatar=MediaReference(media_id="abcdef", variants=set()))
 
     person = Person.from_user(profile)
 
-    assert person.icon == {"type": "Image",
-                           "url":  "https://fake.example.com/abcdef"}
+    assert person.icon == {"type": "Image", "url":  "https://fake.example.com/abcdef"}
 
 
 def test_person_from_user_without_avatar_has_no_icon():
@@ -89,7 +82,7 @@ def test_person_from_user_without_avatar_has_no_icon():
 
     person = Person.from_user(profile)
 
-    assert person.icon  is None
+    assert person.icon is None
     assert person.image is None
 
 
@@ -106,6 +99,7 @@ def _note(**extra):
                 content="hi",
                 published="2026-01-01T00:00:00Z",
                 **extra)
+
 
 def _announce(obj):
     return ActivityStreamsObject(id="https://x.example/a", type="Announce", actor="https://x.example/@b", object=obj)
@@ -136,7 +130,7 @@ def test_a_boost_and_a_reply_to_the_same_url_are_distinct_references():
 
 
 def test_a_create_around_a_plain_note_references_nothing():
-   assert _create({"id": "https://x.example/n", "type": "Note", "content": "hi"}).referenced_objects() == set()
+    assert _create({"id": "https://x.example/n", "type": "Note", "content": "hi"}).referenced_objects() == set()
 
 
 def test_a_create_finds_its_wrapped_reply():
@@ -148,7 +142,6 @@ def test_a_create_finds_its_wrapped_reply():
                                            "inReplyTo": "https://x.example/parent"})
 
     assert create.referenced_objects() == {ReplyToReference(url="https://x.example/parent")}
-
 
 
 def test_an_embedded_reference_uses_its_id():
@@ -179,7 +172,7 @@ def test_a_reply_reference_carries_its_note_as_referrer():
 
 
 def test_two_references_are_equal_regardless_of_the_carried_object():
-    assert (AnnounceReference(url="https://x.example/b", embedded={"id": "https://x.example/b"}) == \
+    assert (AnnounceReference(url="https://x.example/b", embedded={"id": "https://x.example/b"}) ==
             AnnounceReference(url="https://x.example/b"))
 
 
@@ -188,6 +181,7 @@ def test_a_boosted_reply_yields_both_targets():
 
     assert boost.referenced_objects() == {AnnounceReference(url="https://x.example/boosted"),
                                           ReplyToReference(url="https://x.example/grandparent")}
+
 
 def test_duplicate_references_are_collapsed():
     boost = _announce(["https://x.example/same", "https://x.example/same"])

@@ -25,6 +25,8 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "markupsafe>=2.1",
     "mf2py>=2.0",
+    "markdown-it-py>=3.0",
+    "markdownify>=0.13",
   ]
 
 classifiers = [

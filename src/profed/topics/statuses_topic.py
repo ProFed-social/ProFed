@@ -85,8 +85,8 @@ def status_event(event_type: str,
             "recipients": recipients_of(activity),
             "emitted_at": emitted_at.isoformat(),
             "status": Status.from_activity(activity,
-                                           id=status_id(emitted_at,
-                                                        sequence_id, own=own)).model_dump(exclude={"account"})}
+                                           status_id=status_id(emitted_at,
+                                                               sequence_id, own=own)).model_dump(exclude={"account"})}
 
 
 def reaction_event(event_type: str,

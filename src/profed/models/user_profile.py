@@ -4,6 +4,7 @@
 from pydantic import BaseModel, ConfigDict, Field
 from .resume import Resume
 
+
 class MediaReference(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -21,6 +22,9 @@ class UserProfile(BaseModel):
     fields: list[dict] = Field(default_factory=list)
     avatar: MediaReference | None = None
     header: MediaReference | None = None
+    locked: bool = False
+    bot: bool = False
+    discoverable: bool | None = None
     public_key_pem: str | None = None
     private_key_pem: str | None = Field(default=None, exclude=True)
 

@@ -3,6 +3,8 @@
 
 from datetime import datetime, timezone
 
+import pytest
+
 from profed.identity import account_id
 from profed.models.mastodon import (Account,
                                     Status,
@@ -25,12 +27,12 @@ def test_account_minimal():
                 display_name="Alice",
                 uri="https://example.com/actors/alice",
                 url="https://example.com/actors/alice")
-    assert a.locked          is False
-    assert a.bot             is False
+    assert a.locked is False
+    assert a.bot is False
     assert a.followers_count == 0
-    assert a.emojis          == []
-    assert a.fields          == []
-    assert a.source          is None
+    assert a.emojis == []
+    assert a.fields == []
+    assert a.source is None
 
 
 def test_account_with_source():
@@ -63,11 +65,11 @@ def test_account_with_avatar():
 
 def test_relationship_defaults():
     r = Relationship(id="123")
-    assert r.following       is False
-    assert r.requested       is False
-    assert r.followed_by     is False
-    assert r.blocking        is False
-    assert r.note            == ""
+    assert r.following is False
+    assert r.requested is False
+    assert r.followed_by is False
+    assert r.blocking is False
+    assert r.note == ""
 
 
 def test_relationship_following():
@@ -91,7 +93,7 @@ def test_media_attachment_with_meta():
                             small=MediaAttachmentMeta(width=400, height=225)))
 
     assert m.meta.original.width == 1280
-    assert m.meta.small.height   == 225
+    assert m.meta.small.height == 225
 
 
 def test_from_actor_maps_fields():
@@ -104,17 +106,17 @@ def test_from_actor_maps_fields():
                              uri="https://remote.example/actors/bob",
                              url="https://remote.example/actors/bob")
 
-    assert acc.id            == account_id("bob@remote.example")
-    assert acc.username      == "bob"
-    assert acc.acct          == "bob@remote.example"
-    assert acc.display_name  == "Bob Example"
-    assert acc.note          == "A test user"
-    assert acc.url           == "https://remote.example/actors/bob"
-    assert acc.avatar        == "https://remote.example/avatar.png"
+    assert acc.id == account_id("bob@remote.example")
+    assert acc.username == "bob"
+    assert acc.acct == "bob@remote.example"
+    assert acc.display_name == "Bob Example"
+    assert acc.note == "A test user"
+    assert acc.url == "https://remote.example/actors/bob"
+    assert acc.avatar == "https://remote.example/avatar.png"
     assert acc.avatar_static == "https://remote.example/avatar.png"
-    assert acc.header        == "https://remote.example/header.png"
-    assert acc.locked        is False
-    assert acc.bot           is False
+    assert acc.header == "https://remote.example/header.png"
+    assert acc.locked is False
+    assert acc.bot is False
 
 
 def test_from_actor_falls_back_to_username():
@@ -124,8 +126,8 @@ def test_from_actor_falls_back_to_username():
                              url="https://other.example/actors/carol")
 
     assert acc.display_name == "carol"
-    assert acc.avatar       is None
-    assert acc.header       is None
+    assert acc.avatar is None
+    assert acc.header is None
 
 
 def test_from_actor_handles_missing_actor():
@@ -135,7 +137,7 @@ def test_from_actor_handles_missing_actor():
                              url="https://other.example/actors/carol")
 
     assert acc.display_name == "carol"
-    assert acc.bot          is False
+    assert acc.bot is False
 
 
 def test_from_actor_sets_bot_for_service():
@@ -245,8 +247,11 @@ def test_tags_from_tag_builds_hashtag():
 
 
 def test_from_activity_builds_status_with_given_account():
-    account = Account(id="7", username="dave", acct="dave@r.example",
-                      display_name="Dave", url="https://r.example/actors/dave")
+    account = Account(id="7",
+                      username="dave",
+                      acct="dave@r.example",
+                      display_name="Dave",
+                      url="https://r.example/actors/dave")
     activity = {"actor": "https://r.example/actors/dave",
                 "id": "https://r.example/notes/1#create",
                 "object": {"id": "https://r.example/notes/1",
@@ -254,7 +259,7 @@ def test_from_activity_builds_status_with_given_account():
                            "published": "2026-01-01T00:00:00.000Z",
                            "content": "hi @dave@r.example",
                            "tag": [MENTION]}}
-    status = Status.from_activity(activity, id="42", account=account)
+    status = Status.from_activity(activity, status_id="42", account=account)
 
     assert status.id == "42"
     assert status.account.id == "7"
@@ -272,14 +277,14 @@ def test_from_activity_reads_the_url_from_a_link_array():
                            "url": [{"href": "https://r.example/notes/1", "type": "Link"}],
                            "content": "hi"}}
 
-    status = Status.from_activity(activity, id="42")
+    status = Status.from_activity(activity, status_id="42")
 
     assert status.url == "https://r.example/notes/1"
 
 
 def test_from_activity_uses_placeholder_account_when_missing():
     activity = {"actor": "https://local/actors/alice", "object": {"content": "hi"}}
-    status = Status.from_activity(activity, id="42")
+    status = Status.from_activity(activity, status_id="42")
 
     assert status.account.id == "0"
     assert status.account.username == "alice"
@@ -288,21 +293,21 @@ def test_from_activity_uses_placeholder_account_when_missing():
 def test_from_activity_carries_in_reply_to_as_the_parent_url():
     activity = {"actor": "https://local/actors/alice",
                 "object": {"content": "a reply", "inReplyTo": "https://r.example/notes/7"}}
-    status = Status.from_activity(activity, id="42")
+    status = Status.from_activity(activity, status_id="42")
 
     assert status.in_reply_to_id == "https://r.example/notes/7"
 
 
 def test_from_activity_leaves_in_reply_to_none_for_a_top_level_post():
     activity = {"actor": "https://local/actors/alice", "object": {"content": "hi"}}
-    status = Status.from_activity(activity, id="42")
+    status = Status.from_activity(activity, status_id="42")
 
     assert status.in_reply_to_id is None
 
 
 def test_from_activity_account_less_content_dump_excludes_account():
     activity = {"actor": "https://local/actors/alice", "object": {"content": "hi"}}
-    dump = Status.from_activity(activity, id="42").model_dump(exclude={"account"})
+    dump = Status.from_activity(activity, status_id="42").model_dump(exclude={"account"})
 
     assert "account" not in dump
     assert dump["id"] == "42"
@@ -399,10 +404,9 @@ def test_an_empty_attachment_list_yields_no_media():
 
 
 def test_from_activity_reads_media_from_the_object():
-    activity = {"actor": "https://r.example/actors/dave",
-                "object": {"content": "hi", "attachment": [IMAGE_ATTACHMENT]}}
+    activity = {"actor": "https://r.example/actors/dave", "object": {"content": "hi", "attachment": [IMAGE_ATTACHMENT]}}
 
-    status = Status.from_activity(activity, id="42")
+    status = Status.from_activity(activity, status_id="42")
 
     assert status.media_attachments[0]["url"] == "https://r.example/media/1.jpg"
 
@@ -410,7 +414,7 @@ def test_from_activity_reads_media_from_the_object():
 def test_from_activity_without_media_leaves_the_list_empty():
     activity = {"actor": "https://r.example/actors/dave", "object": {"content": "hi"}}
 
-    assert Status.from_activity(activity, id="42").media_attachments == []
+    assert Status.from_activity(activity, status_id="42").media_attachments == []
 
 
 def test_placeholder_account_uses_the_heuristic_acct():
@@ -512,7 +516,7 @@ def test_from_activity_carries_the_content_warning():
                            "summary": "Spoiler zur Folge",
                            "sensitive": True}}
 
-    status = Status.from_activity(activity, id="42")
+    status = Status.from_activity(activity, status_id="42")
 
     assert status.spoiler_text == "Spoiler zur Folge"
     assert status.sensitive is True
@@ -521,14 +525,15 @@ def test_from_activity_carries_the_content_warning():
 def test_from_activity_marks_sensitive_media_without_a_warning():
     activity = {"actor": "https://r.example/actors/dave", "object": {"content": "hi", "sensitive": True}}
 
-    status = Status.from_activity(activity, id="42")
+    status = Status.from_activity(activity, status_id="42")
 
     assert status.sensitive is True
     assert status.spoiler_text == ""
 
 
 def test_from_activity_leaves_an_ordinary_post_unmarked():
-    status = Status.from_activity({"actor": "https://r.example/actors/dave", "object": {"content": "hi"}}, id="42")
+    status = Status.from_activity({"actor": "https://r.example/actors/dave", "object": {"content": "hi"}},
+                                  status_id="42")
 
     assert status.sensitive is False
     assert status.spoiler_text == ""
@@ -538,19 +543,19 @@ def test_a_content_warning_arrives_as_plain_text():
     activity = {"actor": "https://r.example/actors/dave",
                 "object": {"content": "hi", "summary": "<b>Spoiler</b> <script>x</script>"}}
 
-    assert Status.from_activity(activity, id="42").spoiler_text == "Spoiler"
+    assert Status.from_activity(activity, status_id="42").spoiler_text == "Spoiler"
 
 
 def test_a_summary_that_is_not_text_is_no_warning():
     activity = {"actor": "https://r.example/actors/dave", "object": {"content": "hi", "summary": {"de": "Spoiler"}}}
 
-    assert Status.from_activity(activity, id="42").spoiler_text == ""
+    assert Status.from_activity(activity, status_id="42").spoiler_text == ""
 
 
 def test_a_boost_without_an_embedded_object_carries_no_warning():
     activity = {"actor": "https://r.example/actors/dave", "object": "https://r.example/notes/1"}
 
-    status = Status.from_activity(activity, id="42")
+    status = Status.from_activity(activity, status_id="42")
 
     assert status.spoiler_text == ""
     assert status.sensitive is False
@@ -566,4 +571,14 @@ def test_iso_timestamp_leaves_text_alone():
 
 def test_iso_timestamp_keeps_a_missing_timestamp_missing():
     assert iso_timestamp(None) is None
+
+
+@pytest.mark.parametrize("discoverable", [True, False, None])
+def test_from_actor_reads_discoverability(discoverable):
+    actor = {"type": "Person", "name": "Alice", **({} if discoverable is None else {"discoverable": discoverable})}
+
+    assert Account.from_actor(actor,
+                              acct="alice@example.com",
+                              uri="https://example.com/actors/alice",
+                              url="https://example.com/@alice").discoverable is discoverable
 

@@ -1,8 +1,9 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.topics.users_topic import (validate_users_event,
-                                       validate_users_snapshot_item)
+import pytest
+
+from profed.topics.users_topic import (validate_users_event, validate_users_snapshot_item)
 
 
 def test_created_with_full_payload_passes_through():
@@ -65,13 +66,13 @@ def test_profile_edited_invalid_type_returns_none():
 
 
 def test_avatar_changed_with_media_id():
-    assert validate_users_event("avatar_changed",
-                                {"media_id": "m1"}) == {"media_id": "m1", "variants": set()}
+    assert validate_users_event("avatar_changed", {"media_id": "m1"}) == {"media_id": "m1", "variants": set()}
+
 
 def test_avatar_changed_with_variants():
-    assert validate_users_event("avatar_changed",
-                                {"media_id": "m1", "variants": {"large", "small"}}) == \
+    assert validate_users_event("avatar_changed", {"media_id": "m1", "variants": {"large", "small"}}) == \
            {"media_id": "m1", "variants": {"large", "small"}}
+
 
 def test_avatar_changed_empty_is_clear():
     assert validate_users_event("avatar_changed", {}) == {}
@@ -86,8 +87,7 @@ def test_avatar_changed_extra_field_returns_none():
 
 
 def test_header_changed_with_media_id():
-    assert validate_users_event("header_changed",
-                                {"media_id": "m2"}) == {"media_id": "m2", "variants": set()}
+    assert validate_users_event("header_changed", {"media_id": "m2"}) == {"media_id": "m2", "variants": set()}
 
 
 def test_header_changed_empty_is_clear():
@@ -116,8 +116,7 @@ def test_cv_changed_with_invalid_resume_returns_none():
 def test_keys_generated_valid():
     assert validate_users_event("keys_generated",
                                 {"public_key_pem": "PUB",
-                                 "private_key_pem": "PRIV"}) == {"public_key_pem": "PUB",
-                                                                 "private_key_pem": "PRIV"}
+                                 "private_key_pem": "PRIV"}) == {"public_key_pem": "PUB", "private_key_pem": "PRIV"}
 
 
 def test_keys_generated_missing_key_returns_none():
@@ -125,8 +124,7 @@ def test_keys_generated_missing_key_returns_none():
 
 
 def test_keys_generated_empty_string_returns_none():
-    assert validate_users_event("keys_generated",
-                                {"public_key_pem": "", "private_key_pem": "PRIV"}) is None
+    assert validate_users_event("keys_generated", {"public_key_pem": "", "private_key_pem": "PRIV"}) is None
 
 
 def test_unknown_event_type_returns_none():
@@ -153,9 +151,17 @@ def test_non_dict_snapshot_item_returns_none():
 
 
 def test_updated_validates_like_created():
-    payload = {"name": "Alice",
-               "summary": "Engineer",
-               "public_key_pem": "PUB",
-               "private_key_pem": "PRIV"}
+    payload = {"name": "Alice", "summary": "Engineer", "public_key_pem": "PUB", "private_key_pem": "PRIV"}
     assert validate_users_event("updated", payload) == validate_users_event("created", payload)
+
+
+def test_created_carries_the_mastodon_switches():
+    payload = {"name": "Alice", "locked": True, "bot": False, "discoverable": True}
+
+    assert validate_users_event("created", payload) == payload
+
+
+@pytest.mark.parametrize("switch", ["locked", "bot", "discoverable"])
+def test_created_rejects_a_switch_that_is_not_a_boolean(switch):
+    assert validate_users_event("created", {switch: "yes"}) is None
 

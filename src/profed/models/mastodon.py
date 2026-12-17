@@ -31,6 +31,7 @@ class Account(BaseModel):
     header_static: str | None = None
     locked: bool = False
     bot: bool = False
+    discoverable: bool | None = None
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     followers_count: int = 0
     following_count: int = 0
@@ -63,6 +64,7 @@ class Account(BaseModel):
                    header_static=image,
                    locked=actor.get("manuallyApprovesFollowers", False),
                    bot=actor.get("type") == "Service",
+                   discoverable=actor.get("discoverable"),
                    fields=property_value_fields(actor.get("attachment")),
                    resume=Resume.model_validate(resume) if resume else None,
                    **({"created_at": created} if created is not None else {}))
@@ -252,7 +254,7 @@ class Status(BaseModel):
     profed: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
-    def from_activity(cls, activity: dict, *, id: str, account: "Account | None" = None) -> "Status":
+    def from_activity(cls, activity: dict, *, status_id: str, account: "Account | None" = None) -> "Status":
         def get_obj(activity):
             o = activity.get("object", {})
             return {} if isinstance(o, str) else o
@@ -261,10 +263,10 @@ class Status(BaseModel):
             summary = obj.get("summary")
             return strip_tags(summary).strip() if isinstance(summary, str) else ""
 
-        def create_status(cls, id, account, activity, obj):
+        def create_status(cls, status_id, account, activity, obj):
             tag = obj.get("tag", [])
             mentions = mentions_from_tag(tag)
-            return cls(id=id,
+            return cls(id=status_id,
                        account=account,
                        created_at=obj.get("published", "1970-01-01T00:00:00.000Z"),
                        in_reply_to_id=_href(obj.get("inReplyTo")),
@@ -279,7 +281,7 @@ class Status(BaseModel):
                        media_attachments=media_attachments_from_attachment(obj.get("attachment", [])))
 
         return create_status(cls=cls,
-                             id=id,
+                             status_id=status_id,
                              account=account or placeholder_account(activity.get("actor", "")),
                              activity=activity,
                              obj=get_obj(activity))

@@ -31,7 +31,9 @@ class Person(Actor):
     _base_context: ClassVar[list[str | dict[str, str]]] = \
             ["https://www.w3.org/ns/activitystreams",
              {"profed": "https://profed.social/ns#",
-              "resume": "profed:resume"}]
+              "resume": "profed:resume"},
+             {"manuallyApprovesFollowers": "as:manuallyApprovesFollowers"},
+             {"toot": "http://joinmastodon.org/ns#", "discoverable": "toot:discoverable"}]
 
     type: str = "Person"
     url: str | None = None
@@ -46,11 +48,14 @@ class Person(Actor):
     attachment: list[dict] | None = None
     publicKey: dict | None = None
     published: str | None = None
+    manuallyApprovesFollowers: bool | None = None
+    discoverable: bool | None = None
 
     @classmethod
     def from_user(cls, profile: UserProfile, published: str | None = None) -> "Person":
         actor_url = actor_url_from_username(profile.username)
         return cls(id=actor_url,
+                   type="Service" if profile.bot else "Person",
                    url=profile_url_from_username(profile.username),
                    preferredUsername=profile.username,
                    name=profile.name,
@@ -68,5 +73,7 @@ class Person(Actor):
                                "publicKeyPem": profile.public_key_pem}),
                    icon=_image_object(profile.avatar, "large"),
                    image=_image_object(profile.header, "wide"),
-                   published=published)
+                   published=published,
+                   manuallyApprovesFollowers=profile.locked or None,
+                   discoverable=profile.discoverable)
 

@@ -24,10 +24,17 @@ def _validate_created(payload):
                               "resume",
                               "avatar",
                               "header",
+                              "locked",
+                              "bot",
+                              "discoverable",
                               "public_key_pem",
                               "private_key_pem"}
     if unknown:
         logger.warning(_ignore_msg(f"created has unknown fields: {unknown}"))
+        return None
+
+    if any(not isinstance(payload[switch], bool) for switch in ("locked", "bot", "discoverable") if switch in payload):
+        logger.warning(_ignore_msg(f"created has a switch that is not a boolean: {payload!r}"))
         return None
 
     try:
@@ -104,8 +111,8 @@ def _validate_keys_generated(payload):
 
     return ({"public_key_pem": payload["public_key_pem"],
              "private_key_pem": payload["private_key_pem"]}
-            if _has_key("public_key_pem") and
-               _has_key("private_key_pem") else
+            if (_has_key("public_key_pem") and
+                _has_key("private_key_pem")) else
             None)
 
 

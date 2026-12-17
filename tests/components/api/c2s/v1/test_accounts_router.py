@@ -683,6 +683,76 @@ def test_update_credentials_rejects_invalid_privacy(client):
     assert response.status_code == 422
 
 
+def test_the_first_save_creates_the_account(client):
+    fake_bus = FakeMessageBus()
+
+    with patch("profed.components.api.c2s.v1.accounts.router.credential_account", AsyncMock(return_value=None)), \
+         patch.object(message_bus, "_instance", fake_bus):
+        response = client.patch("/accounts/update_credentials",
+                                data={"display_name": "Alice", "note": "Senior **Engineer**", "locked": "true"})
+
+    assert response.status_code == 202
+    [created] = fake_bus.topic("users").published
+    assert (created["event_type"], created["object_id"]) == ("created", "alice")
+    assert {key: created["payload"][key] for key in ("name", "summary", "locked")} == {
+        "name": "Alice",
+        "summary": "<p>Senior <strong>Engineer</strong></p>",
+        "locked": True}
+    assert "private_key_pem" in created["payload"]
+
+
+def test_saving_twice_before_the_account_exists_creates_it_once(client):
+    fake_bus = FakeMessageBus()
+
+    with patch("profed.components.api.c2s.v1.accounts.router.credential_account", AsyncMock(return_value=None)), \
+         patch.object(message_bus, "_instance", fake_bus):
+        client.patch("/accounts/update_credentials", data={"display_name": "Alice"})
+        client.patch("/accounts/update_credentials", data={"display_name": "Alice"})
+
+    assert [event["event_type"] for event in fake_bus.topic("users").published] == ["created"]
+
+
+def test_a_saved_profile_change_is_written_and_answered(client):
+    fake_bus = FakeMessageBus()
+    account = CRED_ACCOUNT.model_copy(update={"source": {**(CRED_ACCOUNT.source or {}), "note": "", "fields": []}})
+
+    with patch("profed.components.api.c2s.v1.accounts.router.credential_account", AsyncMock(return_value=account)), \
+         patch.object(message_bus, "_instance", fake_bus):
+        response = client.patch("/accounts/update_credentials", data={"note": "Lead **Engineer**"})
+
+    assert response.status_code == 200
+    assert fake_bus.topic("users").published == [{"event_type": "profile_edited",
+                                                  "object_id": "alice",
+                                                  "payload": {"summary": "<p>Lead <strong>Engineer</strong></p>"}}]
+    assert response.json()["source"]["note"] == "Lead **Engineer**"
+
+
+def test_an_unchanged_profile_writes_nothing(client):
+    fake_bus = FakeMessageBus()
+
+    with patch("profed.components.api.c2s.v1.accounts.router.credential_account",
+               AsyncMock(return_value=CRED_ACCOUNT)), \
+         patch.object(message_bus, "_instance", fake_bus):
+        response = client.patch("/accounts/update_credentials", data={"display_name": CRED_ACCOUNT.display_name})
+
+    assert response.status_code == 200
+    assert fake_bus.topic("users").published == []
+
+
+def test_a_broken_resume_writes_nothing(client):
+    fake_bus = FakeMessageBus()
+
+    with patch("profed.components.api.c2s.v1.accounts.router.credential_account",
+               AsyncMock(return_value=CRED_ACCOUNT)), \
+         patch.object(message_bus, "_instance", fake_bus):
+        response = client.patch("/accounts/update_credentials",
+                                data={"source[privacy]": "private", "profed_resume": "not json"})
+
+    assert response.status_code == 422
+    assert fake_bus.topic("preferences").published == []
+    assert fake_bus.topic("users").published == []
+
+
 def test_get_featured_tags_returns_empty_list(client):
     assert client.get("/featured_tags").json() == []
 
@@ -724,7 +794,7 @@ def test_account_statuses_returns_rendered_statuses(fake_bus, anon_client):
                            "content": "<p>hello world</p>",
                            "published": "2026-01-01T00:00:00.000Z"}}
     mastodon_id = str(source_key("activities").message_id(42).int)
-    status = Status.from_activity(activity, id=mastodon_id).model_dump(exclude={"account"})
+    status = Status.from_activity(activity, status_id=mastodon_id).model_dump(exclude={"account"})
     actor_url = ROW_FULL["actor_url"]
     account = Account.from_actor(ROW_FULL["actor_data"], acct=ROW_FULL["acct"], uri=actor_url, url=actor_url)
     row = {"mastodon_id": int(mastodon_id),
