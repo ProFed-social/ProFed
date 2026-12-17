@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-import logging
+
 from .source_key import source_key
 
-logger = logging.getLogger(__name__)
+
 TICK = "Tick"
-_TICK_SOURCE = source_key("tick")
+
+
+def tick_source():
+    return source_key("tick")
 
 
 class Ticker:
@@ -29,13 +32,24 @@ class Ticker:
          if event_type == TICK else
          self._observe_event)(sequence_id)
 
+    async def _caught_up(self) -> None:
+        self._last_tick = max(self._last_tick, await self._topic.last_of(TICK))
+
     async def emit_tick_if_pending(self) -> None:
-        if self._head > self._last_tick:
+        async def published():
             async with self._topic.publish() as publish:
-                await publish(TICK, "", {}, message_id=_TICK_SOURCE.message_id(self._last_tick))
+                return await publish(TICK, "", {}, message_id=tick_source().message_id(self._last_tick))
+
+        if self._head > self._last_tick and await published() is None:
+            await self._caught_up()
+
+    async def _resumed(self) -> int:
+        self._head = await self._topic.head()
+        await self._caught_up()
+        return self._head
 
     async def _track(self) -> None:
-        async for sequence_id, event_type, _, _, _ in self._topic.subscribe(await self._topic.head()):
+        async for sequence_id, event_type, *rest in self._topic.subscribe(await self._resumed()):
             self.observe(sequence_id, event_type)
 
     async def _emit_loop(self) -> None:
@@ -51,21 +65,23 @@ class Ticker:
         if self._tasks:
             for task in self._tasks:
                 task.cancel()
-            if self._tasks:
-                await asyncio.gather(*self._tasks, return_exceptions=True)
+            await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks = []
 
 
-def _interval_for(cfg, name: str) -> float:
-    interval = float(cfg.get(f"tick_interval_{name}", cfg.get("tick_interval", 10)))
-    return interval if interval > 0 else 10
-
-
 def start_tickers(bus, cfg, topic_names):
-    tickers = [Ticker(bus.topic(name), _interval_for(cfg, name)) for name in topic_names]
-    for ticker in tickers:
-        ticker.start()
-    async def aclose():
+    def interval_for(name: str) -> float:
+        def configured() -> float:
+            return float(cfg.get(f"tick_interval_{name}", cfg.get("tick_interval", 10)))
+        return configured() if configured() > 0 else 10
+
+    async def aclose(tickers: list[Ticker]):
         await asyncio.gather(*(ticker.aclose() for ticker in tickers))
-    return aclose()
+
+    def started(tickers: list[Ticker]):
+        for ticker in tickers:
+            ticker.start()
+        return aclose(tickers)
+
+    return started([Ticker(bus.topic(name), interval_for(name)) for name in topic_names])
 

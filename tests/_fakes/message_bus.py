@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 class FakeLastSnapshot:
     def __init__(self, event_id=0, items=None):
         self._event_id = event_id
-        self._items    = items or []
+        self._items = items or []
 
     async def __call__(self):
         return self._event_id, self._items
@@ -36,7 +36,7 @@ class FakePublishContext:
 
 class FakeTopic:
     def __init__(self):
-        self.messages  = []
+        self.messages = []
         self.published = []
         self.snapshots = []
         self.last_seen = 0
@@ -51,6 +51,9 @@ class FakeTopic:
 
     async def head(self):
         return max((msg[0] for msg in self.messages), default=0)
+
+    async def last_of(self, event_type):
+        return max((msg[0] for msg in self.messages if msg[1] == event_type), default=0)
 
     def subscribe(self, last_seen=0, caught_up=None):
         self.subscribed_from = last_seen

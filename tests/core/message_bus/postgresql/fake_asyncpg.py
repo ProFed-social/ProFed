@@ -36,12 +36,9 @@ class FakeConnection:
                     callback(conn, 0, channel, "")
         elif "INSERT INTO" in query:
             if "_snapshots" in query:
-                self._db.insert_snapshot(self._extract_table(query),
-                                         args[0],
-                                         args[1])
+                self._db.insert_snapshot(self._extract_table(query), args[0], args[1])
             elif "_gaps" in query:
-                self._db.insert_gap(self._extract_table(query),
-                                    args[0])
+                self._db.insert_gap(self._extract_table(query), args[0])
             else:
                 self._db.insert_message(self._extract_table(query),
                                         args[2],
@@ -49,8 +46,7 @@ class FakeConnection:
                                         event_type=args[0],
                                         object_id=args[1])
         elif "DELETE" in query:
-            self._db.delete_gaps(self._extract_table(query),
-                                 args[0])
+            self._db.delete_gaps(self._extract_table(query), args[0])
 
     def _fetch_single_table(self, table_name, *args, limit=None):
         if "_snapshots" in table_name:
@@ -80,6 +76,9 @@ class FakeConnection:
             rows = self._fetch_single_table(self._extract_table(query), *args)
             min_id = min((r["id"] for r in rows), default=None)
             return [{"min_id": min_id}]
+        if "MAX(ID)" in query.upper() and "EVENT_TYPE" in query.upper():
+            rows = self._db.messages[self._extract_table(query)]
+            return [{"last_id": max((r["id"] for r in rows if r["event_type"] == args[0]), default=None)}]
         if "MAX(ID)" in query.upper():
             rows = self._db.messages[self._extract_table(query)]
             return [{"max_id": max((r["id"] for r in rows), default=None)}]
@@ -88,7 +87,8 @@ class FakeConnection:
             rows = self._db.messages[self._extract_table(query)]
             return [{"n": sum(1 for r in rows if lo <= r["id"] <= hi)}]
         if "FROM" in query:
-            tables = re.findall(r"FROM\s+([^\s]+)\s+([^\s]+)\s+JOIN\s+([^\s]+)\s+([^\s]+)\s+ON\s+([^\s]+)\.([^\s]+)\s*=\s*([^\s]+)\.([^\s]+)",
+            tables = re.findall(r"FROM\s+([^\s]+)\s+([^\s]+)\s+JOIN\s+([^\s]+)\s+([^\s]+)\s+"
+                                r"ON\s+([^\s]+)\.([^\s]+)\s*=\s*([^\s]+)\.([^\s]+)",
                                 query.upper(),
                                 re.IGNORECASE)
             if not tables:
@@ -174,13 +174,7 @@ class InMemoryDatabase:
         self.gaps = defaultdict(set)
         self.connections = []
 
-    def insert_message(self,
-                       table,
-                       payload,
-                       message_id=None,
-                       i=None,
-                       event_type=None,
-                       object_id=None):
+    def insert_message(self, table, payload, message_id=None, i=None, event_type=None, object_id=None):
         table_messages = self.messages[table]
         new_id = i if i is not None else len(table_messages) + 1
         if message_id is None or message_id not in (m["message_id"] for m in table_messages):
@@ -202,8 +196,7 @@ class InMemoryDatabase:
         return rows if limit is None else rows[:limit]
 
     def insert_snapshot(self, table, payload, event_id):
-        self.snapshots[table].append({"payload": payload,
-                                      "last_event_id": event_id})
+        self.snapshots[table].append({"payload": payload, "last_event_id": event_id})
 
     def fetch_snapshots(self, table):
         sorted_snaps = sorted(self.snapshots[table],

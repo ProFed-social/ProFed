@@ -1,9 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from asyncpg import Connection
 from datetime import datetime
 from typing import Any
+
+from asyncpg import Connection
+from asyncpg.pool import PoolConnectionProxy
 
 from profed.core.frozen import frozen
 
@@ -29,18 +31,23 @@ def as_row(record) -> Row:
             frozen(record["payload"]))
 
 
-async def max_id(conn: Connection, schema: str, topic: str) -> int:
-    return (await conn.fetchrow(f"SELECT max(id) AS max_id FROM {schema}.{topic}"))["max_id"] or 0
+async def max_id(conn: Connection | PoolConnectionProxy, schema: str, topic: str) -> int:
+    return await conn.fetchval(f"SELECT max(id) AS max_id FROM {schema}.{topic}") or 0
 
 
-async def present_count(conn: Connection, schema: str, topic: str, lo: int, hi: int) -> int:
-    return (await conn.fetchrow(f"""
-                                SELECT count(*) AS n
-                                FROM {schema}.{topic}
-                                WHERE id BETWEEN $1 AND $2
-                                """,
-                                lo,
-                                hi))["n"]
+async def last_id_of(conn: Connection | PoolConnectionProxy, schema: str, topic: str, event_type: str) -> int:
+    return await conn.fetchval(f"""SELECT max(id) AS last_id
+                                   FROM {schema}.{topic}
+                                   WHERE event_type = $1""",
+                               event_type) or 0
+
+
+async def present_count(conn: Connection | PoolConnectionProxy, schema: str, topic: str, lo: int, hi: int) -> int:
+    return int(await conn.fetchval(f"""SELECT count(*) AS n
+                                       FROM {schema}.{topic}
+                                       WHERE id BETWEEN $1 AND $2""",
+                                   lo,
+                                   hi))
 
 
 async def fetch_page(conn: Connection, schema: str, topic: str, since: int, window: int) -> list[Row]:

@@ -5,7 +5,7 @@ import asyncio
 
 import pytest
 from _fakes.message_bus import FakeTopic
-from profed.core.message_bus.tick import Ticker, TICK
+from profed.core.message_bus.tick import TICK, Ticker, tick_source
 
 
 def _ticks(topic):
@@ -97,13 +97,77 @@ async def test_the_ticker_starts_at_the_head_of_the_topic():
 
 
 @pytest.mark.asyncio
-async def test_the_history_does_not_make_the_ticker_tick():
+async def test_a_history_ending_in_a_tick_does_not_make_the_ticker_tick():
     topic = _history(FakeTopic(), 1, 2, 3)
+    topic.messages.append((4, TICK, "", None, {}))
 
     ticker = await _tracked(topic)
     await ticker.emit_tick_if_pending()
 
     assert _ticks(topic) == []
+
+
+@pytest.mark.asyncio
+async def test_events_left_after_the_last_tick_make_a_restarted_ticker_tick():
+    topic = _history(FakeTopic(), 1, 2)
+    topic.messages += [(3, TICK, "", None, {}), (4, "cv_changed", "o4", None, {})]
+
+    ticker = await _tracked(topic)
+    await ticker.emit_tick_if_pending()
+
+    assert len(_ticks(topic)) == 1
+
+
+async def published(topic, event_type, message_id=None):
+    async with topic.publish() as publish:
+        return await publish(event_type, "christof", {}, message_id=message_id)
+
+
+@pytest.mark.asyncio
+async def test_a_restarted_ticker_ticks_again():
+    topic = FakeTopic()
+    first = Ticker(topic, interval=10)
+    first.observe(await published(topic, "created"), "created")
+    await first.emit_tick_if_pending()
+
+    restarted = await _tracked(topic)
+    restarted.observe(await published(topic, "cv_changed"), "cv_changed")
+    await restarted.emit_tick_if_pending()
+
+    assert len(_ticks(topic)) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_ticker_whose_tick_exists_already_catches_up_with_the_topic():
+    topic = FakeTopic()
+    await published(topic, TICK, tick_source().message_id(0))
+    ticker = Ticker(topic, interval=10)
+
+    ticker.observe(await published(topic, "cv_changed"), "cv_changed")
+    await ticker.emit_tick_if_pending()
+    await ticker.emit_tick_if_pending()
+
+    assert len(_ticks(topic)) == 2
+
+
+@pytest.mark.asyncio
+async def test_the_ticker_learns_the_head_before_the_last_tick():
+    topic = _history(FakeTopic(), 1, 2)
+    asked = []
+    head, last_of = topic.head, topic.last_of
+
+    async def recorded_head():
+        asked.append("head")
+        return await head()
+
+    async def recorded_last_of(event_type):
+        asked.append(event_type)
+        return await last_of(event_type)
+
+    topic.head, topic.last_of = recorded_head, recorded_last_of
+    await _tracked(topic)
+
+    assert asked == ["head", TICK]
 
 
 @pytest.mark.asyncio

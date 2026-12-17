@@ -6,8 +6,10 @@ from typing import Dict, Any, AsyncGenerator, Tuple
 import asyncio
 from asyncpg import Pool
 from .publisher import Publisher
+from .queries import last_id_of
 from .snapshot import SnapshotPublisher, last_snapshot, last_snapshot_id
 from .subscriber import head, subscribe
+
 
 class Topic:
     def __init__(self, pool: Pool, config: Dict[str, str], name: str):
@@ -27,6 +29,10 @@ class Topic:
 
     def head(self):
         return head(self._pool, self._config, self._name)
+
+    async def last_of(self, event_type: str) -> int:
+        async with self._pool.acquire() as conn:
+            return await last_id_of(conn, self._config["schema"], self._name, event_type)
 
     def last_snapshot(self):
         return last_snapshot(self._pool, self._config["schema"], self._name)
