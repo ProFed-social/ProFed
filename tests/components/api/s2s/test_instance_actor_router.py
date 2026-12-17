@@ -1,26 +1,18 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from profed.core.config import raw, config
+from _fakes import configured
 from profed.components.api.s2s.instance_actor import projection
 from profed.components.api.s2s.instance_actor.router import router as instance_actor_router
 
 
 @pytest.fixture
 def cfg():
-    backup = (raw.paths, raw.argv, os.environ)
-    raw.paths = []
-    raw.argv = []
-    os.environ = {"PROFED_PROFED__RUN": "api"}
-    config.reset()
-
-    yield
-
-    raw.paths, raw.argv, os.environ = backup
+    with configured({"profed": {"run": "api"}}):
+        yield
 
 
 @pytest.fixture

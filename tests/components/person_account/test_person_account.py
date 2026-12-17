@@ -1,11 +1,10 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import pytest
 from datetime import datetime, timezone
 
-from profed.core.config import config, raw
+from _fakes import configured
 from profed.components.person_account import translator
 import profed.components.person_account.storage as storage_module
 
@@ -17,13 +16,8 @@ ALICE_ACTOR = "https://example.com/actors/alice"
 
 @pytest.fixture
 def cfg():
-    backup = (raw.paths, raw.argv, os.environ)
-    raw.paths = []
-    raw.argv = []
-    os.environ = {"PROFED_API__DOMAIN": "example.com", "PROFED_PROFED__RUN": "person_account"}
-    config.reset()
-    yield
-    raw.paths, raw.argv, os.environ = backup
+    with configured({"api": {"domain": "example.com"}, "profed": {"run": "person_account"}}):
+        yield
 
 
 class _FakeStore:
@@ -67,6 +61,7 @@ class _FakeStore:
     async def count_statuses(self, username):
         return sum(1 for u, _ in self.statuses if u == username)
 
+
 @pytest.fixture
 def fake_store():
     backup = storage_module._instance
@@ -108,30 +103,23 @@ def _local_follow_edge(name):
 
 
 def _status_create(note_id="https://example.com/notes/1"):
-    return {"username": "alice",
-            "activity": {"actor": ALICE_ACTOR,
-                         "object": {"id": note_id, "type": "Note"}}}
+    return {"username": "alice", "activity": {"actor": ALICE_ACTOR, "object": {"id": note_id, "type": "Note"}}}
 
 
 def _status_announce(boosted="https://remote.example/notes/9"):
-    return {"username": "alice",
-            "activity": {"actor": ALICE_ACTOR, "object": boosted}}
+    return {"username": "alice", "activity": {"actor": ALICE_ACTOR, "object": boosted}}
 
 
 def _status_delete(note_id="https://example.com/notes/1"):
-    return {"username": "alice",
-            "activity": {"actor": ALICE_ACTOR, "object": note_id}}
+    return {"username": "alice", "activity": {"actor": ALICE_ACTOR, "object": note_id}}
 
 
 def _actor_create():
-    return {"username": "alice",
-            "activity": {"actor": ALICE_ACTOR,
-                         "object": {"id": ALICE_ACTOR, "type": "Person"}}}
+    return {"username": "alice", "activity": {"actor": ALICE_ACTOR, "object": {"id": ALICE_ACTOR, "type": "Person"}}}
 
 
 def _actor_self_delete():
-    return {"username": "alice",
-            "activity": {"actor": ALICE_ACTOR, "object": ALICE_ACTOR}}
+    return {"username": "alice", "activity": {"actor": ALICE_ACTOR, "object": ALICE_ACTOR}}
 
 
 @pytest.mark.asyncio
@@ -294,8 +282,7 @@ async def test_local_follow_emits_both_sides(fake_bus, fake_store, cfg):
 
     published = _accounts(fake_bus)
     emitted = {(p["event_type"], p["object_id"]) for p in published}
-    assert emitted == {("followers_changed", "bob"),
-                       ("following_changed", "alice")}
+    assert emitted == {("followers_changed", "bob"), ("following_changed", "alice")}
     assert all(p["payload"]["count"] == 1 for p in published)
 
 

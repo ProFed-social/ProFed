@@ -1,11 +1,10 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import pytest
 from profed.components.reaction_collections import projection
 from profed.components.reaction_collections import storage as storage_module
-from profed.core.config import config as profed_config, raw
+from _fakes import configured
 
 
 NOTE = "https://remote.example/notes/7"
@@ -28,12 +27,8 @@ class FakeStorage:
 
 @pytest.fixture(autouse=True)
 def our_domain():
-    raw.paths = []
-    raw.argv = ["", "--profed.run=api", "--web-server.domain=example.com"]
-    os.environ = {k: v for k, v in os.environ.items() if not k.startswith("PROFED_")}
-    profed_config.reset()
-    yield
-    profed_config.reset()
+    with configured({"profed": {"run": "api"}, "web_server": {"domain": "example.com"}}):
+        yield
 
 
 @pytest.fixture

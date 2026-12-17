@@ -2,12 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import pytest
-from unittest.mock import patch
 
-from profed import identity
 from profed.http import client
 from profed.core import message_bus, media_storage, workers
-from profed.core.config import config
 from profed.components.api.c2s.shared.bookmarks import storage as bookmarks_storage
 from profed.components.api.c2s.shared.media import storage as media_projection
 from _fakes import FakeMediaStorage, FakeMessageBus, configured
@@ -27,8 +24,8 @@ class _NobodyBookmarkedAnything:
 
 
 @pytest.fixture(autouse=True)
-def domain():
-    with patch.object(identity, "domain", lambda: "example.com"):
+def neutral_config():
+    with configured({"profed": {"run": ""}}):
         yield
 
 
@@ -52,8 +49,8 @@ def readable_uploads():
 
 @pytest.fixture
 def api_config():
-    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
-        return config()
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}) as api:
+        yield api
 
 
 @pytest.fixture

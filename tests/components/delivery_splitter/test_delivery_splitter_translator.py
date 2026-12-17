@@ -414,7 +414,7 @@ async def test_an_emoji_react_is_registered_on_the_activities_topic(fake_bus, fa
                                                               AT,
                                                               _like_payload()))
 
-    await translator.handle_events()
+    await translator.rebuild()
 
     published = fake_bus.topic("deliveries").published
     assert {message["object_id"].split("|")[1] for message in published} == {"https://r.example/bob"}

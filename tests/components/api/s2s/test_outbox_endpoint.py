@@ -1,12 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from unittest.mock import AsyncMock
-from profed.core.config import raw, config
+from _fakes import configured
 from profed.components.api.s2s.outbox.models import OrderedCollection
 from profed.components.api.s2s.outbox.router import router as outbox_router
 from profed.components.api.s2s.outbox.service import NotVisible
@@ -14,17 +13,8 @@ from profed.components.api.s2s.outbox.service import NotVisible
 
 @pytest.fixture
 def cfg():
-    backup = (raw.paths, raw.argv, os.environ)
-    raw.paths = []
-    raw.argv = []
-    os.environ = {
-        "PROFED_EXAMPLE__DOMAIN": "example.com",
-        "PROFED_PROFED__RUN": "api",
-    }
-
-    config.reset()
-    yield
-    raw.paths, raw.argv, os.environ = backup
+    with configured({"example": {"domain": "example.com"}, "profed": {"run": "api"}}):
+        yield
 
 
 @pytest.fixture
@@ -110,8 +100,7 @@ def test_the_signer_of_the_request_decides_what_the_outbox_shows(client, fake_re
     fake_resolve_outbox.return_value = OrderedCollection(id="https://example.com/actors/alice/outbox",
                                                          totalItems=0,
                                                          orderedItems=[])
-    monkeypatch.setattr("profed.components.api.s2s.outbox.router.signer_of",
-                        AsyncMock(return_value=signer))
+    monkeypatch.setattr("profed.components.api.s2s.outbox.router.signer_of", AsyncMock(return_value=signer))
 
     client.get("/actors/alice/outbox")
 

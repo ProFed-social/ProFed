@@ -1,12 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from unittest.mock import AsyncMock, Mock
 import pytest
-from profed.core.config import raw, config
+from _fakes import configured
 from profed.components.api.s2s.actor import storage
 
 from profed.components.api.s2s.actor.router import router as actor_router
@@ -27,16 +26,8 @@ def fake_storage():
 
 @pytest.fixture
 def cfg():
-    backup = (raw.paths, raw.argv, os.environ)
-    raw.paths = []
-    raw.argv = []
-    os.environ = {"PROFED_EXAMPLE__DOMAIN": "example.com", "PROFED_PROFED__RUN": "api"}
-
-    config.reset()
-
-    yield
-
-    raw.paths, raw.argv, os.environ = backup
+    with configured({"example": {"domain": "example.com"}, "profed": {"run": "api"}}):
+        yield
 
 
 @pytest.fixture

@@ -1,14 +1,13 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import pytest
 from unittest.mock import AsyncMock, Mock
 from profed.components.api.s2s.webfinger import storage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from profed.core.config import raw, config
+from _fakes import configured
 from profed.components.api.s2s.webfinger.router import router as webfinger_router
 from profed.components.api.s2s.webfinger.service import resolve_actor_url, resolve_acct_from_actor_url
 
@@ -24,18 +23,11 @@ def fake_storage():
 
     return instance
 
+
 @pytest.fixture
 def cfg():
-    backup = (raw.paths, raw.argv, os.environ)
-    raw.paths = []
-    raw.argv = []
-    os.environ = {"PROFED_EXAMPLE__DOMAIN": "example.com", "PROFED_PROFED__RUN": "api"}
-
-    config.reset()
-
-    yield
-
-    raw.paths, raw.argv, os.environ = backup
+    with configured({"example": {"domain": "example.com"}, "profed": {"run": "api"}}):
+        yield
 
 
 @pytest.fixture
@@ -91,7 +83,6 @@ def test_webfinger_response_structure(client, fake_storage):
     assert isinstance(data["links"], list)
 
 
-
 @pytest.mark.asyncio
 async def test_resolve_actor_url_success(fake_storage):
     fake_storage.exists.return_value = True
@@ -111,8 +102,7 @@ async def test_resolve_actor_url_storage_error(fake_storage):
 
 def test_webfinger_actor_url_success(client, fake_storage, cfg):
     fake_storage.exists.return_value = True
-    response = client.get("/.well-known/webfinger"
-                          "?resource=https://example.com/actors/alice")
+    response = client.get("/.well-known/webfinger" "?resource=https://example.com/actors/alice")
     assert response.status_code == 200
     data = response.json()
     assert data["subject"] == "acct:alice@example.com"
@@ -120,22 +110,20 @@ def test_webfinger_actor_url_success(client, fake_storage, cfg):
 
 
 def test_webfinger_actor_url_wrong_domain(client, fake_storage, cfg):
-    response = client.get("/.well-known/webfinger"
-                          "?resource=https://other.example.com/actors/alice")
+    response = client.get("/.well-known/webfinger" "?resource=https://other.example.com/actors/alice")
     assert response.status_code == 404
 
 
 def test_webfinger_actor_url_not_found(client, fake_storage, cfg):
     fake_storage.exists.return_value = False
-    response = client.get("/.well-known/webfinger"
-                          "?resource=https://example.com/actors/unknown")
+    response = client.get("/.well-known/webfinger" "?resource=https://example.com/actors/unknown")
     assert response.status_code == 404
 
 
 def test_webfinger_actor_url_wrong_path(client, fake_storage, cfg):
-    response = client.get("/.well-known/webfinger"
-                          "?resource=https://example.com/users/alice")
+    response = client.get("/.well-known/webfinger" "?resource=https://example.com/users/alice")
     assert response.status_code == 404
+
 
 @pytest.mark.asyncio
 async def test_resolve_acct_from_actor_url_success(fake_storage, cfg):

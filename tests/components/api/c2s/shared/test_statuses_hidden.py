@@ -24,10 +24,7 @@ def test_a_tree_without_anything_hidden_stays_as_it_is():
 
 
 def test_a_run_of_hidden_posts_becomes_one_placeholder():
-    rows = [_row("root", None, True),
-            _row("a", "root", False),
-            _row("b", "a", False),
-            _row("c", "b", True)]
+    rows = [_row("root", None, True), _row("a", "root", False), _row("b", "a", False), _row("c", "b", True)]
 
     shown, placeholders = collapse(rows)
 
@@ -47,10 +44,7 @@ def test_the_placeholder_takes_the_id_of_the_topmost_hidden_post():
 
 
 def test_the_placeholder_hangs_below_the_nearest_visible_ancestor():
-    rows = [_row("root", None, True),
-            _row("a", "root", False),
-            _row("b", "a", False),
-            _row("c", "b", True)]
+    rows = [_row("root", None, True), _row("a", "root", False), _row("b", "a", False), _row("c", "b", True)]
 
     _, placeholders = collapse(rows)
 
@@ -58,10 +52,7 @@ def test_the_placeholder_hangs_below_the_nearest_visible_ancestor():
 
 
 def test_a_visible_post_below_hidden_ones_is_reattached_to_the_placeholder():
-    rows = [_row("root", None, True),
-            _row("a", "root", False, "4711"),
-            _row("b", "a", False),
-            _row("c", "b", True)]
+    rows = [_row("root", None, True), _row("a", "root", False, "4711"), _row("b", "a", False), _row("c", "b", True)]
 
     shown, _ = collapse(rows)
 
@@ -69,9 +60,7 @@ def test_a_visible_post_below_hidden_ones_is_reattached_to_the_placeholder():
 
 
 def test_a_hidden_run_without_anything_visible_below_disappears_entirely():
-    rows = [_row("root", None, True),
-            _row("a", "root", False),
-            _row("b", "a", False)]
+    rows = [_row("root", None, True), _row("a", "root", False), _row("b", "a", False)]
 
     shown, placeholders = collapse(rows)
 
@@ -92,10 +81,7 @@ def test_two_separate_hidden_runs_get_one_placeholder_each():
 
 
 def test_two_visible_branches_below_one_hidden_run_share_its_placeholder():
-    rows = [_row("root", None, True),
-            _row("a", "root", False),
-            _row("b", "a", True),
-            _row("c", "a", True)]
+    rows = [_row("root", None, True), _row("a", "root", False), _row("b", "a", True), _row("c", "a", True)]
 
     shown, placeholders = collapse(rows)
 
@@ -119,42 +105,42 @@ def _placeholder(**over):
             **over}
 
 
-def test_a_placeholder_row_carries_the_instance_actor(domain):
+def test_a_placeholder_row_carries_the_instance_actor():
     row = as_rows([_placeholder()])[0]
 
     assert row["actor_url"] == "https://example.com/actor"
     assert row["content"]["actor"] == "https://example.com/actor"
 
 
-def test_a_placeholder_row_says_that_something_is_hidden(domain):
+def test_a_placeholder_row_says_that_something_is_hidden():
     assert as_rows([_placeholder()])[0]["content"]["status"]["content"] == HIDDEN_CONTENT
 
 
-def test_a_placeholder_row_keeps_the_id_of_the_hidden_post(domain):
+def test_a_placeholder_row_keeps_the_id_of_the_hidden_post():
     row = as_rows([_placeholder()])[0]
 
     assert row["mastodon_id"] == "4711"
     assert row["content"]["mastodon_id"] == "4711"
 
 
-def test_a_placeholder_row_hangs_below_its_visible_ancestor(domain):
+def test_a_placeholder_row_hangs_below_its_visible_ancestor():
     assert as_rows([_placeholder()])[0]["content"]["status"]["in_reply_to_id"] == "https://r/root"
 
 
-def test_a_placeholder_row_is_dated_by_the_stored_timestamp(domain):
+def test_a_placeholder_row_is_dated_by_the_stored_timestamp():
     assert as_rows([_placeholder()])[0]["content"]["status"]["created_at"] == "2026-10-01T12:00:00+00:00"
 
 
-def test_a_placeholder_row_takes_a_timestamp_that_is_already_text(domain):
+def test_a_placeholder_row_takes_a_timestamp_that_is_already_text():
     row = as_rows([_placeholder(emitted_at="2026-10-01T12:00:00+00:00")])[0]
 
     assert row["content"]["status"]["created_at"] == "2026-10-01T12:00:00+00:00"
 
 
-def test_a_placeholder_row_without_a_stored_timestamp_is_not_dated(domain):
+def test_a_placeholder_row_without_a_stored_timestamp_is_not_dated():
     assert "created_at" not in as_rows([_placeholder(emitted_at=None)])[0]["content"]["status"]
 
 
-def test_a_placeholder_row_is_not_a_boost(domain):
+def test_a_placeholder_row_is_not_a_boost():
     assert as_rows([_placeholder()])[0]["kind"] == "content"
 

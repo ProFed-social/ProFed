@@ -4,21 +4,12 @@
 import hashlib
 from datetime import datetime, timezone
 from urllib.parse import urlparse
+
 from profed.core.config import config
 
 
-def _make_domain():
-    dom = None
-    def domain() -> str:
-        nonlocal dom
-
-        if dom is None:
-            dom = config().get("web_server", {}).get("domain", "example.com")
-        return dom
-    return domain
-
-
-domain = _make_domain()
+def domain() -> str:
+    return config().get("web_server", {}).get("domain", "example.com")
 
 
 def is_local(acct: str) -> bool:
@@ -71,7 +62,5 @@ _STATUS_ID_EPOCH_MS = int(datetime(2020, 1, 1, tzinfo=timezone.utc).timestamp() 
 
 def status_id(emitted_at: datetime, sequence_id: int, own: bool) -> str:
     milliseconds = int(emitted_at.timestamp() * 1000) - _STATUS_ID_EPOCH_MS
-    return str(((milliseconds & (2 ** 45 - 1)) << 19) +
-               ((sequence_id & (2 ** 18 - 1)) << 1) +
-               (1 if own else 0))
+    return str(((milliseconds & (2 ** 45 - 1)) << 19) + ((sequence_id & (2 ** 18 - 1)) << 1) + (1 if own else 0))
 

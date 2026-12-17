@@ -43,17 +43,13 @@ def test_status_id_is_deterministic():
     assert status_id(EARLY, 7, own=True) == status_id(EARLY, 7, own=True)
 
 
-
-def test_the_domain_comes_from_the_web_server_section(tmp_path, monkeypatch):
+def test_the_domain_comes_from_the_web_server_section(tmp_path):
     with Cfg(tmp_path, files=[("config.ini", "[profed]\nrun=api\n[web-server]\ndomain=profed.example\n")]):
-        monkeypatch.setattr(identity, "domain", identity._make_domain())
-
         assert identity.domain() == "profed.example"
         assert identity.acct_from_username("christof") == "christof@profed.example"
 
 
-def test_the_domain_can_be_set_from_the_environment(monkeypatch):
+def test_the_domain_can_be_set_from_the_environment():
     with Cfg(env={"PROFED_PROFED__RUN": "api", "PROFED_WEB_SERVER__DOMAIN": "env.example"}):
-        monkeypatch.setattr(identity, "domain", identity._make_domain())
-
         assert identity.domain() == "env.example"
+

@@ -1,13 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import pytest
 from unittest.mock import patch, AsyncMock, Mock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from profed.core import message_bus
-from profed.core.config import config as profed_config, raw
+from _fakes import configured
 from profed.components.api.c2s.v1.statuses import router as statuses_module
 from profed.components.api.c2s.shared.statuses import hidden
 from profed.components.api.c2s.shared.auth import current_user, current_user_optional
@@ -21,12 +19,8 @@ CLAIMS = {"preferred_username": "alice", "sub": "alice"}
 
 @pytest.fixture(autouse=True)
 def api_configured():
-    raw.paths = []
-    raw.argv = ["", "--profed.run=api", "--api.domain=example.com"]
-    os.environ = {key: value
-                  for key, value in os.environ.items()
-                  if not key.startswith("PROFED_")}
-    profed_config.reset()
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+        yield
 
 
 @pytest.fixture
@@ -600,6 +594,9 @@ def test_reblogged_by_lists_the_accounts_that_boosted(client, fake_bus):
     with _store_listing(boosted_by=AsyncMock(return_value=[_reactor("https://remote.example/users/carl", 500)])), \
          patch("profed.components.api.c2s.v1.statuses.router.cached_multiple", accounts):
         response = client.get("/statuses/424242/reblogged_by")
+
+    assert response.status_code == 200
+    assert [entry["username"] for entry in response.json()] == ["carl"]
 
 
 def test_bookmark_returns_404(client, fake_bus):

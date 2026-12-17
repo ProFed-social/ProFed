@@ -1,10 +1,9 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import os
 import pytest
 from datetime import datetime, timezone
-from profed.core.config import raw, config
+from _fakes import configured
 from profed.components.normalize_reactions import translator
 
 AT = datetime(2026, 9, 13, 12, 0, tzinfo=timezone.utc)
@@ -39,14 +38,8 @@ def _observed(fake_bus):
 
 @pytest.fixture(autouse=True)
 def cfg():
-    backup = (raw.paths, raw.argv, os.environ)
-    raw.paths = []
-    raw.argv = []
-    os.environ = {"PROFED_EXAMPLE__DOMAIN": "example.com", "PROFED_PROFED__RUN": "api"}
-
-    config.reset()
-    yield
-    raw.paths, raw.argv, os.environ = backup
+    with configured({"example": {"domain": "example.com"}, "profed": {"run": "api"}}):
+        yield
 
 
 @pytest.mark.asyncio
@@ -110,8 +103,7 @@ async def test_an_undone_boost_is_not_ours(fake_bus):
 
 @pytest.mark.asyncio
 async def test_an_undo_that_names_only_an_id_is_not_ours(fake_bus):
-    payload = {"username": "alice",
-               "activity": {"id": "https://remote.example/bob#undo/3", "object": REACTION}}
+    payload = {"username": "alice", "activity": {"id": "https://remote.example/bob#undo/3", "object": REACTION}}
 
     await translator._handle("Undo", "https://remote.example/bob#undo/3", payload, AT, 1)
 
@@ -141,8 +133,7 @@ async def test_the_actor_and_the_target_survive(fake_bus):
 async def test_an_emoji_react_shows_that_the_host_understands_them(fake_bus):
     await translator._handle("EmojiReact", REACTION, _payload(type="EmojiReact", content="🎉"), AT, 1)
 
-    assert _observed(fake_bus) == [("remote.example",
-                                    {"activity_type": "EmojiReact", "observed_at": AT.isoformat()})]
+    assert _observed(fake_bus) == [("remote.example", {"activity_type": "EmojiReact", "observed_at": AT.isoformat()})]
 
 
 @pytest.mark.asyncio
@@ -154,11 +145,7 @@ async def test_a_like_shows_nothing_about_the_host(fake_bus):
 
 @pytest.mark.asyncio
 async def test_an_undone_reaction_shows_nothing_about_the_host(fake_bus):
-    await translator._handle("Undo",
-                             "https://remote.example/bob#undo/1",
-                             _undo(type="EmojiReact", content="🎉"),
-                             AT,
-                             1)
+    await translator._handle("Undo", "https://remote.example/bob#undo/1", _undo(type="EmojiReact", content="🎉"), AT, 1)
 
     assert _observed(fake_bus) == []
 
@@ -191,11 +178,7 @@ async def test_an_actor_without_a_host_is_not_observed(fake_bus):
 @pytest.mark.asyncio
 async def test_a_busy_host_is_observed_once_per_window(fake_bus):
     for sequence_id in (1, 2, 3):
-        await translator._handle("EmojiReact",
-                                 REACTION,
-                                 _payload(type="EmojiReact", content="🎉"),
-                                 AT,
-                                 sequence_id)
+        await translator._handle("EmojiReact", REACTION, _payload(type="EmojiReact", content="🎉"), AT, sequence_id)
 
     assert len(_observed(fake_bus)) == 1
 
