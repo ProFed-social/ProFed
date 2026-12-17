@@ -22,6 +22,7 @@
         <div><dt>{{ account.followers_count }}</dt><dd>Followers</dd></div>
       </dl>
       {% if relationship is not none %}{% include "follow_button.html" %}{% endif %}
+      {% if current_acct and account.acct == current_acct %}<a class="edit-profile" href="/profile/edit">Edit profile</a>{% endif %}
     </div>
   </header>
   {% if account.note %}<div class="p-note note">{{ account.note | sanitize | safe }}</div>{% endif %}

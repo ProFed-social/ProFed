@@ -22,6 +22,7 @@
     <script src="/static/compose_media.js" defer></script>
     <script src="/static/card_player.js" defer></script>
     <script src="/static/client_errors.js" defer></script>
+    <script src="/static/profile_editor.js" defer></script>
     <link rel="stylesheet" href="/static/style.css">
     {% block head_extra %}{% endblock %}
   </head>
@@ -37,9 +38,13 @@
       <nav popover id="masthead-nav" class="masthead-nav">
         {% if current_username %}
         <a href="/@{{ current_username }}">My profile</a>
+        <a href="/profile/edit">Edit profile</a>
         <a href="/conversations">Conversations</a>
         <a href="/bookmarks">Bookmarks</a>
         <a href="/settings">Settings</a>
+        <a href="/logout">Logout</a>
+        {% elif signed_in %}
+        <a href="/profile/edit">Create profile</a>
         <a href="/logout">Logout</a>
         {% else %}
         <a href="{{ login_url }}">Login</a>

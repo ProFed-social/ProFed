@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+
 from profed.core.key_value_store import init_key_value_store
 from profed.core.readiness import Ready
-from . import api_client, errors, profile, auth, settings, home, compose, conversations, statuses, bookmarks
+
+from . import api_client, auth, bookmarks, compose, conversations, errors, home, profile, profile_editor
+from . import settings, statuses
 
 
 _mounted = asyncio.Event()
@@ -25,6 +28,7 @@ async def mount_endpoints(app, config):
     app.include_router(compose.router)
     app.include_router(statuses.router)
     app.include_router(profile.router)
+    app.include_router(profile_editor.router)
     app.include_router(auth.router)
     app.include_router(settings.router)
     app.include_router(bookmarks.router)

@@ -47,6 +47,7 @@
       {% if proj.url %}<a class="u-url" href="{{ proj.url }}">{{ proj.url }}</a>{% endif %}
     </div>
     {% endfor %}
+    {% endif %}
 
     {% if account.resume.skills %}
     <h2>Skills</h2>
@@ -55,7 +56,6 @@
     </ul>
     {% endif %}
   </section>
-  {% endif %}
 </article>
 
 {% else %}

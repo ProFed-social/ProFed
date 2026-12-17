@@ -1,0 +1,61 @@
+{% macro entry(section, item) %}
+<div class="editor-entry">
+  <div class="editor-entry-fields">
+    <label class="field wide">
+      <span class="field-label">{{ {"experience": "Position", "education": "Degree or course", "projects": "Project"}[section] }}</span>
+      <input type="text" name="{{ section }}[{{ item.token }}][name]" value="{{ item.name }}">
+    </label>
+    <label class="field wide">
+      <span class="field-label">{{ "School" if section == "education" else "Organization" }}</span>
+      <input type="text" name="{{ section }}[{{ item.token }}][organization]" value="{{ item.organization }}">
+    </label>
+    <label class="field">
+      <span class="field-label">From</span>
+      <input type="text" name="{{ section }}[{{ item.token }}][start]" value="{{ item.start }}" placeholder="YYYY-MM">
+    </label>
+    <label class="field">
+      <span class="field-label">Until</span>
+      <input type="text" name="{{ section }}[{{ item.token }}][end]" value="{{ item.end }}" placeholder="YYYY-MM">
+    </label>
+    <label class="field wide">
+      <span class="field-label">Link</span>
+      <input type="text" inputmode="url" name="{{ section }}[{{ item.token }}][url]" value="{{ item.url }}" placeholder="https://">
+    </label>
+    <label class="field wide">
+      <span class="field-label">Description</span>
+      <textarea name="{{ section }}[{{ item.token }}][description]" rows="4">{{ item.description }}</textarea>
+      <span class="field-hint">Markdown.</span>
+    </label>
+    <label class="field wide">
+      <span class="field-label">Technologies</span>
+      <input type="text" name="{{ section }}[{{ item.token }}][technologies]" value="{{ item.technologies }}">
+      <span class="field-hint">Separated by commas.</span>
+    </label>
+    {% if section == "experience" %}
+    <label class="field wide">
+      <span class="field-label">Projects</span>
+      <textarea name="{{ section }}[{{ item.token }}][projects]" rows="2">{{ item.projects }}</textarea>
+      <span class="field-hint">One project name per line.</span>
+    </label>
+    {% endif %}
+    <input type="hidden" name="{{ section }}[{{ item.token }}][kept]" value="{{ item.kept }}">
+  </div>
+  <button type="button" class="editor-remove" data-remove-entry>Remove</button>
+</div>
+{% endmacro %}
+
+{% macro field_entry(item) %}
+<div class="editor-entry">
+  <div class="editor-entry-fields">
+    <label class="field">
+      <span class="field-label">Label</span>
+      <input type="text" name="field[{{ item.token }}][name]" value="{{ item.name }}">
+    </label>
+    <label class="field">
+      <span class="field-label">Content</span>
+      <input type="text" name="field[{{ item.token }}][value]" value="{{ item.value }}">
+    </label>
+  </div>
+  <button type="button" class="editor-remove" data-remove-entry>Remove</button>
+</div>
+{% endmacro %}

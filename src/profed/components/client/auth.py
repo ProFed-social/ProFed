@@ -5,9 +5,10 @@ from functools import wraps
 import inspect
 import logging
 import secrets
+from typing import NoReturn
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, Response
 
 from profed.core.config import config
@@ -30,87 +31,98 @@ DEFAULT_SESSION_TTL = 86400
 STATE_TTL = 600
 
 
-def _session_key(sid):
+def session_key(sid: str) -> str:
     return f"client:session:{sid}"
 
 
-def _safe_next(target):
-    target = target or ""
+def editor_path() -> str:
+    return "/profile/edit"
+
+
+def safe_next(target: str | None) -> str:
     return (target
-            if target.startswith("/") and
-               not target.startswith(("//", "/\\")) and
-               target.split("?", 1)[0] != "/login" else
+            if (target and
+                target.startswith("/") and
+                not target.startswith(("//", "/\\")) and
+                target.split("?", 1)[0] != "/login") else
             "/")
 
 
-def _full_path(request):
-    return request.url.path + (f"?{request.url.query}" if request.url.query else "")
-
-
-def _login_url(request):
-    return "/login?" + urlencode({"next": _safe_next(_full_path(request))})
+def login_url(request) -> str:
+    def full_path() -> str:
+        return request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return "/login?" + urlencode({"next": safe_next(full_path())})
 
 
 async def current_user_optional(request: Request):
     sid = request.cookies.get(SESSION_COOKIE)
-    return None if sid is None else await key_value_store().get(_session_key(sid))
+    return None if sid is None else await key_value_store().get(session_key(sid))
 
 
-async def current_user(request: Request):
-    session = await current_user_optional(request)
-    if session is None:
-        raise HTTPException(status_code=401, detail="not_authenticated")
-    return session
+def posting_defaults(source: dict) -> dict:
+    return {"visibility": source.get("privacy") or "public", "language": source.get("language") or ""}
 
 
 async def page_context(request, session=None):
-    session = session if session is not None else await current_user_optional(request)
-    return {"current_username": (session or {}).get("username"),
-            "current_acct": (session or {}).get("acct"),
-            "posting": (session or {}).get("posting") or _posting_defaults({}),
-            "login_url": _login_url(request)}
+    def context(known: dict) -> dict:
+        return {"current_username": known.get("username"),
+                "current_acct": known.get("acct"),
+                "signed_in": bool(known),
+                "profile_pending": bool(known.get("profile_pending")),
+                "posting": known.get("posting") or posting_defaults({}),
+                "login_url": login_url(request)}
+    return context((session if session is not None else await current_user_optional(request)) or {})
 
 
-def _login_response(request):
-    return (RedirectResponse(_login_url(request), status_code=303)
-            if request.method == "GET" else
-            Response(status_code=401, headers={"HX-Redirect": _login_url(request)}))
+def guarded(f, admits_pending: bool):
+    @wraps(f)
+    async def route(*args, **kwargs):
+        def redirected(target: str, status: int) -> Response:
+            return (RedirectResponse(target, status_code=303)
+                    if kwargs["request"].method == "GET" else
+                    Response(status_code=status, headers={"HX-Redirect": target}))
+
+        async def answered(session):
+            return (redirected(login_url(kwargs["request"]), 401)
+                    if session is None else
+                    redirected(editor_path(), 403)
+                    if session.get("profile_pending") and not admits_pending else
+                    await f(*args, **{**kwargs, "session": session}))
+        return await answered(await current_user_optional(kwargs["request"]))
+
+    def signature() -> inspect.Signature:
+        return inspect.signature(f).replace(parameters=[parameter
+                                                        for name, parameter in inspect.signature(f).parameters.items()
+                                                        if name != "session"])
+    setattr(route, "__signature__", signature())
+    return route
 
 
 def requires_login(f):
-    @wraps(f)
-    async def w(*args, **kwargs):
-        request = kwargs["request"]
-        session = await current_user_optional(request)
+    return guarded(f, admits_pending=False)
 
-        return (_login_response(request)
-                if session is None else
-                await f(*args, **{**kwargs, "session": session}))
 
-    sig = inspect.signature(f)
-    w.__signature__ = sig.replace(parameters=[p
-                                              for name, p in sig.parameters.items()
-                                              if name != "session"])
-    return w
+def requires_session(f):
+    return guarded(f, admits_pending=True)
 
 
 @router.get("/login")
 async def login(request: Request):
     cfg = config().get("client", {})
     state = secrets.token_urlsafe(16)
-    params = urlencode({'response_type': 'code',
-                        'client_id': cfg['client_id'],
-                        'redirect_uri': f'https://{domain()}/auth/callback',
-                        'scope': cfg['scope'],
-                        'state': state})
-    response = RedirectResponse(f"/oauth/authorize?{params}", status_code=302)
+    target = safe_next(request.query_params.get("next"))
+    response = RedirectResponse("/oauth/authorize?" + urlencode({"response_type": "code",
+                                                                 "client_id": cfg["client_id"],
+                                                                 "redirect_uri": f"https://{domain()}/auth/callback",
+                                                                 "scope": cfg["scope"],
+                                                                 "state": state}),
+                                status_code=302)
     response.set_cookie(STATE_COOKIE,
                         state,
                         max_age=STATE_TTL,
                         httponly=True,
                         secure=cfg["cookie_secure"],
                         samesite="lax")
-    target = _safe_next(request.query_params.get("next"))
     if target != "/":
         response.set_cookie(RETURN_COOKIE,
                             target,
@@ -121,58 +133,59 @@ async def login(request: Request):
     return response
 
 
-async def _access_token(code: str, client_id: str, client_secret: str):
-    token_response = await api_client().post("/oauth/token",
-                                             data={"grant_type": "authorization_code",
-                                                   "code": code,
-                                                   "client_id": client_id,
-                                                   "client_secret": client_secret})
-    if token_response.status_code != 200:
-        logger.warning("token exchange failed: %s %s", token_response.status_code, token_response.text)
+async def access_token(code: str, client_id: str, client_secret: str) -> str:
+    def failed(response) -> NoReturn:
+        logger.warning("token exchange failed: %s %s", response.status_code, response.text)
         raise ClientError(502,
                           "Sign-in failed",
                           "The server could not complete the sign-in. This is often temporary, so signing in again "
                           "usually works. If it keeps happening, please let the administrator of this instance know.",
                           "/login")
-    return token_response.json()["access_token"]
+
+    def exchanged(response) -> str:
+        return response.json()["access_token"] if response.status_code == 200 else failed(response)
+    return exchanged(await api_client().post("/oauth/token",
+                                             data={"grant_type": "authorization_code",
+                                                   "code": code,
+                                                   "client_id": client_id,
+                                                   "client_secret": client_secret}))
 
 
-async def _account(access_token: str):
-    account = await api_client().get("/api/v1/accounts/verify_credentials", token=access_token)
-    account.raise_for_status()
-    return account.json()
+async def signed_in_account(token: str) -> dict | None:
+    def known(response) -> dict | None:
+        return None if response.status_code == 404 else response.raise_for_status().json()
+    return known(await api_client().get("/api/v1/accounts/verify_credentials", token=token))
 
 
-async def _reaction_state(access_token: str):
-    response = await api_client().get("/api/profed/reactions/history", token=access_token)
-    if response.status_code != 200:
+async def reaction_state(token: str) -> dict:
+    def failed(response) -> dict:
         logger.warning("fetching the reaction history failed: %s %s", response.status_code, response.text)
         return from_history({})
-    return from_history(response.json())
+
+    def state(response) -> dict:
+        return from_history(response.json()) if response.status_code == 200 else failed(response)
+    return state(await api_client().get("/api/profed/reactions/history", token=token))
 
 
-def _posting_defaults(source: dict) -> dict:
-    return {"visibility": source.get("privacy") or "public",
-            "language": source.get("language") or ""}
-
-
-async def _start_session(access_token: str, session_ttl):
-    sid = secrets.token_urlsafe(32)
-    me = await _account(access_token)
-    await key_value_store().set(_session_key(sid),
-                                {"username": me["username"],
-                                 "acct": me["acct"],
-                                 "token": access_token,
-                                 "posting": _posting_defaults(me.get("source") or {}),
-                                 **await _reaction_state(access_token)},
-                                session_ttl)
-    return sid
+async def opened_session(token: str) -> dict:
+    async def session(me: dict | None) -> dict:
+        return ({"token": token,
+                 "profile_pending": True,
+                 "posting": posting_defaults({}),
+                 **from_history({})}
+                if me is None else
+                {"username": me["username"],
+                 "acct": me["acct"],
+                 "token": token,
+                 "posting": posting_defaults(me.get("source") or {}),
+                 **await reaction_state(token)})
+    return await session(await signed_in_account(token))
 
 
 async def save_session(request: Request, session):
     sid = request.cookies.get(SESSION_COOKIE)
     if sid is not None:
-        await key_value_store().set(_session_key(sid), session, config().get("client", {})["session_ttl"])
+        await key_value_store().set(session_key(sid), session, config().get("client", {})["session_ttl"])
 
 
 @router.get("/auth/callback")
@@ -184,13 +197,15 @@ async def callback(request: Request, code: str, state: str):
                           "This sign-in link does not belong to your browser session. That happens when the link is "
                           "old, was opened in another browser, or cookies are blocked for this site.",
                           "/login")
-
-    response = RedirectResponse(_safe_next(request.cookies.get(RETURN_COOKIE)), status_code=303)
+    sid = secrets.token_urlsafe(32)
+    session = await opened_session(await access_token(code, cfg["client_id"], cfg["client_secret"]))
+    await key_value_store().set(session_key(sid), session, cfg["session_ttl"])
+    response = RedirectResponse((editor_path()
+                                 if session.get("profile_pending") else
+                                 safe_next(request.cookies.get(RETURN_COOKIE))),
+                                status_code=303)
     response.set_cookie(SESSION_COOKIE,
-                        await _start_session(await _access_token(code,
-                                                                 cfg["client_id"],
-                                                                 cfg["client_secret"]),
-                                             cfg["session_ttl"]),
+                        sid,
                         max_age=cfg["session_ttl"],
                         httponly=True,
                         secure=cfg["cookie_secure"],
@@ -204,8 +219,7 @@ async def callback(request: Request, code: str, state: str):
 async def logout(request: Request):
     sid = request.cookies.get(SESSION_COOKIE)
     if sid is not None:
-        await key_value_store().delete(_session_key(sid))
-
+        await key_value_store().delete(session_key(sid))
     response = RedirectResponse("/", status_code=303)
     response.delete_cookie(SESSION_COOKIE)
     return response

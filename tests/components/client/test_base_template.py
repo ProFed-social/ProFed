@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import pytest
+from bs4 import BeautifulSoup
 
 from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
 
@@ -48,4 +49,27 @@ def test_the_script_that_opens_a_post_on_click_is_loaded():
 
 def test_the_script_that_keeps_the_tree_levels_in_a_cookie_is_loaded():
     assert '<script src="/static/tree_levels.js" defer></script>' in _render()
+
+
+def menu(**context):
+    def html() -> str:
+        return build_environment(STANDARD_TEMPLATES, None).get_template("base.html").render(**context)
+    return [(link.get_text(), link["href"]) for link in BeautifulSoup(html(), "html.parser").select("#masthead-nav a")]
+
+
+def test_a_member_finds_the_profile_editor_in_the_menu():
+    assert ("Edit profile", "/profile/edit") in menu(current_username="alice", signed_in=True)
+
+
+def test_a_pending_profile_only_offers_the_editor_and_logout():
+    assert menu(signed_in=True, profile_pending=True, login_url="/login") == [("Create profile", "/profile/edit"),
+                                                                              ("Logout", "/logout")]
+
+
+def test_an_anonymous_visitor_only_gets_the_login():
+    assert menu(login_url="/login?next=%2F") == [("Login", "/login?next=%2F")]
+
+
+def test_the_script_of_the_profile_editor_is_loaded():
+    assert '<script src="/static/profile_editor.js" defer></script>' in _render()
 

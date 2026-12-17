@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{% if profile_pending %}Create your profile{% else %}Edit profile{% endif %} — ProFed{% endblock %}
+{% block content %}
+<section class="profile-edit">
+  <header class="profile-edit-head">
+    <h1>{% if profile_pending %}Create your profile{% else %}Edit profile{% endif %}</h1>
+    {% if current_username %}<a class="profile-edit-view" href="/@{{ current_username }}">View profile</a>{% endif %}
+  </header>
+  {% if profile_pending %}
+  <p class="profile-edit-lead">Welcome! Others can see your profile once you have saved it for the first time.
+    Fill in as much or as little as you like, you can change everything later.</p>
+  {% endif %}
+  {% include "profile_editor_form.html" %}
+</section>
+{% endblock %}

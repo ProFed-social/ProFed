@@ -15,6 +15,7 @@ CLIENT_CFG = {"client": {"client_id": "cid",
                          "session_ttl": 86400,
                          "cookie_secure": True}}
 
+
 def _app():
     app = FastAPI()
     errors.mount(app)
@@ -27,7 +28,7 @@ def _response(status=200, json_data=None):
     response.status_code = status
     response.text = ""
     response.json = MagicMock(return_value=json_data or {})
-    response.raise_for_status = MagicMock()
+    response.raise_for_status = MagicMock(return_value=response)
     return response
 
 
@@ -132,14 +133,31 @@ def test_a_failing_reaction_history_does_not_stop_the_login():
     unavailable = _response(503)
     unavailable.json = MagicMock(side_effect=ValueError("no json"))
     api = _logging_in()
-    api.get = AsyncMock(side_effect=[_response(200, {"username": "alice", "acct": "alice@example.com"}),
-                                     unavailable])
+    api.get = AsyncMock(side_effect=[_response(200, {"username": "alice", "acct": "alice@example.com"}), unavailable])
     kv = MagicMock()
     kv.set = AsyncMock()
 
     assert _callback(api, kv).status_code == 303
     assert kv.set.await_args.args[1]["reactions"] == {}
     assert kv.set.await_args.args[1]["tone"] == ""
+
+
+def test_a_user_without_account_gets_a_session_for_the_editor():
+    api = _logging_in()
+    api.get = AsyncMock(side_effect=[_response(404, {"error": "account_not_found"})])
+    kv = MagicMock()
+    kv.set = AsyncMock()
+
+    response = _callback(api, kv)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/profile/edit"
+    assert kv.set.await_args.args[1] == {"token": "acc-tok",
+                                         "profile_pending": True,
+                                         "posting": {"visibility": "public", "language": ""},
+                                         "reactions": {},
+                                         "tone": ""}
+    assert api.get.await_count == 1
 
 
 def test_callback_fails_when_token_exchange_fails():
@@ -175,18 +193,18 @@ def test_logout_deletes_session_and_clears_cookie():
 
 
 def test_safe_next_accepts_local_paths():
-    assert auth._safe_next("/settings") == "/settings"
-    assert auth._safe_next("/@alice/sub/path") == "/@alice/sub/path"
+    assert auth.safe_next("/settings") == "/settings"
+    assert auth.safe_next("/@alice/sub/path") == "/@alice/sub/path"
 
 
 def test_safe_next_rejects_offsite_and_loop_targets():
-    assert auth._safe_next(None) == "/"
-    assert auth._safe_next("") == "/"
-    assert auth._safe_next("//evil.example") == "/"
-    assert auth._safe_next("/\\evil.example") == "/"
-    assert auth._safe_next("https://evil.example") == "/"
-    assert auth._safe_next("/login") == "/"
-    assert auth._safe_next("/login?next=/x") == "/"
+    assert auth.safe_next(None) == "/"
+    assert auth.safe_next("") == "/"
+    assert auth.safe_next("//evil.example") == "/"
+    assert auth.safe_next("/\\evil.example") == "/"
+    assert auth.safe_next("https://evil.example") == "/"
+    assert auth.safe_next("/login") == "/"
+    assert auth.safe_next("/login?next=/x") == "/"
 
 
 def test_login_carries_validated_next_in_return_cookie():
@@ -195,7 +213,7 @@ def test_login_carries_validated_next_in_return_cookie():
         response = TestClient(_app()).get("/login?next=/settings", follow_redirects=False)
 
     assert response.status_code == 302
-    assert response.cookies.get("oauth_return").strip('"') == "/settings"   # cookie-quoted by set_cookie
+    assert str(response.cookies.get("oauth_return")).strip('"') == "/settings"
 
 
 def test_login_ignores_offsite_next():
@@ -243,7 +261,6 @@ def test_callback_rejects_tampered_return_target():
     assert response.headers["location"] == "/"
 
 
-
 def _protected_app():
     app = FastAPI()
 
@@ -284,12 +301,69 @@ def test_requires_login_returns_401_hx_redirect_for_non_get():
 
 
 def test_requires_login_passes_session_to_handler():
-    with patch("profed.components.client.auth.current_user_optional",
-               _guard({"username": "alice", "token": "t"})):
+    with patch("profed.components.client.auth.current_user_optional", _guard({"username": "alice", "token": "t"})):
         response = TestClient(_protected_app()).get("/secret", follow_redirects=False)
 
     assert response.status_code == 200
     assert response.json() == "alice"
+
+
+def test_requires_login_sends_a_pending_profile_to_the_editor():
+    with patch("profed.components.client.auth.current_user_optional", _guard({"token": "t", "profile_pending": True})):
+        response = TestClient(_protected_app()).get("/secret", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/profile/edit"
+
+
+def test_requires_login_sends_a_pending_profile_htmx_request_to_the_editor():
+    with patch("profed.components.client.auth.current_user_optional", _guard({"token": "t", "profile_pending": True})):
+        response = TestClient(_protected_app()).post("/secret", follow_redirects=False)
+
+    assert response.status_code == 403
+    assert response.headers["HX-Redirect"] == "/profile/edit"
+
+
+def test_requires_session_lets_a_pending_profile_through():
+    app = FastAPI()
+
+    @app.get("/editor")
+    @auth.requires_session
+    async def editor(request: Request, session):
+        return session["token"]
+
+    with patch("profed.components.client.auth.current_user_optional", _guard({"token": "t", "profile_pending": True})):
+        response = TestClient(app).get("/editor", follow_redirects=False)
+
+    assert response.json() == "t"
+
+
+def test_requires_session_still_needs_a_login():
+    app = FastAPI()
+
+    @app.get("/editor")
+    @auth.requires_session
+    async def editor(request: Request, session):
+        return session["token"]
+
+    with patch("profed.components.client.auth.current_user_optional", _guard(None)):
+        response = TestClient(app).get("/editor", follow_redirects=False)
+
+    assert response.headers["location"] == "/login?next=%2Feditor"
+
+
+async def test_page_context_reports_a_pending_profile():
+    request = MagicMock()
+    request.cookies = {"session": "sid1"}
+    request.url.path = "/profile/edit"
+    request.url.query = ""
+    kv = MagicMock()
+    kv.get = AsyncMock(return_value={"token": "t", "profile_pending": True})
+
+    with patch("profed.components.client.auth.key_value_store", return_value=kv):
+        ctx = await auth.page_context(request)
+
+    assert (ctx["current_username"], ctx["signed_in"], ctx["profile_pending"]) == (None, True, True)
 
 
 async def test_page_context_anonymous_carries_login_url_with_current_path():

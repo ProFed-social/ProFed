@@ -1,0 +1,2 @@
+{% from "profile_editor_entries.html" import entry, field_entry %}
+{% if section == "field" %}{{ field_entry(item) }}{% else %}{{ entry(section, item) }}{% endif %}

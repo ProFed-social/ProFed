@@ -1,0 +1,58 @@
+{% from "profile_editor_entries.html" import entry, field_entry %}
+<form id="profile-editor" class="profile-editor" data-profile-editor hx-post="/profile/edit" hx-swap="outerHTML">
+  {% if saved %}<p class="form-status saved" role="status">Profile saved.</p>{% endif %}
+  {% if error %}<p class="form-status error" role="alert">{{ error }}</p>{% endif %}
+  <fieldset class="editor-section">
+    <legend>About you</legend>
+    <label class="field">
+      <span class="field-label">Display name</span>
+      <input type="text" name="display_name" value="{{ values.display_name }}" autocomplete="name">
+      <span class="field-hint">Leave it empty to show your user name.</span>
+    </label>
+    <label class="field">
+      <span class="field-label">About</span>
+      <textarea name="note" rows="6">{{ values.note }}</textarea>
+      <span class="field-hint">Markdown. HTML without a Markdown form stays as it is.</span>
+    </label>
+  </fieldset>
+  <fieldset class="editor-section">
+    <legend>Profile fields</legend>
+    <p class="field-hint">Label and content, shown on your profile. For example "Website" and its address.</p>
+    <div class="editor-entries" id="editor-field">{% for item in values.fields %}{{ field_entry(item) }}{% endfor %}</div>
+    <button type="button" class="editor-add" hx-get="/profile/edit/entry/field" hx-target="#editor-field"
+            hx-swap="beforeend">Add field</button>
+  </fieldset>
+  {% for section, heading, adding in (("experience", "Experience", "Add position"),
+                                      ("education", "Education", "Add education"),
+                                      ("projects", "Projects", "Add project")) %}
+  <fieldset class="editor-section">
+    <legend>{{ heading }}</legend>
+    <div class="editor-entries" id="editor-{{ section }}">{% for item in values[section] %}{{ entry(section, item) }}{% endfor %}</div>
+    <button type="button" class="editor-add" hx-get="/profile/edit/entry/{{ section }}" hx-target="#editor-{{ section }}"
+            hx-swap="beforeend">{{ adding }}</button>
+  </fieldset>
+  {% endfor %}
+  <fieldset class="editor-section">
+    <legend>Skills</legend>
+    <label class="field">
+      <textarea name="skills" rows="5" aria-label="Skills">{{ values.skills }}</textarea>
+      <span class="field-hint">One skill per line.</span>
+    </label>
+  </fieldset>
+  <fieldset class="editor-section editor-switches">
+    <legend>Account</legend>
+    <p class="field-hint">Other servers learn about these settings. This server does not act on them yet.</p>
+    {% for switch, label, hint in (("locked", "Approve followers manually", "Follow requests are not held back yet."),
+                                   ("bot", "This account is automated", ""),
+                                   ("discoverable", "Suggest this account to others", "")) %}
+    <label class="field checkbox">
+      <input type="checkbox" name="{{ switch }}"{% if values.switches[switch] %} checked{% endif %}>
+      <span class="field-label">{{ label }}</span>
+      {% if hint %}<span class="field-hint">{{ hint }}</span>{% endif %}
+    </label>
+    <input type="hidden" name="shown_{{ switch }}" value="{{ "true" if values.shown[switch] else "false" }}">
+    {% endfor %}
+  </fieldset>
+  <input type="hidden" name="references" value="{{ values.references }}">
+  <div class="editor-actions"><button type="submit" class="editor-save">Save profile</button></div>
+</form>

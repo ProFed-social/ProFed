@@ -1360,3 +1360,100 @@ details.warning[open] .warning-less { display: inline; }
   align-self: center;
   border-radius: 2px;
 }
+
+.identity .edit-profile {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: .5rem;
+  padding: 6px 18px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.identity .edit-profile:hover { background: var(--chip-bg); }
+
+.profile-edit { max-width: 48rem; margin-inline: auto; padding-bottom: 4rem; }
+.profile-edit-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; }
+.profile-edit-head h1 { margin-bottom: .5rem; }
+.profile-edit-view { color: var(--accent); }
+.profile-edit-lead { margin-top: 0; color: var(--muted); }
+
+.profile-editor { display: grid; gap: 1.25rem; }
+.profile-editor .editor-section {
+  display: grid;
+  gap: .75rem;
+  margin: 0;
+  padding: 1rem;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.profile-editor legend { padding-inline: .35rem; font-weight: 600; }
+.profile-editor .field { display: grid; gap: .3rem; min-width: 0; }
+.profile-editor .field-label { font-size: .9rem; font-weight: 500; }
+.profile-editor .field-hint { margin: 0; color: var(--muted); font-size: .85rem; }
+.profile-editor input[type="text"],
+.profile-editor textarea {
+  width: 100%;
+  padding: .5rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: CanvasText;
+  font: inherit;
+}
+.profile-editor textarea { resize: vertical; }
+.profile-editor input[type="text"]:focus-visible,
+.profile-editor textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.profile-editor .field.checkbox { grid-template-columns: auto 1fr; align-items: baseline; column-gap: .5rem; }
+.profile-editor .field.checkbox .field-hint { grid-column: 2; }
+
+.editor-entries { display: grid; gap: .75rem; }
+.editor-entries:empty { display: none; }
+.editor-entry {
+  display: grid;
+  gap: .5rem;
+  padding: .75rem;
+  border-radius: 10px;
+  background: var(--surface);
+}
+.editor-entry input[type="text"],
+.editor-entry textarea { background: Canvas; }
+.editor-entry-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem .75rem; }
+.editor-entry-fields .field.wide { grid-column: 1 / -1; }
+@container column (max-width: 36rem) {
+  .editor-entry-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+.editor-add,
+.editor-remove,
+.editor-save {
+  justify-self: start;
+  padding: 5px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.editor-remove { justify-self: end; border-color: var(--line); color: var(--muted); font-size: .85rem; }
+.editor-remove:hover { border-color: var(--warn); color: var(--warn); }
+.editor-save { padding: 7px 22px; background: var(--accent); color: Canvas; }
+.editor-actions { position: sticky; bottom: 0; padding-block: .75rem; background: Canvas; }
+
+.profile-editor .form-status,
+.profile-editor-waiting .form-status {
+  margin: 0;
+  padding: .5rem .7rem;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--chip-bg);
+}
+.profile-editor .form-status.error {
+  border-left-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, Canvas);
+  color: var(--warn);
+}
+.profile-editor-waiting { padding-block: 1rem; }

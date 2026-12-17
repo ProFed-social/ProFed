@@ -1,0 +1,9 @@
+{% if delay %}
+<div class="profile-editor-waiting" hx-get="{{ address }}" hx-trigger="load delay:{{ delay }}ms" hx-swap="outerHTML">
+  <p class="more-hint" role="status"><span class="spinner" aria-hidden="true"></span>Creating your profile&#8230;</p>
+</div>
+{% else %}
+<div class="profile-editor-waiting">
+  <p class="form-status" role="status">Your profile is saved but not visible yet. Please reload this page in a minute.</p>
+</div>
+{% endif %}
