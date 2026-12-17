@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from typing import Dict, List, Optional, Sequence
+
 from profed.core.persistence.base_storage import BaseStorage, init_pool
 from profed.core.readiness import NotReady
 

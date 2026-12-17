@@ -87,11 +87,11 @@ def unit(*parts, parent=None, level=1, quote=None, count=0, others=None):
             **({"parent": parent["id"], "level": level, "count": count} if parent else {})}
 
 
-def structure(focus, ancestors=(), replies=(), next=None, count=None):
+def structure(focus, ancestors=(), replies=(), cursor=None, count=None):
     return {"ancestors": list(ancestors),
             "focus": {**focus, "count": len(replies) if count is None else count},
             "replies": list(replies),
-            "next": next}
+            "next": cursor}
 
 
 def api(focus, ancestors=(), descendants=(), shaped=None):
@@ -186,12 +186,12 @@ async def test_a_status_the_api_does_not_know_is_not_found(monkeypatch):
     assert response.status_code == 404
 
 
-def post(id, acct, parent=None, text=None, **extra):
+def post(status_id, acct, parent=None, text=None, **extra):
     return {**_status(acct=acct),
-            "id": id,
-            "content": f"<p>{text or f'post {id} by {acct}'}</p>",
-            "url": f"https://remote.example/notes/{id}",
-            "uri": f"https://remote.example/notes/{id}",
+            "id": status_id,
+            "content": f"<p>{text or f'post {status_id} by {acct}'}</p>",
+            "url": f"https://remote.example/notes/{status_id}",
+            "uri": f"https://remote.example/notes/{status_id}",
             "in_reply_to_id": parent,
             "visibility": "public",
             "replies_count": 0,
@@ -277,7 +277,7 @@ async def test_a_reply_whose_answers_come_on_a_later_page_has_an_empty_list_for_
     body = await page(monkeypatch,
                       B3,
                       descendants=[C4],
-                      shaped=structure(unit(B3), replies=[unit(C4, parent=B3, count=2)], next="CURSOR"))
+                      shaped=structure(unit(B3), replies=[unit(C4, parent=B3, count=2)], cursor="CURSOR"))
 
     assert re.search(r'<ul class="tree-replies" id="replies-4" data-depth="2">\s*</ul>', body)
     assert 'data-level' not in body
@@ -287,7 +287,7 @@ async def test_a_page_with_more_to_come_ends_with_a_sentinel_that_keeps_its_leve
     body = await page(monkeypatch,
                       B3,
                       descendants=[C4],
-                      shaped=structure(unit(B3), replies=[unit(C4, parent=B3)], next="Q1-x_"),
+                      shaped=structure(unit(B3), replies=[unit(C4, parent=B3)], cursor="Q1-x_"),
                       cookie="3")
 
     assert ('<div class="more" hx-get="/statuses/3/more?after=Q1-x_&amp;levels=3"\n'
@@ -343,7 +343,7 @@ async def test_the_next_page_nests_what_belongs_together(monkeypatch):
 
 
 async def test_the_next_page_brings_the_sentinel_for_the_one_after(monkeypatch):
-    _, body = await more(monkeypatch, structure(unit(B3), replies=[unit(C4, parent=B3)], next="NEXT"), [C4])
+    _, body = await more(monkeypatch, structure(unit(B3), replies=[unit(C4, parent=B3)], cursor="NEXT"), [C4])
 
     assert 'hx-get="/statuses/3/more?after=NEXT&amp;levels=3"' in body
 
@@ -524,7 +524,7 @@ async def test_a_subtree_brings_its_own_count_for_narrower_screens(monkeypatch):
 
 
 async def test_a_subtree_larger_than_a_page_ends_with_what_is_left(monkeypatch):
-    shaped = structure(unit(C4), replies=[unit(D5, parent=C4, count=1)], next="NEXT", count=7)
+    shaped = structure(unit(C4), replies=[unit(D5, parent=C4, count=1)], cursor="NEXT", count=7)
 
     _, body = await subtree(monkeypatch, "3", 2, shaped, [D5])
 
@@ -563,17 +563,18 @@ def erik_reply():
 
 
 def arriving(monkeypatch, found=None, ancestors=(), shaped=None):
-    _login(monkeypatch)
-    context = {"ancestors": list(ancestors),
-               "descendants": [],
-               "profed": shaped or (structure(unit(found)) if found else None)}
+    def context():
+        return {"ancestors": list(ancestors),
+                "descendants": [],
+                "profed": shaped or (structure(unit(found)) if found else None)}
 
     def answer(path, token):
         return (_resp(200, {"statuses": [found]} if found else {}) if path.startswith("/api/v2/search") else
-                _resp(200, context) if "/context" in path else
+                _resp(200, context()) if "/context" in path else
                 _resp(200, found))
 
     client = Mock(get=AsyncMock(side_effect=answer))
+    _login(monkeypatch)
     monkeypatch.setattr(statuses, "api_client", lambda: client)
     return client
 
