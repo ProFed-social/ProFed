@@ -10,14 +10,14 @@
   {% if discussion.ancestors %}
   <ul class="ancestors">
     {% for ancestor in discussion.ancestors %}
-    <li class="ancestor">
+    <li class="ancestor" data-unit="{{ ancestor.parts[0].id }}">
       {{ unit(ancestor.parts, own_acct=current_acct, quote=ancestor.quote) }}
       {% if ancestor.others %}{{ subtree(ancestor.others, ancestor.parts[0]) }}{% endif %}
     </li>
     {% endfor %}
   </ul>
   {% endif %}
-  <div class="focus" id="status-{{ discussion.focus.selected }}">
+  <div class="focus" id="status-{{ discussion.focus.selected }}" data-unit="{{ discussion.focus.parts[0].id }}">
     {{ unit(discussion.focus.parts,
             own_acct=current_acct,
             selected=discussion.focus.selected,

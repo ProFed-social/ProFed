@@ -19,7 +19,8 @@ router = APIRouter(route_class=ClientRoute)
 
 @router.post("/compose", response_class=HTMLResponse)
 @requires_login
-async def compose(request: Request, session,
+async def compose(request: Request,
+                  session,
                   status: Annotated[str, Form()],
                   in_reply_to_id: Annotated[str, Form()] = "",
                   visibility: Annotated[str, Form()] = "public",
@@ -39,5 +40,6 @@ async def compose(request: Request, session,
         raise failed(response)
 
     return HTMLResponse(environment().get_template("status.html").render(status=response.json(),
-                                                                         **(await page_context(request, session))))
+                                                                         **(await page_context(request, session))),
+                        headers={"Profed-Posted": response.json().get("uri") or ""})
 

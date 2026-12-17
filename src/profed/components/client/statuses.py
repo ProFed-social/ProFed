@@ -79,6 +79,40 @@ async def subtree_fragment(request: Request, session, id: str, level: int):
                                 **(await page_context(request, session))))
 
 
+@router.get("/arrival", response_class=HTMLResponse)
+@requires_login
+async def arrival(request: Request,
+                  session,
+                  uri: str,
+                  holder: str,
+                  place: str,
+                  listed: bool,
+                  attempt: int,
+                  selected: str = ""):
+    def patience() -> Optional[int]:
+        return min(250 * 2 ** attempt, 4000) if attempt < 8 else None
+
+    def rendered(**values) -> str:
+        return environment().get_template("discussion_arrival.html").render(listed=listed, place=place, **values)
+
+    async def placed(status: dict) -> HTMLResponse:
+        view = await centered(status["id"], 1, session["token"])
+        continued = (place != "ancestor" and
+                     status.get("in_reply_to_id") in {part["id"] for part in view["focus"]["parts"]})
+        return HTMLResponse(rendered(node=view["focus"],
+                                     continued=continued,
+                                     selected=selected,
+                                     **(await page_context(request, session))),
+                            headers={"Profed-Arrived": "part" if continued else "unit"})
+
+    found = (await fetched(f"/api/v2/search?q={quote(uri, safe='')}&type=statuses", session["token"])).get("statuses")
+    return (await placed(found[0]) if found else
+            HTMLResponse(rendered(holder=holder,
+                                  delay=patience(),
+                                  address=(f"/arrival?uri={quote(uri, safe='')}&holder={holder}&place={place}"
+                                           f"&listed={int(listed)}&selected={selected}&attempt={attempt + 1}"))))
+
+
 @router.delete("/statuses/{id}", response_class=HTMLResponse)
 @requires_login
 async def delete_status(request: Request, session, id: str):

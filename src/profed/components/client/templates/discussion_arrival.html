@@ -1,0 +1,25 @@
+{% from "discussion.html" import unit %}
+{% if node and continued %}
+{{ unit(node.parts,
+        own_acct=current_acct,
+        selected=selected if place == "focus" else None,
+        quote=node.quote,
+        full=place == "focus",
+        swap="outerHTML:[data-unit='" ~ node.parts[0].id ~ "'] > article") }}
+{% elif node and listed %}
+<li class="tree-node" data-unit="{{ node.parts[0].id }}" data-posted>
+  {{ unit(node.parts, own_acct=current_acct, quote=node.quote) }}
+</li>
+{% elif not node and delay and listed %}
+<li class="tree-node reply-pending" data-posted data-holder="{{ holder }}"
+    hx-get="{{ address }}" hx-trigger="load delay:{{ delay }}ms" hx-swap="outerHTML">
+  <span class="more-hint" role="status"><span class="spinner" aria-hidden="true"></span>Sending your reply&#8230;</span>
+</li>
+{% elif not node and delay %}
+<div class="reply-pending" data-posted data-holder="{{ holder }}" hidden
+     hx-get="{{ address }}" hx-trigger="load delay:{{ delay }}ms" hx-swap="outerHTML"></div>
+{% elif not node and listed %}
+<li class="tree-node reply-pending">
+  <span class="more-hint" role="status">Your reply was sent. Reload the page to see it here.</span>
+</li>
+{% endif %}

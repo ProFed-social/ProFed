@@ -3,26 +3,28 @@
 
 import asyncio
 from typing import Optional
-from .accounts import resolve as resolve_accounts
+
+from . import accounts, statuses
 
 
-_RESOLVERS = {
-    "accounts": resolve_accounts,
-    # future: "statuses": resolve_statuses,
-    # future: "hashtags": resolve_hashtags,
-}
+def resolvers() -> dict:
+    return {"accounts": accounts.resolve, "statuses": statuses.resolve}
 
 
-async def resolve_search(q:       str,
-                         type:    Optional[str] = None,
-                         resolve: bool          = False,
-                         limit:   int           = 20) -> dict:
-    active = {k: v for k, v in _RESOLVERS.items() if type is None or k == type}
-    results = await asyncio.gather(*(fn(q, resolve=resolve, limit=limit)
-                                     for fn in active.values()))
-    merged: dict[str, list] = {}
-    for key, items in ((k, i)
-                       for result in results
-                       for k, i in result.items()):
-        merged.setdefault(key, []).extend(items)
-    return merged
+async def resolve_search(q: str,
+                         t: Optional[str] = None,
+                         resolve: bool = False,
+                         limit: int = 20,
+                         viewer: Optional[str] = None) -> dict:
+    async def results(q, t, resolve, limit, viewer):
+        return await asyncio.gather(*(found(q, resolve=resolve, limit=limit, viewer=viewer)
+                                      for kind, found in resolvers().items()
+                                      if t is None or kind == t))
+
+    def merged(results, merged: dict[str, list]):
+        for key, items in ((k, i) for result in results for k, i in result.items()):
+            merged.setdefault(key, []).extend(items)
+        return merged
+
+    return merged(await results(q, t, resolve, limit, viewer), {})
+

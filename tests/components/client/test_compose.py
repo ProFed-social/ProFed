@@ -81,9 +81,7 @@ async def test_compose_includes_in_reply_to_id_when_replying(monkeypatch):
 
     await _post(_app(monkeypatch), "/compose", {"status": "hi", "in_reply_to_id": "42"})
 
-    assert client.post.call_args.kwargs["json"] == {"status": "hi",
-                                                    "visibility": "public",
-                                                    "in_reply_to_id": "42"}
+    assert client.post.call_args.kwargs["json"] == {"status": "hi", "visibility": "public", "in_reply_to_id": "42"}
 
 
 async def test_compose_returns_the_new_status_as_a_fragment(monkeypatch):
@@ -96,6 +94,15 @@ async def test_compose_returns_the_new_status_as_a_fragment(monkeypatch):
     assert "a new post" in response.text
     assert "h-entry status" in response.text
     assert "<html" not in response.text
+
+
+async def test_compose_names_the_new_status_so_a_discussion_can_wait_for_it(monkeypatch):
+    _login(monkeypatch)
+    _serving(monkeypatch, Mock(post=AsyncMock(return_value=_resp(200, {**_status(), "uri": _status()["id"]}))))
+
+    response = await _post(_app(monkeypatch), "/compose", {"status": "hi", "in_reply_to_id": "42"})
+
+    assert response.headers["profed-posted"] == "https://test.local/actors/christof/notes/1"
 
 
 async def test_compose_reports_an_api_failure(monkeypatch):
@@ -234,7 +241,8 @@ async def test_a_chosen_image_is_uploaded_before_the_status(monkeypatch):
     client = Mock(post=AsyncMock(side_effect=[_upload("m1"), _resp(200, _status())]))
     _serving(monkeypatch, client)
 
-    await _post_multipart(_app(monkeypatch), "/compose",
+    await _post_multipart(_app(monkeypatch),
+                          "/compose",
                           {"status": "look", "media_descriptions": "Ein Diagramm"},
                           {"media": ("a.png", b"\x89PNG", "image/png")})
 
@@ -251,7 +259,8 @@ async def test_several_images_keep_their_order_and_alt_texts(monkeypatch):
     client = Mock(post=AsyncMock(side_effect=[_upload("first"), _upload("second"), _resp(200, _status())]))
     _serving(monkeypatch, client)
 
-    await _post_multipart(_app(monkeypatch), "/compose",
+    await _post_multipart(_app(monkeypatch),
+                          "/compose",
                           {"status": "look", "media_descriptions": ["Erstes", "Zweites"]},
                           [("media", ("a.png", b"a", "image/png")), ("media", ("b.png", b"b", "image/png"))])
 
@@ -265,8 +274,7 @@ async def test_an_image_without_an_alt_text_is_uploaded_anyway(monkeypatch):
     client = Mock(post=AsyncMock(side_effect=[_upload("m1"), _resp(200, _status())]))
     _serving(monkeypatch, client)
 
-    await _post_multipart(_app(monkeypatch), "/compose", {"status": "look"},
-                          {"media": ("a.png", b"a", "image/png")})
+    await _post_multipart(_app(monkeypatch), "/compose", {"status": "look"}, {"media": ("a.png", b"a", "image/png")})
 
     assert client.post.call_args_list[0].kwargs["data"] == {"description": ""}
 
@@ -299,9 +307,13 @@ async def test_the_empty_file_part_a_browser_always_sends_is_ignored(monkeypatch
     client = Mock(post=AsyncMock(return_value=_resp(200, _status())))
     _serving(monkeypatch, client)
 
-    response = await _post_multipart(_app(monkeypatch), "/compose",
-                                     {"status": "hi", "visibility": "public", "in_reply_to_id": "",
-                                      "spoiler_text": "", "language": ""},
+    response = await _post_multipart(_app(monkeypatch),
+                                     "/compose",
+                                     {"status": "hi",
+                                      "visibility": "public",
+                                      "in_reply_to_id": "",
+                                      "spoiler_text": "",
+                                      "language": ""},
                                      {"media": ("", b"", "application/octet-stream")})
 
     assert response.status_code == 200

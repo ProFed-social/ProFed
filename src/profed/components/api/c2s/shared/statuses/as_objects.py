@@ -6,6 +6,34 @@ from profed.core.persistence.base_storage import BaseStorage, init_pool
 from profed.core.readiness import NotReady
 
 
+def readable_object(condition: str) -> str:
+    return f"""
+            SELECT
+                o.mastodon_id,
+                o.url,
+                v.visible,
+                CASE WHEN v.visible THEN o.actor_url END AS actor_url,
+                CASE WHEN v.visible THEN o.kind END AS kind,
+                CASE WHEN v.visible THEN o.status END AS status,
+                CASE WHEN v.visible THEN api.resolve_content(o.url) END AS content
+            FROM
+                api.as_objects AS o LEFT JOIN
+                api.private_object_access AS a ON
+                    a.object_url = o.url AND
+                    a.actor_url = $2 LEFT JOIN
+                api.follows AS f ON
+                    f.following = o.actor_url AND
+                    f.follower = $2 AND
+                    f.state = 'accepted' CROSS JOIN LATERAL
+                (SELECT
+                     o.visibility = 'public' OR
+                     o.actor_url IS NOT DISTINCT FROM $2 OR
+                     a.object_url IS NOT NULL OR
+                     (o.visibility = 'followers' AND f.follower IS NOT NULL) AS visible) AS v
+            WHERE
+                {condition}"""
+
+
 class _storage(BaseStorage):
     def __init__(self, pool):
         super().__init__(pool)
@@ -547,33 +575,10 @@ class _storage(BaseStorage):
         return row["swept"]
 
     async def get(self, mastodon_id: str, viewer: Optional[str] = None) -> Optional[dict]:
-        return await self.fetch_one("""
-            SELECT
-                o.mastodon_id,
-                o.url,
-                v.visible,
-                CASE WHEN v.visible THEN o.actor_url END AS actor_url,
-                CASE WHEN v.visible THEN o.kind END AS kind,
-                CASE WHEN v.visible THEN o.status END AS status,
-                CASE WHEN v.visible THEN api.resolve_content(o.url) END AS content
-            FROM
-                api.as_objects AS o LEFT JOIN
-                api.private_object_access AS a ON
-                    a.object_url = o.url AND
-                    a.actor_url = $2 LEFT JOIN
-                api.follows AS f ON
-                    f.following = o.actor_url AND
-                    f.follower = $2 AND
-                    f.state = 'accepted' CROSS JOIN LATERAL
-                (SELECT
-                     o.visibility = 'public' OR
-                     o.actor_url IS NOT DISTINCT FROM $2 OR
-                     a.object_url IS NOT NULL OR
-                     (o.visibility = 'followers' AND f.follower IS NOT NULL) AS visible) AS v
-            WHERE
-                o.mastodon_id = $1::numeric""",
-                                    mastodon_id,
-                                    viewer)
+        return await self.fetch_one(readable_object("o.mastodon_id = $1::numeric"), mastodon_id, viewer)
+
+    async def get_by_url(self, url: str, viewer: Optional[str] = None) -> Optional[dict]:
+        return await self.fetch_one(readable_object("o.url = $1"), url, viewer)
 
     async def url_for(self, mastodon_id: str) -> Optional[str]:
         row = await self.fetch_one("""SELECT url

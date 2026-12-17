@@ -256,6 +256,20 @@ async def test_get_resolves_the_content_via_the_function(fake_pool, fake_conn):
 
 
 @pytest.mark.asyncio
+async def test_get_by_url_reads_like_get_but_looks_the_object_up_by_its_url(fake_pool, fake_conn):
+    fake_conn.fetchrow.return_value = None
+    storage = await as_objects.storage()
+
+    await storage.get("42", "https://r/bob")
+    by_id, *_ = fake_conn.fetchrow.await_args.args
+    await storage.get_by_url("https://r/notes/1", "https://r/bob")
+    by_url, *args = fake_conn.fetchrow.await_args.args
+
+    assert by_url == by_id.replace("o.mastodon_id = $1::numeric", "o.url = $1")
+    assert args == ["https://r/notes/1", "https://r/bob"]
+
+
+@pytest.mark.asyncio
 async def test_get_returns_none_when_absent(fake_pool, fake_conn):
     fake_conn.fetchrow.return_value = None
     assert await (await as_objects.storage()).get("42") is None

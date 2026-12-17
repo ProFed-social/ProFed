@@ -1,8 +1,8 @@
 {% from "status.html" import status_entry %}
 {% from "block.html" import thread_head, thread_part %}
-{% macro unit(parts, own_acct=None, selected=None, quote=None, full=false) %}
+{% macro unit(parts, own_acct=None, selected=None, quote=None, full=false, swap=None) %}
 {% if parts | length > 1 %}
-<article class="h-entry status entry thread multipart">
+<article class="h-entry status entry thread multipart"{% if swap %} hx-swap-oob="{{ swap }}"{% endif %}>
   {{ thread_head(parts[0]) }}
   {% if quote %}<p class="part-quote">{{ quote.content | excerpt }}</p>{% endif %}
   <div class="thread-body">
@@ -36,7 +36,7 @@
    aria-label="{{ count }} more {{ replies }}, open this post in the center">+ {{ count }}</a>
 {%- endmacro %}
 {% macro reply_node(node, level, own_acct=None) %}
-<li class="tree-node">
+<li class="tree-node" data-unit="{{ node.parts[0].id }}">
   {{ unit(node.parts, own_acct=own_acct, quote=node.quote) }}
   {% if node.count and node.deeper %}
   {{ subtree(node.count, node.parts[0], level=level) }}

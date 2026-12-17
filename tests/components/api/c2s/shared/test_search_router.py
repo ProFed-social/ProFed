@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import importlib
 import pytest
 from unittest.mock import AsyncMock, patch
 from fastapi import FastAPI
@@ -18,9 +19,7 @@ def client():
     yield TestClient(app)
 
 
-ACTOR = {"id":   "https://mastodon.social/users/alice",
-         "type": "Person",
-         "name": "Alice"}
+ACTOR = {"id":   "https://mastodon.social/users/alice", "type": "Person", "name": "Alice"}
 
 
 ROW = {"account_id":        123456,
@@ -63,4 +62,18 @@ def test_search_type_filter_limits_resolvers(client):
 
     assert response.status_code == 200
     assert response.json() == {}
+
+
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_search_looks_statuses_up_as_the_signed_in_user(version):
+    module = importlib.import_module(f"profed.components.api.c2s.{version}.search.router")
+    app = FastAPI()
+    module.init({})
+    app.include_router(module.router, prefix="")
+    app.dependency_overrides[current_user] = lambda: {"sub": "christof"}
+    with patch("profed.components.api.c2s.shared.search.resolvers.statuses.resolve",
+               AsyncMock(return_value={})) as resolved:
+        TestClient(app).get("/search?q=https://r.example/notes/1&type=statuses")
+
+    assert resolved.await_args_list[0].kwargs["viewer"] == "https://example.com/actors/christof"
 

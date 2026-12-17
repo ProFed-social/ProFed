@@ -437,14 +437,14 @@ async def test_the_page_opens_at_the_start_of_the_thread_in_the_center(monkeypat
 
     body = await page(monkeypatch, third, descendants=[A1, A2], shaped=structure(unit(A1, A2, third)))
 
-    assert opening_tag(body, 'id="status-6"') == ['<div class="focus" id="status-6">']
+    assert opening_tag(body, 'id="status-6"') == ['<div class="focus" id="status-6" data-unit="1">']
     assert body.index('id="status-6"') < body.index("Kleine Änderungen")
 
 
 async def test_the_page_opens_at_a_single_post_in_the_center(monkeypatch):
     body = await page(monkeypatch, B3, ancestors=[A1], shaped=structure(unit(B3), [unit(A1, others=0)]))
 
-    assert opening_tag(body, 'id="status-3"') == ['<div class="focus" id="status-3">']
+    assert opening_tag(body, 'id="status-3"') == ['<div class="focus" id="status-3" data-unit="3">']
 
 
 async def test_a_reply_to_an_earlier_part_quotes_the_part(monkeypatch):
@@ -556,6 +556,195 @@ def test_the_width_rule_sets_the_levels_and_hides_what_does_not_fit_in_one_place
         assert f"main.column > * {{ --tree-levels: {levels}; }}" in rules
         assert f'.tree-replies[data-depth="{levels + 1}"] {{ display: none; }}' in rules
         assert f'.tree-replies[data-depth="{levels + 1}"] ~ .subtree.cut {{ display: inline-flex; }}' in rules
+
+
+def erik_reply():
+    return post("6", "erik", "3", text="Ich sehe das anders.")
+
+
+def arriving(monkeypatch, found=None, ancestors=(), shaped=None):
+    _login(monkeypatch)
+    context = {"ancestors": list(ancestors),
+               "descendants": [],
+               "profed": shaped or (structure(unit(found)) if found else None)}
+
+    def answer(path, token):
+        return (_resp(200, {"statuses": [found]} if found else {}) if path.startswith("/api/v2/search") else
+                _resp(200, context) if "/context" in path else
+                _resp(200, found))
+
+    client = Mock(get=AsyncMock(side_effect=answer))
+    monkeypatch.setattr(statuses, "api_client", lambda: client)
+    return client
+
+
+async def arrival(monkeypatch, query, **world):
+    client = arriving(monkeypatch, **world)
+    transport = httpx.ASGITransport(app=_app(monkeypatch))
+    async with httpx.AsyncClient(transport=transport, base_url="https://test.local") as browser:
+        return await browser.get(f"/arrival?{query}"), client
+
+
+def flat(tags):
+    return [" ".join(tag.split()) for tag in tags]
+
+
+def listed():
+    return "holder=3&place=tree&listed=1&selected="
+
+
+def unlisted():
+    return "holder=1&place=ancestor&listed=0&selected="
+
+
+async def test_a_reply_that_has_not_arrived_yet_is_asked_for_again_shortly(monkeypatch):
+    response, client = await arrival(monkeypatch, f"uri={erik_reply()['uri']}&{listed()}&attempt=0")
+
+    assert client.get.await_args_list[0].args[0] == ("/api/v2/search?q=https%3A%2F%2Fremote.example%2Fnotes%2F6"
+                                                     "&type=statuses")
+    assert flat(opening_tag(response.text, "hx-get")) == [
+        '<li class="tree-node reply-pending" data-posted data-holder="3" '
+        'hx-get="/arrival?uri=https%3A%2F%2Fremote.example%2Fnotes%2F6'
+        '&amp;holder=3&amp;place=tree&amp;listed=1&amp;selected=&amp;attempt=1" '
+        'hx-trigger="load delay:250ms" hx-swap="outerHTML">']
+    assert "Sending your reply" in response.text
+
+
+async def test_a_reply_without_a_place_in_the_tree_waits_unseen(monkeypatch):
+    response, _ = await arrival(monkeypatch, f"uri={erik_reply()['uri']}&{unlisted()}&attempt=0")
+
+    assert flat(opening_tag(response.text, "hx-get"))[0].startswith('<div class="reply-pending" data-posted '
+                                                                    'data-holder="1" hidden ')
+    assert "Sending your reply" not in response.text
+
+
+async def test_the_next_ask_keeps_where_the_reply_belongs_and_which_part_was_chosen(monkeypatch):
+    response, _ = await arrival(monkeypatch,
+                                f"uri={erik_reply()['uri']}&holder=1&place=ancestor&listed=0&selected=2&attempt=3")
+
+    assert "&amp;holder=1&amp;place=ancestor&amp;listed=0&amp;selected=2&amp;attempt=4" in response.text
+
+
+async def test_the_wait_for_a_reply_grows_up_to_four_seconds(monkeypatch):
+    response, _ = await arrival(monkeypatch, f"uri={erik_reply()['uri']}&{listed()}&attempt=7")
+
+    assert 'hx-trigger="load delay:4000ms"' in response.text
+
+
+async def test_a_reply_that_never_arrives_leaves_a_note_where_it_belongs_and_stops_asking(monkeypatch):
+    response, _ = await arrival(monkeypatch, f"uri={erik_reply()['uri']}&{listed()}&attempt=8")
+
+    assert "hx-get" not in response.text
+    assert "Reload the page to see it here." in response.text
+
+
+async def test_a_reply_without_a_place_that_never_arrives_leaves_nothing(monkeypatch):
+    response, _ = await arrival(monkeypatch, f"uri={erik_reply()['uri']}&{unlisted()}&attempt=8")
+
+    assert response.text.strip() == ""
+
+
+async def test_an_arrived_reply_takes_its_place_in_the_tree(monkeypatch):
+    response, client = await arrival(monkeypatch,
+                                     f"uri={erik_reply()['uri']}&{listed()}&attempt=2",
+                                     found=erik_reply(),
+                                     ancestors=[B3],
+                                     shaped=structure(unit(erik_reply()), [unit(B3, others=0)]))
+
+    assert client.get.await_args_list[-1].args[0] == "/api/v1/statuses/6/context?profed_levels=1"
+    assert opening_tag(response.text, "tree-node") == ['<li class="tree-node" data-unit="6" data-posted>']
+    assert 'id="status-6"' in response.text
+    assert "Ich sehe das anders." in response.text
+    assert response.headers["Profed-Arrived"] == "unit"
+
+
+async def test_an_arrived_reply_without_a_place_only_counts(monkeypatch):
+    response, _ = await arrival(monkeypatch,
+                                f"uri={erik_reply()['uri']}&{unlisted()}&attempt=2",
+                                found=erik_reply(),
+                                ancestors=[B3],
+                                shaped=structure(unit(erik_reply()), [unit(B3, others=0)]))
+
+    assert response.text.strip() == ""
+    assert response.headers["Profed-Arrived"] == "unit"
+
+
+async def test_an_arrived_reply_to_an_earlier_part_quotes_that_part(monkeypatch):
+    reply = post("6", "erik", "1", text="Zum ersten Teil.")
+    response, _ = await arrival(monkeypatch,
+                                f"uri={reply['uri']}&{listed()}&attempt=0",
+                                found=reply,
+                                ancestors=[A1, A2],
+                                shaped=structure(unit(reply, quote=A1), [unit(A1, A2, others=0)]))
+
+    assert '<p class="part-quote">' in response.text
+
+
+async def test_an_arrived_continuation_joins_its_thread_where_it_stands(monkeypatch):
+    third = post("6", "alice", "2", text="Und noch etwas.")
+    response, _ = await arrival(monkeypatch,
+                                f"uri={third['uri']}&{listed()}&attempt=0",
+                                found=third,
+                                ancestors=[A1, A2],
+                                shaped=structure(unit(A1, A2, third)))
+
+    assert opening_tag(response.text, "hx-swap-oob") == [
+        '<article class="h-entry status entry thread multipart" '
+        'hx-swap-oob="outerHTML:[data-unit=&#39;1&#39;] &gt; article">']
+    assert "Und noch etwas." in response.text
+    assert "tree-node" not in response.text
+    assert response.headers["Profed-Arrived"] == "part"
+
+
+async def test_an_arrived_continuation_keeps_the_quote_of_its_thread(monkeypatch):
+    more = post("6", "bob", "3", text="Und noch etwas.")
+    response, _ = await arrival(monkeypatch,
+                                f"uri={more['uri']}&{listed()}&attempt=0",
+                                found=more,
+                                ancestors=[A1, A2, B3],
+                                shaped=structure(unit(B3, more, quote=A1), [unit(A1, A2, others=0)]))
+
+    assert response.headers["Profed-Arrived"] == "part"
+    assert '<p class="part-quote">' in response.text
+
+
+async def test_an_arrived_continuation_of_the_center_keeps_the_chosen_part_marked(monkeypatch):
+    third = post("6", "alice", "2", text="Und noch etwas.")
+    response, _ = await arrival(monkeypatch,
+                                f"uri={third['uri']}&holder=1&place=focus&listed=1&selected=2&attempt=0",
+                                found=third,
+                                ancestors=[A1, A2],
+                                shaped=structure(unit(A1, A2, third)))
+
+    assert opening_tag(response.text, "thread-part entry selected") == ['<div class="thread-part entry selected">']
+
+
+async def test_an_arrived_continuation_of_an_ancestor_only_counts_beside_the_path(monkeypatch):
+    third = post("6", "alice", "2", text="Und noch etwas.")
+    response, _ = await arrival(monkeypatch,
+                                f"uri={third['uri']}&{unlisted()}&attempt=0",
+                                found=third,
+                                ancestors=[A1, A2],
+                                shaped=structure(unit(A1, A2, third)))
+
+    assert response.text.strip() == ""
+    assert response.headers["Profed-Arrived"] == "unit"
+
+
+async def test_the_center_and_every_reply_name_the_unit_they_hold(monkeypatch):
+    body = await page(monkeypatch,
+                      A2,
+                      descendants=[A1, B3],
+                      shaped=structure(unit(A1, A2), replies=[unit(B3, parent=A1)]))
+
+    assert opening_tag(body, 'class="focus"') == ['<div class="focus" id="status-2" data-unit="1">']
+    assert opening_tag(body, "tree-node") == ['<li class="tree-node" data-unit="3">']
+
+
+async def test_every_ancestor_names_the_unit_it_holds(monkeypatch):
+    body = await page(monkeypatch, B3, ancestors=[A1, A2], shaped=structure(unit(B3), [unit(A1, A2, others=0)]))
+
+    assert opening_tag(body, 'class="ancestor"') == ['<li class="ancestor" data-unit="1">']
 
 
 def declarations(selector):
