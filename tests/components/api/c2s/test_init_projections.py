@@ -2,18 +2,19 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from unittest.mock import AsyncMock, Mock
+
 from profed.components.api import c2s
 
 
-def _record_initializers(monkeypatch):
+def recorded_initializers(monkeypatch):
     awaited = []
 
-    def _fake_initializer(projection, handle_events, name):
-        async def _init(config):
+    def fake_initializer(projection, handle_events, name):
+        async def init(config):
             awaited.append(name)
-        return _init
+        return init
 
-    monkeypatch.setattr(c2s, "_projection_initializer", _fake_initializer)
+    monkeypatch.setattr(c2s, "_projection_initializer", fake_initializer)
     monkeypatch.setattr(c2s.statuses_compressor, "start", lambda config: None)
     monkeypatch.setattr(c2s.statuses_sweeper, "start", lambda config: None)
     monkeypatch.setattr(c2s, "init_media_storage", AsyncMock())
@@ -26,14 +27,14 @@ def _record_initializers(monkeypatch):
 
 
 async def test_timelines_only_node_initializes_known_accounts_projection(monkeypatch):
-    awaited = _record_initializers(monkeypatch)
+    awaited = recorded_initializers(monkeypatch)
     await c2s.init({}, ["v1_search", "v1_accounts", "v2_search", "v1_media", "v2_media", "oauth"])
 
     assert "c2s_known_accounts" in awaited
 
 
 async def test_known_accounts_projection_skipped_when_no_reader_is_active(monkeypatch):
-    awaited = _record_initializers(monkeypatch)
+    awaited = recorded_initializers(monkeypatch)
     await c2s.init({}, ["v1_search",
                         "v1_accounts",
                         "v1_statuses",
@@ -49,7 +50,7 @@ async def test_known_accounts_projection_skipped_when_no_reader_is_active(monkey
 
 
 async def test_the_reaction_history_alone_still_gets_its_projections(monkeypatch):
-    awaited = _record_initializers(monkeypatch)
+    awaited = recorded_initializers(monkeypatch)
     await c2s.init({}, ["v1_search",
                         "v1_accounts",
                         "v1_statuses",
@@ -66,28 +67,28 @@ async def test_the_reaction_history_alone_still_gets_its_projections(monkeypatch
 
 
 async def test_the_accounts_router_brings_the_follows_projection(monkeypatch):
-    awaited = _record_initializers(monkeypatch)
+    awaited = recorded_initializers(monkeypatch)
     await c2s.init({}, ["v1_search", "v2_search", "v1_media", "v2_media", "oauth"])
 
     assert "c2s_follows" in awaited
 
 
 async def test_without_the_accounts_router_there_is_no_follows_projection(monkeypatch):
-    awaited = _record_initializers(monkeypatch)
+    awaited = recorded_initializers(monkeypatch)
     await c2s.init({}, ["v1_accounts", "v1_media", "v2_media", "oauth"])
 
     assert "c2s_follows" not in awaited
 
 
 async def test_the_accounts_router_brings_the_actors_projection(monkeypatch):
-    awaited = _record_initializers(monkeypatch)
+    awaited = recorded_initializers(monkeypatch)
     await c2s.init({}, ["v1_search", "v2_search", "v1_media", "v2_media", "oauth"])
 
     assert "c2s_actor" in awaited
 
 
 async def test_a_node_without_the_login_still_knows_the_tokens(monkeypatch):
-    awaited = _record_initializers(monkeypatch)
+    awaited = recorded_initializers(monkeypatch)
     await c2s.init({}, ["oauth"])
 
     assert "c2s_oauth_tokens" in awaited
@@ -95,7 +96,7 @@ async def test_a_node_without_the_login_still_knows_the_tokens(monkeypatch):
 
 
 async def test_a_node_with_the_login_knows_the_tokens_too(monkeypatch):
-    awaited = _record_initializers(monkeypatch)
+    awaited = recorded_initializers(monkeypatch)
     await c2s.init({}, [])
 
     assert {"c2s_oauth_tokens", "c2s_oauth"} <= set(awaited)
@@ -119,4 +120,38 @@ async def test_the_initializer_prepares_the_projection_before_rebuilding_it(monk
     await c2s._projection_initializer(projection, AsyncMock(), "probe")({})
 
     assert order == ["init", "rebuild"]
+
+
+def everything_but(*kept) -> list:
+    return [name
+            for name in ["v1_search",
+                         "v1_accounts",
+                         "v1_statuses",
+                         "v1_pleroma",
+                         "v1_timelines",
+                         "v1_lists",
+                         "v1_media",
+                         "v2_search",
+                         "v2_media",
+                         "profed_reactions",
+                         "profed_timeline",
+                         "profed_organizations",
+                         "oauth"]
+            if name not in kept]
+
+
+async def test_the_organizations_router_brings_its_projection_and_the_actors(monkeypatch):
+    awaited = recorded_initializers(monkeypatch)
+    await c2s.init({}, everything_but("profed_organizations"))
+
+    assert {"c2s_organizations", "c2s_actor"} <= set(awaited)
+    assert "c2s_follows" not in awaited
+
+
+async def test_without_the_organizations_router_there_is_no_organizations_projection(monkeypatch):
+    awaited = recorded_initializers(monkeypatch)
+    await c2s.init({}, everything_but("v1_accounts"))
+
+    assert "c2s_organizations" not in awaited
+    assert "c2s_actor" in awaited
 

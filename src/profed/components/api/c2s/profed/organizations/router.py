@@ -1,0 +1,252 @@
+# Copyright (C) 2026 Christof Donat
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+from typing import Annotated, Callable, NoReturn, Optional
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+
+from profed.components.api.c2s.shared.actors import storage as actors
+from profed.components.api.c2s.shared.auth import current_user
+from profed.components.api.c2s.shared.organizations import storage
+from profed.core.message_bus import message_bus
+from profed.handles import moderation_handle, organization_handle, valid_segment
+from profed.http.signatures import generate_key_pair
+from profed.models.organization import edited_profile
+from profed.topics.organizations_topic import founding
+
+from . import profile, rights
+
+
+router = APIRouter()
+
+
+def init(config: dict) -> None:
+    return None
+
+
+def username_of(claims: dict) -> str:
+    return claims.get("preferred_username") or claims["sub"]
+
+
+def refused(status_code: int, detail: str) -> NoReturn:
+    raise HTTPException(status_code=status_code, detail=detail)
+
+
+def accepted() -> Response:
+    return Response(status_code=202)
+
+
+async def existing(organization_id: str) -> dict:
+    def known(row: Optional[dict]) -> dict:
+        return row if row is not None else refused(404, "unknown_organization")
+
+    return known(await (await storage.storage()).organization(organization_id))
+
+
+async def permitted(username: str, organization: dict, right: Callable) -> dict:
+    return (organization if await right(await storage.storage(), username, organization) else
+            refused(403, "not_permitted"))
+
+
+async def known_user(username: str) -> bool:
+    return await (await actors.storage()).fetch(username) is not None
+
+
+async def published(event_type: str, organization_id: str, payload: dict, message_id: Optional[UUID] = None):
+    async with message_bus().topic("organizations").publish() as publish:
+        return await publish(event_type=event_type, object_id=organization_id, payload=payload, message_id=message_id)
+
+
+def summary(row: dict, roles: list[str]) -> dict:
+    return {"id": row["id"], "handle": row["handle"], "name": row["profile"].get("name"), "roles": roles}
+
+
+def owner_of(row: dict) -> dict:
+    return {"user": row["owner_user"]} if row["owner_user"] is not None else {"organization": row["owner_organization"]}
+
+
+@router.get("/organizations")
+async def mine(claims: Annotated[dict, Depends(current_user)]) -> list[dict]:
+    return [summary(row, ["owner", *row["roles"]] if row["owner"] else list(row["roles"]))
+            for row in await (await storage.storage()).mine(username_of(claims))]
+
+
+@router.get("/organizations/offers")
+async def offers(claims: Annotated[dict, Depends(current_user)]) -> list[dict]:
+    return [{"organization": summary(row, []), "offer": row["offer"]}
+            for row in await (await storage.storage()).offers_for(username_of(claims))]
+
+
+@router.post("/organizations", status_code=202)
+async def found(request: Request, claims: Annotated[dict, Depends(current_user)]) -> dict:
+    username = username_of(claims)
+    form = await request.form()
+
+    def segment() -> str:
+        return str(form.get("name", "")).strip()
+
+    def named() -> dict:
+        return {"name": str(form["display_name"]).strip()} if str(form.get("display_name", "")).strip() else {}
+
+    async def above() -> Optional[dict]:
+        return (await permitted(username, await existing(str(form["parent"])), rights.authority)
+                if form.get("parent") else
+                None)
+
+    async def founded(organization_id: str, handle: str, owner: dict, keys: tuple[str, str]) -> dict:
+        def payload() -> dict:
+            return {"by": username,
+                    "handle": handle,
+                    "owner": owner,
+                    **named(),
+                    "public_key_pem": keys[0],
+                    "private_key_pem": keys[1]}
+
+        return ({"id": organization_id, "handle": handle}
+                if await published("founded", organization_id, payload(), founding(handle)) is not None else
+                refused(409, "name_taken"))
+
+    async def placed(parent: Optional[dict]) -> dict:
+        def handle() -> str:
+            return organization_handle(segment(), parent["handle"] if parent else None)
+
+        return (await founded(uuid4().hex,
+                              handle(),
+                              {"organization": parent["id"]} if parent else {"user": username},
+                              generate_key_pair())
+                if handle() != moderation_handle() else
+                refused(422, "reserved_name"))
+
+    return await placed(await above()) if valid_segment(segment()) else refused(422, "invalid_name")
+
+
+@router.get("/organizations/{organization_id}")
+async def organization(organization_id: str, claims: Annotated[dict, Depends(current_user)]) -> dict:
+    username = username_of(claims)
+
+    async def detailed(store, row: dict) -> dict:
+        return {"id": row["id"],
+                "handle": row["handle"],
+                "owner": owner_of(row),
+                "profile": profile.shown(row["profile"]),
+                "my_roles": sorted(await store.roles_in(username, row["id"])),
+                **({"roles": await store.roles(row["id"]), "offer": await store.offer(row["id"])}
+                   if await rights.authority(store, username, row) else
+                   {})}
+
+    return await detailed(await storage.storage(), await existing(organization_id))
+
+
+@router.patch("/organizations/{organization_id}")
+async def edit(organization_id: str, request: Request, claims: Annotated[dict, Depends(current_user)]) -> dict:
+    username = username_of(claims)
+    row = await permitted(username, await existing(organization_id), rights.authority)
+
+    def validated(form) -> dict:
+        def checked(submitted: dict) -> dict:
+            return edited_profile(submitted) if submitted else {}
+
+        try:
+            return checked(profile.submitted(form))
+        except ValueError:
+            refused(422, "invalid_profile")
+
+    changes = profile.changed(row["profile"], validated(await request.form()))
+
+    if changes:
+        await published("profile_edited", organization_id, {"by": username, "profile": changes})
+
+    return {"id": row["id"], "handle": row["handle"], "profile": profile.shown({**row["profile"], **changes})}
+
+
+@router.put("/organizations/{organization_id}/roles/{user}/{role}")
+async def grant(organization_id: str, user: str, role: str, claims: Annotated[dict, Depends(current_user)]):
+    username = username_of(claims)
+    row = await permitted(username, await existing(organization_id), rights.authority)
+
+    if role not in ("manager", "member"):
+        refused(422, "unknown_role")
+    if not await known_user(user):
+        refused(404, "unknown_user")
+    if role not in await (await storage.storage()).roles_in(user, row["id"]):
+        await published("role_granted", row["id"], {"by": username, "user": user, "role": role})
+
+    return accepted()
+
+
+@router.delete("/organizations/{organization_id}/roles/{user}/{role}")
+async def revoke(organization_id: str, user: str, role: str, claims: Annotated[dict, Depends(current_user)]):
+    username = username_of(claims)
+    row = await permitted(username, await existing(organization_id), rights.authority)
+
+    if role in await (await storage.storage()).roles_in(user, row["id"]):
+        await published("role_revoked", row["id"], {"by": username, "user": user, "role": role})
+
+    return accepted()
+
+
+@router.post("/organizations/{organization_id}/transfer", status_code=202)
+async def offer(organization_id: str, request: Request, claims: Annotated[dict, Depends(current_user)]) -> dict:
+    username = username_of(claims)
+    row = await permitted(username, await existing(organization_id), rights.ownership)
+    recipient = str((await request.form()).get("to", "")).strip()
+    offered = uuid4().hex
+
+    if row["owner_user"] is None:
+        refused(422, "suborganizations_move")
+    if recipient == row["owner_user"]:
+        refused(422, "already_owner")
+    if not await known_user(recipient):
+        refused(404, "unknown_user")
+
+    await published("transfer_offered", row["id"], {"by": username, "offer": offered, "to": {"user": recipient}})
+    return {"offer": offered}
+
+
+async def pending(organization_id: str) -> dict:
+    def open_offer(current: Optional[dict]) -> dict:
+        return current if current is not None else refused(404, "no_offer")
+
+    return open_offer(await (await storage.storage()).offer(organization_id))
+
+
+@router.delete("/organizations/{organization_id}/transfer")
+async def withdraw(organization_id: str, claims: Annotated[dict, Depends(current_user)]):
+    username = username_of(claims)
+    row = await permitted(username, await existing(organization_id), rights.ownership)
+
+    await published("transfer_withdrawn", row["id"], {"by": username, "offer": (await pending(row["id"]))["offer"]})
+    return accepted()
+
+
+async def answered(event_type: str, organization_id: str, username: str) -> Response:
+    async def addressed(current: dict) -> Response:
+        return (accepted()
+                if (current["recipient"] == username and
+                    await published(event_type, organization_id, {"by": username, "offer": current["offer"]})) else
+                refused(404, "no_offer"))
+
+    return await addressed(await pending((await existing(organization_id))["id"]))
+
+
+@router.post("/organizations/{organization_id}/transfer/accept")
+async def accept(organization_id: str, claims: Annotated[dict, Depends(current_user)]):
+    return await answered("transfer_accepted", organization_id, username_of(claims))
+
+
+@router.post("/organizations/{organization_id}/transfer/decline")
+async def decline(organization_id: str, claims: Annotated[dict, Depends(current_user)]):
+    return await answered("transfer_declined", organization_id, username_of(claims))
+
+
+@router.delete("/organizations/{organization_id}")
+async def delete(organization_id: str, claims: Annotated[dict, Depends(current_user)]):
+    username = username_of(claims)
+    row = await permitted(username, await existing(organization_id), rights.ownership)
+
+    for below in await (await storage.storage()).subtree(row["id"]):
+        await published("deleted", below, {"by": username})
+
+    return accepted()
+

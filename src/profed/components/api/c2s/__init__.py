@@ -12,6 +12,7 @@ from profed.components.api.c2s.shared.known_accounts import projection as known_
 from profed.components.api.c2s.shared.known_servers import projection as known_servers_projection
 from profed.components.api.c2s.shared.link_previews import projection as link_previews_projection
 from profed.components.api.c2s.shared.me_links import projection as me_links_projection
+from profed.components.api.c2s.shared.organizations import projection as organizations_projection
 from profed.components.api.c2s.shared import instance_key as instance_key_projection
 from profed.components.api.c2s.shared.media import projection as media_projection
 from profed.components.api.c2s.shared.statuses import projection as statuses_projection
@@ -62,7 +63,7 @@ async def init(config: dict, deactivate: List[str]) -> None:
                               _projection_initializer(known_accounts_projection,
                                                       known_accounts_projection.handle_events,
                                                       "c2s_known_accounts")),
-                             (["v1_accounts"],
+                             (["v1_accounts", "profed_organizations"],
                               _projection_initializer(actors_projection,
                                                       actors_projection.handle_account_events,
                                                       "c2s_actor")),
@@ -70,6 +71,10 @@ async def init(config: dict, deactivate: List[str]) -> None:
                               _projection_initializer(follows_projection,
                                                       follows_projection.handle_events,
                                                       "c2s_follows")),
+                             (["profed_organizations"],
+                              _projection_initializer(organizations_projection,
+                                                      organizations_projection.handle_events,
+                                                      "c2s_organizations")),
                              (["v1_pleroma"],
                               _projection_initializer(known_servers_projection,
                                                       known_servers_projection.handle_events,

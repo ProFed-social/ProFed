@@ -6,6 +6,7 @@ from .media_storage import FakeMediaStorage
 from .key_value_storage import FakeKeyValueStorage
 from .background_task import background_task_driver
 from .config import configured
+from .organizations import FakeOrganizations, organization_row
 
 
 __all__ = ["FakeLastSnapshot",
@@ -15,5 +16,7 @@ __all__ = ["FakeLastSnapshot",
            "FakeMediaStorage",
            "FakeKeyValueStorage",
            "background_task_driver",
-           "configured"]
+           "configured",
+           "FakeOrganizations",
+           "organization_row"]
 

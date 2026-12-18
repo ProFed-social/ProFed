@@ -72,5 +72,6 @@ where = ["src"]
 "profed.components.client" = ["templates/*", "static/*", "static/fonts/*", "static/vendor/*"]
 "profed.emoji" = ["emoji-test.txt"]
 "profed.languages" = ["codes"]
+"profed.industries" = ["isic-rev5.csv"]
 
 

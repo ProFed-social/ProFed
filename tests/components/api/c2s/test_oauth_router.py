@@ -1,15 +1,17 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import time
 import re
-import pytest
+import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
+
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from profed.components.api.c2s.oauth import router as oauth_router_module
 
+from profed.components.api.c2s.oauth import router as oauth_router_module
 
 CONFIG = {"oidc_issuer":      "https://cloud.example.com/",
           "oidc_client_id":  "profed",
@@ -23,23 +25,24 @@ APP = {"client_id":     "abc123",
        "scopes":        "read write"}
 
 
-class MemoryStore:
-    def __init__(self):
-        self.entries = {}
+def memory_store():
+    entries: dict = {}
 
-    async def get(self, key):
-        return self.entries.get(key, (None, None))[0]
+    async def get(key):
+        return entries.get(key, (None, None))[0]
 
-    async def set(self, key, value, ttl=None):
-        self.entries[key] = (value, ttl)
+    async def kept(key, value, ttl=None):
+        entries[key] = (value, ttl)
 
-    async def delete(self, key):
-        self.entries.pop(key, None)
+    async def delete(key):
+        entries.pop(key, None)
+
+    return SimpleNamespace(entries=entries, get=get, set=kept, delete=delete)
 
 
 @pytest.fixture
 def store():
-    shared = MemoryStore()
+    shared = memory_store()
     with patch("profed.components.api.c2s.oauth.router.key_value_store", return_value=shared):
         yield shared
 
@@ -68,12 +71,13 @@ def authorized(client):
     return redirect.await_args_list[0].kwargs["state"]
 
 
-def called_back(client, state, claims=None):
+def called_back(client, state, claims=None, issued=None):
     with patch("profed.components.api.c2s.oauth.router.exchange_code",
                new=AsyncMock(return_value={"id_token": "the_jwt"})), \
          patch("profed.components.api.c2s.oauth.router.claims_of",
                new=claims or AsyncMock(return_value={"preferred_username": "alice"})), \
-         patch("profed.components.api.c2s.oauth.router.issue_code", new=AsyncMock(return_value="profed-code")):
+         patch("profed.components.api.c2s.oauth.router.issue_code",
+               new=issued or AsyncMock(return_value="profed-code")):
         return client.get(f"/oauth/callback?code=nc_code&state={state}")
 
 
@@ -138,7 +142,7 @@ def test_authorize_keeps_the_pending_state_in_the_key_value_store(client, store)
     assert store.entries == {f"api:oauth:state:{state}": ({"client_id": "abc123",
                                                            "redirect_uri": "https://app.example.com/callback",
                                                            "state": "app-state"},
-                                                          oauth_router_module.STATE_TTL)}
+                                                          oauth_router_module.state_ttl())}
 
 
 def test_a_callback_on_another_instance_finds_the_pending_state(client, store):
@@ -171,6 +175,28 @@ def test_a_refused_token_ends_the_login(client, store):
 
     assert response.status_code == 502
     assert response.json()["detail"] == "invalid_token"
+
+
+@pytest.mark.parametrize("claims", [{"preferred_username": "amce_"}, {"sub": "amce_"}])
+def test_a_name_marked_as_organization_does_not_sign_in(client, store, claims):
+    issued = AsyncMock(return_value="profed-code")
+
+    response = called_back(client, authorized(client), AsyncMock(return_value=claims), issued)
+
+    assert (response.status_code, response.json()["detail"]) == (403, "reserved_username")
+    issued.assert_not_awaited()
+
+
+def test_claims_without_a_name_end_the_login(client, store):
+    response = called_back(client, authorized(client), AsyncMock(return_value={"email": "alice@example.com"}))
+
+    assert (response.status_code, response.json()["detail"]) == (502, "invalid_token")
+
+
+def test_an_underscore_inside_the_name_is_fine(client, store):
+    response = called_back(client, authorized(client), AsyncMock(return_value={"preferred_username": "a_b"}))
+
+    assert response.status_code == 307
 
 
 def test_callback_invalid_state_returns_400(client):

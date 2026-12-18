@@ -34,6 +34,11 @@ what your OpenID Connect provider sends as the `preferred_username` claim — Pr
 claim as the account name at login and falls back to `sub` if the provider does not send one.
 If the two differ, the login succeeds and lands on an account that has no profile.
 
+**Names ending in `_` are reserved for organizations.** ProFed marks an organization with a
+trailing underscore (`@amce_@example.org`, `@press.amce_@example.org`), so no person's account
+name may end in one. Configure your provider so it never issues such a `preferred_username`;
+ProFed refuses the login with `403 reserved_username` if it does.
+
 ### What the importer reads
 
 The page needs one `h-resume` or, without a resume, one `h-card`. Inside an `h-resume`, a
@@ -357,6 +362,7 @@ topics themselves is a different matter and will be called out in the release no
 | `403 Missing or invalid proxy token` | `X-Internal-Token` does not match `proxy_token`. |
 | `404` for everything under `/static/` | The proxy is not serving the `profed-static` volume, or the application container has not started yet and the volume is still empty. |
 | Login works but the profile is empty | The import job has not run yet, or the username from the profile page is not the one your provider sends as `preferred_username`. |
+| `403 reserved_username` at login | The provider sent a `preferred_username` (or, without one, a `sub`) that ends in `_`. Those names belong to organizations. |
 | `[profile_importer] 'url' is required` | `PROFED_PROFILE_URL` is empty. |
 | `ERROR asyncio Task was destroyed but it is pending!` at the end of an import run | Known and harmless: the process does not close its database pools before it exits. The exit code is `0` and the import itself went through; check the line above it in the journal. |
 | `schema "api" does not exist` in the log during a start | A request arrived before the API had rebuilt its projections. Harmless once the start is finished. |

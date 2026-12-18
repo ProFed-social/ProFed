@@ -3,7 +3,9 @@
 
 import importlib
 import pkgutil
+
 import pytest
+
 from profed import topics
 from profed.topics.account_resolution_topic import request_states
 from profed.topics.common import resolution_states
@@ -50,7 +52,7 @@ def test_a_projection_handles_only_verbs_its_topic_allows(module, topic, verbs):
     assert verbs <= declared()[topic]
 
 
-def test_the_topics_of_the_resolution_area_declare_their_verbs():
+def test_the_resolution_area_and_the_organizations_declare_their_verbs():
     assert set(declared()) == {"resolution",
                                "account_resolution",
                                "reactions_resolution",
@@ -59,7 +61,8 @@ def test_the_topics_of_the_resolution_area_declare_their_verbs():
                                "known_server_resolution",
                                "link_previews",
                                "me_links",
-                               "known_servers"}
+                               "known_servers",
+                               "organizations"}
 
 
 def test_every_component_of_the_resolution_area_is_covered():
