@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+
 from profed.core.readiness import Ready
-from . import storage
-from .projections import queue_handle_events, queue_rebuild, keys_handle_events, keys_rebuild
-from . import sender
+
+from . import organization_keys, sender, storage
+from .projections import keys_handle_events, keys_rebuild, queue_handle_events, queue_rebuild
 
 
 using_schemata = ["delivery_distributor"]
@@ -15,10 +16,10 @@ async def DeliveryDistributor(config: dict, ready: Ready) -> None:
     await storage.init(config)
     await (await storage.storage()).ensure_schema()
     async with (await storage.storage()).batched():
-        await asyncio.gather(queue_rebuild(), keys_rebuild())
+        await asyncio.gather(queue_rebuild(), keys_rebuild(), organization_keys.rebuild())
 
     ready()
     sender.start(config, await (await storage.storage()).recipients_with_work())
 
-    await asyncio.gather(keys_handle_events(), queue_handle_events())
+    await asyncio.gather(keys_handle_events(), organization_keys.handle_events(), queue_handle_events())
 

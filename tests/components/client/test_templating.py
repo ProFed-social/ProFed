@@ -45,14 +45,14 @@ def test_without_theme_only_standard(tmp_path):
 
 def test_environment_is_cached_and_resettable(monkeypatch):
     monkeypatch.setattr(templating, "config", lambda: {})
-    templating._reset_environment()
+    templating.reset_environment()
 
     first = templating.environment()
     assert templating.environment() is first
 
-    templating._reset_environment()
+    templating.reset_environment()
     assert templating.environment() is not first
-    templating._reset_environment()
+    templating.reset_environment()
 
 
 def test_build_environment_provides_the_sanitize_filter(tmp_path):
@@ -213,7 +213,7 @@ def test_excerpt_of_nothing_is_empty():
 
 
 def test_excerpt_is_a_template_filter():
-    environment = templating.build_environment(templating.STANDARD_TEMPLATES, None)
+    environment = templating.build_environment(templating.standard_templates(), None)
 
     assert environment.from_string("{{ text | excerpt }}").render(text="<p>a</p><p>b</p>") == "a b"
 

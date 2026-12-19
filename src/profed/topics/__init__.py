@@ -23,6 +23,7 @@ from profed.topics import (account_resolution_topic,
                            oauth_codes_topic,
                            oauth_tokens_topic,
                            oidc_provider_topic,
+                           organization_actors_topic,
                            organizations_topic,
                            person_topic,
                            preferences_topic,
@@ -59,6 +60,7 @@ oauth_apps = oauth_apps_topic.topic
 oauth_codes = oauth_codes_topic.topic
 oauth_tokens = oauth_tokens_topic.topic
 oidc_provider = oidc_provider_topic.topic
+organization_actors = organization_actors_topic.topic
 organizations = organizations_topic.topic
 person = person_topic.topic
 preferences = preferences_topic.topic
@@ -96,6 +98,7 @@ def names():
             oauth_codes["name"],
             oauth_tokens["name"],
             oidc_provider["name"],
+            organization_actors["name"],
             organizations["name"],
             person["name"],
             preferences["name"],

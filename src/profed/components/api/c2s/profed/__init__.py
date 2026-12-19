@@ -19,7 +19,7 @@ def routers() -> dict:
 
 async def init(config: dict, deactivate: List[str]) -> None:
     for active in get_active(routers(), deactivate):
-        active.init(config)
+        await active.init(config)
 
 
 def mount_routers(parent, deactivate: List[str]) -> None:

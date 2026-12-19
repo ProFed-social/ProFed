@@ -3,7 +3,7 @@
 
 import pytest
 
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.components.client.templating import build_environment, standard_templates
 from profed.models.mastodon import preview_card
 
 
@@ -48,7 +48,7 @@ def _with_cards(cards):
 
 
 def _rendered(status, **context):
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     return environment.get_template("status.html").render(status=status, **context)
 
 
@@ -57,7 +57,7 @@ def _render(card, **context):
 
 
 def _rendered_block(card):
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     return environment.get_template("home.html").render(blocks=[{"parts": [_status(card)],
                                                                  "booster": None,
                                                                  "boosted": [],

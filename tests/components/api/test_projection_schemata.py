@@ -16,7 +16,7 @@ def test_every_projection_that_owns_a_storage_creates_its_schema():
     without = [str(path.relative_to(API))
                for path in _projection_modules()
                if "ensure_schema" not in path.read_text()
-               and "build_person_projection" not in path.read_text()]
+               and "build_actor_projection" not in path.read_text()]
 
     assert without == []
 

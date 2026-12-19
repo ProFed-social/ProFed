@@ -4,7 +4,7 @@
 import pytest
 from bs4 import BeautifulSoup
 
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.components.client.templating import build_environment, standard_templates
 
 
 @pytest.fixture(autouse=True)
@@ -13,7 +13,7 @@ def a_domain(monkeypatch):
 
 
 def _render():
-    return build_environment(STANDARD_TEMPLATES, None).get_template("base.html").render()
+    return build_environment(standard_templates(), None).get_template("base.html").render()
 
 
 def test_the_page_carries_a_region_for_request_errors():
@@ -53,7 +53,7 @@ def test_the_script_that_keeps_the_tree_levels_in_a_cookie_is_loaded():
 
 def menu(**context):
     def html() -> str:
-        return build_environment(STANDARD_TEMPLATES, None).get_template("base.html").render(**context)
+        return build_environment(standard_templates(), None).get_template("base.html").render(**context)
     return [(link.get_text(), link["href"]) for link in BeautifulSoup(html(), "html.parser").select("#masthead-nav a")]
 
 

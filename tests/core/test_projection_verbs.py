@@ -62,6 +62,7 @@ def test_the_resolution_area_and_the_organizations_declare_their_verbs():
                                "link_previews",
                                "me_links",
                                "known_servers",
+                               "organization_actors",
                                "organizations"}
 
 

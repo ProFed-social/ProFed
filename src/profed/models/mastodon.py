@@ -3,18 +3,26 @@
 
 from datetime import datetime, timezone
 from html import escape
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 from typing import Any
 
 from .media_object import MediaKind
 from .activity_pub.vocabulary import public_collection
 from .resume import Resume
-from profed.identity import account_id, heuristic_acct
+from profed.identity import account_id, domain, heuristic_acct
 from profed.sanitize import sanitize_html, strip_tags
 
 
 def iso_timestamp(value):
     return value.isoformat() if hasattr(value, "isoformat") else value
+
+
+def placeholder_avatar() -> str:
+    return f"https://{domain()}/static/avatar.png"
+
+
+def placeholder_header() -> str:
+    return f"https://{domain()}/static/header.png"
 
 
 class Account(BaseModel):
@@ -40,6 +48,14 @@ class Account(BaseModel):
     fields: list[Any] = Field(default_factory=list)
     source: dict[str, Any] | None = None
     resume: Resume | None = None
+
+    @field_serializer("avatar", "avatar_static", when_used="json")
+    def pictured(self, avatar: str | None) -> str:
+        return avatar or placeholder_avatar()
+
+    @field_serializer("header", "header_static", when_used="json")
+    def bannered(self, header: str | None) -> str:
+        return header or placeholder_header()
 
     @classmethod
     def from_actor(cls, actor: dict, *, acct: str, uri: str, url: str, created_at=None) -> "Account":

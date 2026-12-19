@@ -8,7 +8,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.testclient import TestClient
 
-from profed.__main__ import _ReadinessMiddleware, mounted_app
+from profed.__main__ import ReadinessMiddleware, mounted_app
 from profed.core.readiness import RETRY_AFTER
 
 
@@ -20,11 +20,11 @@ def _request() -> Request:
     return Request({"type": "http", "method": "GET", "path": "/", "headers": []})
 
 
-def _middleware(opened: asyncio.Event) -> _ReadinessMiddleware:
+def _middleware(opened: asyncio.Event) -> ReadinessMiddleware:
     async def _app(scope, receive, send) -> None:
         pass
 
-    return _ReadinessMiddleware(_app, opened=opened)
+    return ReadinessMiddleware(_app, opened=opened)
 
 
 @pytest.mark.asyncio

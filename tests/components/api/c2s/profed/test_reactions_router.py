@@ -51,7 +51,6 @@ def test_the_history_asks_for_the_reader(client):
 
 
 def _handles(deactivate, path):
-    reactions_module.init({})
     app = FastAPI()
     profed.mount_routers(app, deactivate)
     scope = {"type": "http", "method": "GET", "path": path, "path_params": {}, "root_path": "", "headers": []}

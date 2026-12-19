@@ -5,7 +5,7 @@
 <a class="conversation{% if conversation.unread %} unread{% endif %}{% if conversation.id == active_id %} active{% endif %}" href="/conversations/{{ conversation.id }}">
   <span class="conversation-avatars conversation-avatars--{{ slots }}">
     {% for account in shown %}
-    {% if account.avatar %}
+    {% if account.avatar is picture %}
     <img class="avatar conversation-avatar" src="{{ account.avatar }}" alt="">
     {% else %}
     <span class="avatar avatar-fallback conversation-avatar">{{ (account.display_name or account.username)[:2] | upper }}</span>

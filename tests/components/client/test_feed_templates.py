@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import mf2py
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.components.client.templating import build_environment, standard_templates
 from profed.components.profile_importer.normalizer import normalize_mf2_to_profile
 
 
@@ -41,7 +41,7 @@ def _block(*parts):
 
 
 def _parse_home(blocks):
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     return mf2py.parse(doc=environment.get_template("home.html").render(blocks=blocks))
 
 
@@ -78,7 +78,7 @@ def test_the_timeline_entries_carry_their_permalink():
 
 
 def _parse_profile(statuses):
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     html = environment.get_template("profile.html").render(account=ACCOUNT,
                                                            statuses=statuses,
                                                            handle="alice",
@@ -119,7 +119,7 @@ def test_the_profile_page_can_be_read_by_the_own_importer():
 
 
 def _parse_card(fields):
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     html = environment.get_template("profile.html").render(account=dict(ACCOUNT, fields=fields),
                                                            statuses=[],
                                                            handle="alice",
@@ -190,7 +190,7 @@ def test_an_unverified_field_is_not_marked_as_gone():
 
 
 def _card_for(acct, url):
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     return environment.get_template("profile.html").render(account=dict(ACCOUNT, acct=acct, url=url),
                                                            statuses=[],
                                                            handle=acct,
@@ -212,7 +212,7 @@ def test_a_local_profile_has_no_origin_link():
 
 
 def _boost_button(status):
-    return build_environment(STANDARD_TEMPLATES, None).get_template("boost_button.html").render(status=status)
+    return build_environment(standard_templates(), None).get_template("boost_button.html").render(status=status)
 
 
 def test_an_unboosted_status_offers_to_boost():
@@ -234,7 +234,7 @@ def test_the_boost_button_shows_the_count():
 
 
 def _render_home(blocks):
-    return build_environment(STANDARD_TEMPLATES, None).get_template("home.html").render(blocks=blocks)
+    return build_environment(standard_templates(), None).get_template("home.html").render(blocks=blocks)
 
 
 def test_the_timeline_entries_carry_a_boost_button():
@@ -267,7 +267,7 @@ def test_new_posts_of_the_viewer_stay_out_of_a_profile():
 
 
 def test_new_posts_of_the_viewer_stay_out_of_the_bookmarks():
-    rendered = build_environment(STANDARD_TEMPLATES, None).get_template("bookmarks.html").render(statuses=[])
+    rendered = build_environment(standard_templates(), None).get_template("bookmarks.html").render(statuses=[])
 
     assert "data-new-posts" not in rendered
 

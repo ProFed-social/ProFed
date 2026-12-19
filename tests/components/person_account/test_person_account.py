@@ -1,8 +1,10 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import pytest
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock
+
+import pytest
 
 from _fakes import configured
 from profed.components.person_account import translator
@@ -63,11 +65,10 @@ class _FakeStore:
 
 
 @pytest.fixture
-def fake_store():
-    backup = storage_module._instance
-    storage_module._instance = _FakeStore()
-    yield storage_module._instance
-    storage_module._instance = backup
+def fake_store(monkeypatch):
+    store = _FakeStore()
+    monkeypatch.setattr(storage_module, "storage", AsyncMock(return_value=store))
+    return store
 
 
 def _actor(username="alice"):
@@ -346,6 +347,24 @@ async def test_duplicate_status_create_counts_once(fake_bus, fake_store, cfg):
 @pytest.mark.asyncio
 async def test_deleting_unknown_status_emits_nothing(fake_bus, fake_store, cfg):
     fake_bus.topic("activities").messages = [_msg(1, "Delete", "n1", _status_delete("n1"))]
+
+    await translator.handle_statuses_events()
+
+    assert _accounts(fake_bus) == []
+
+
+async def test_following_an_organization_counts_only_the_person(fake_bus, fake_store, cfg):
+    fake_bus.topic("followers").messages = [_msg(1, "accepted", _local_follow_edge("amce_"), {})]
+
+    await translator.handle_followers_events()
+
+    assert [(p["event_type"], p["object_id"]) for p in _accounts(fake_bus)] == [("following_changed", "alice")]
+
+
+async def test_the_statuses_of_an_organization_are_counted_elsewhere(fake_bus, fake_store, cfg):
+    fake_bus.topic("activities").messages = [_msg(1, "Create", "n1", {"username": "amce_",
+                                                                      "activity": {"object": {"id": "n1",
+                                                                                              "type": "Note"}}})]
 
     await translator.handle_statuses_events()
 

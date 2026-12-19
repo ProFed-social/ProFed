@@ -11,6 +11,9 @@ class FakeOrganizations:
     async def organization(self, organization):
         return self.rows.get(organization)
 
+    async def by_handle(self, handle):
+        return next((row for row in self.rows.values() if row["handle"] == handle), None)
+
     async def roles_in(self, username, organization):
         return {role for at, user, role in self.role_rows if at == organization and user == username}
 
@@ -30,7 +33,7 @@ class FakeOrganizations:
         return self.offer_rows.get(organization)
 
     async def offers_for(self, username):
-        return [{**self.rows[organization], "offer": offer["offer"]}
+        return [{**self.rows[organization], "offer": offer["offer"], "initiator": offer["initiator"]}
                 for organization, offer in self.offer_rows.items()
                 if offer["recipient"] == username]
 

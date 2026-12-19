@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from functools import cache
 import re
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, call
@@ -12,9 +13,13 @@ from fastapi import FastAPI
 from profed.components.client import auth, statuses, templating
 
 
-_ENV = templating.build_environment(templating.STANDARD_TEMPLATES, None)
+@cache
+def rendering():
+    return templating.build_environment(templating.standard_templates(), None)
 
-STYLE_CSS = Path(__file__).parents[3] / "src/profed/components/client/static/style.css"
+
+def style_css() -> Path:
+    return Path(__file__).parents[3] / "src/profed/components/client/static/style.css"
 
 
 @pytest.fixture(autouse=True)
@@ -23,7 +28,7 @@ def local_domain(monkeypatch):
 
 
 def _app(monkeypatch):
-    monkeypatch.setattr(statuses, "environment", lambda: _ENV)
+    monkeypatch.setattr(statuses, "environment", rendering)
     monkeypatch.setattr(templating, "domain", lambda: "test.local")
 
     app = FastAPI()
@@ -161,7 +166,7 @@ async def test_the_page_shows_every_attachment_without_a_budget(monkeypatch):
 
 
 def test_the_timeline_still_cuts_the_same_post_off():
-    body = _ENV.get_template("status.html").render(status=_status(attachments=10))
+    body = rendering().get_template("status.html").render(status=_status(attachments=10))
 
     assert "media-more" in body
     assert "https://test.local/media/m9" not in body
@@ -546,7 +551,7 @@ async def test_a_subtree_marks_what_lies_deeper_still_for_loading(monkeypatch):
 
 
 def test_the_width_rule_sets_the_levels_and_hides_what_does_not_fit_in_one_place():
-    css = STYLE_CSS.read_text(encoding="utf-8")
+    css = style_css().read_text(encoding="utf-8")
     queries = re.findall(r"@container column \(max-width: (\d+)px\) \{(.*?)\n\}", css, re.DOTALL)
 
     assert "main.column { container: column / inline-size; }" in css
@@ -750,7 +755,7 @@ async def test_every_ancestor_names_the_unit_it_holds(monkeypatch):
 
 def declarations(selector):
     [found] = re.findall(r"^" + re.escape(selector) + r" \{([^}]*)\}",
-                         STYLE_CSS.read_text(encoding="utf-8"),
+                         style_css().read_text(encoding="utf-8"),
                          re.MULTILINE)
     return {name.strip(): value.strip()
             for name, value in (item.split(":", 1) for item in found.split(";") if item.strip())}
@@ -771,7 +776,7 @@ def test_the_chosen_part_is_marked_at_the_edge_of_the_center():
 
 
 def test_a_header_wraps_instead_of_running_over():
-    css = STYLE_CSS.read_text(encoding="utf-8")
+    css = style_css().read_text(encoding="utf-8")
 
     assert re.findall(r"^\.status-head \{([^}]*)\}", css, re.MULTILINE)[0].count("flex-wrap: wrap") == 1
 

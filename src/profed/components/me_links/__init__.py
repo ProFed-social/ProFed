@@ -3,15 +3,11 @@
 
 import asyncio
 import logging
+
 from profed.core.readiness import Ready
-from . import claims
-from . import instance_key
-from . import projection
-from . import remote_actors
-from . import person
-from . import worker
+
+from . import claims, instance_key, local_actors, projection, remote_actors, storage, worker
 from .guard import watch
-from . import storage
 
 
 logger = logging.getLogger(__name__)
@@ -26,7 +22,7 @@ async def MeLinks(config: dict, ready: Ready) -> None:
     await (await storage.storage()).ensure_schema()
 
     async def rebuild_state() -> None:
-        await asyncio.gather(person.person_rebuild(), remote_actors.rebuild(), projection.rebuild(), claims.rebuild())
+        await asyncio.gather(local_actors.rebuild(), remote_actors.rebuild(), projection.rebuild(), claims.rebuild())
 
     async with (await storage.storage()).batched():
         await asyncio.gather(instance_key.rebuild(), rebuild_state())
@@ -39,7 +35,7 @@ async def MeLinks(config: dict, ready: Ready) -> None:
     await asyncio.gather(instance_key.handle_events(),
                          projection.handle_events(),
                          claims.handle_events(),
-                         person.person_handle_events(),
+                         local_actors.handle_events(),
                          remote_actors.handle_events(),
                          watch(config))
 

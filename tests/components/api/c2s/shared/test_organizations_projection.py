@@ -72,9 +72,9 @@ async def test_a_revoked_role_is_removed(fake_bus, store):
 
 
 async def test_an_offer_is_stored_with_its_recipient(fake_bus, store):
-    await replayed(fake_bus, message(1, "transfer_offered", {"by": "alice", "offer": "f1", "to": {"user": "bob"}}))
+    await replayed(fake_bus, message(1, "transfer_offered", {"by": "mia", "offer": "f1", "to": {"user": "bob"}}))
 
-    store.offered.assert_awaited_once_with("o1", "f1", "bob")
+    store.offered.assert_awaited_once_with("o1", "f1", "bob", "mia")
 
 
 @pytest.mark.parametrize("verb", ["transfer_withdrawn", "transfer_declined"])
@@ -85,9 +85,15 @@ async def test_a_closed_offer_is_removed(fake_bus, store, verb):
 
 
 async def test_an_accepted_offer_changes_the_owner(fake_bus, store):
-    await replayed(fake_bus, message(1, "transfer_accepted", {"by": "bob", "offer": "f1"}))
+    await replayed(fake_bus, message(1, "transfer_accepted", {"by": "bob", "offer": "f1", "initiator": "alice"}))
 
     store.accepted.assert_awaited_once_with("o1", "f1")
+
+
+async def test_the_configured_admin_becomes_owner(fake_bus, store):
+    await replayed(fake_bus, message(1, "admin_configured", {"admin": "root"}))
+
+    store.configured.assert_awaited_once_with("o1", "root")
 
 
 async def test_a_deletion_removes_the_organization(fake_bus, store):

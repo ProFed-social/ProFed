@@ -1,9 +1,8 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import logging
 import asyncio
-
+import logging
 from functools import partial
 
 import uvicorn
@@ -12,8 +11,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from starlette.responses import Response as StarletteResponse
 
+from profed.core.component_manager import collect_component_hooks, run
 from profed.core.config import config
-from profed.core.component_manager import run, collect_component_hooks
 from profed.core.message_bus import init_message_bus
 from profed.core.persistence import projections
 from profed.core.readiness import NOT_READY_BODY, RETRY_AFTER
@@ -21,35 +20,39 @@ from profed.sanitize import sanitize_as_object
 from profed.topics import names
 
 
-STANDARD_COMPONENTS = ["api",
-                       "client",
-                       "instance_actor",
-                       "user_person",
-                       "person_activities",
-                       "polish_activities",
-                       "preview_activities",
-                       "person_account",
-                       "local_accounts",
-                       "remote_accounts",
-                       "local_delivery",
-                       "activity_resolver",
-                       "actor_extractor",
-                       "account_resolver",
-                       "me_links",
-                       "link_previews",
-                       "known_servers",
-                       "normalize_reactions",
-                       "reaction_collections",
-                       "own_statuses",
-                       "own_timeline",
-                       "incoming_timeline",
-                       "delivery_splitter",
-                       "delivery_distributor",
-                       "follow_handler",
-                       "accept_handler"]
+def standard_components() -> list[str]:
+    return ["api",
+            "client",
+            "instance_actor",
+            "user_person",
+            "organization_actor",
+            "person_activities",
+            "organization_activities",
+            "polish_activities",
+            "preview_activities",
+            "person_account",
+            "organization_account",
+            "local_accounts",
+            "remote_accounts",
+            "local_delivery",
+            "activity_resolver",
+            "actor_extractor",
+            "account_resolver",
+            "me_links",
+            "link_previews",
+            "known_servers",
+            "normalize_reactions",
+            "reaction_collections",
+            "own_statuses",
+            "own_timeline",
+            "incoming_timeline",
+            "delivery_splitter",
+            "delivery_distributor",
+            "follow_handler",
+            "accept_handler"]
 
 
-class _ReadinessMiddleware(BaseHTTPMiddleware):
+class ReadinessMiddleware(BaseHTTPMiddleware):
     def __init__(self, app, opened: asyncio.Event):
         super().__init__(app)
         self._opened = opened
@@ -62,7 +65,7 @@ class _ReadinessMiddleware(BaseHTTPMiddleware):
                              headers={"Retry-After": RETRY_AFTER}))
 
 
-class _ProxyAuthMiddleware(BaseHTTPMiddleware):
+class ProxyAuthMiddleware(BaseHTTPMiddleware):
     def __init__(self, app, proxy_token: str):
         super().__init__(app)
         self._proxy_token = proxy_token
@@ -71,7 +74,7 @@ class _ProxyAuthMiddleware(BaseHTTPMiddleware):
         if request.headers.get("x-forwarded-proto") != "https":
             return StarletteResponse(status_code=400, content="HTTPS required")
 
-        if (self._proxy_token not in ("", request.headers.get("x-internal-token"))):
+        if self._proxy_token not in ("", request.headers.get("x-internal-token")):
             return StarletteResponse(status_code=403, content="Missing or invalid proxy token")
 
         return await call_next(request)
@@ -79,11 +82,10 @@ class _ProxyAuthMiddleware(BaseHTTPMiddleware):
 
 async def mounted_app(mounts, cfg, proxy_token: str, opened: asyncio.Event) -> FastAPI:
     app = FastAPI()
-    app.add_middleware(_ReadinessMiddleware, opened=opened)
-    app.add_middleware(_ProxyAuthMiddleware, proxy_token=proxy_token)
+    app.add_middleware(ReadinessMiddleware, opened=opened)
+    app.add_middleware(ProxyAuthMiddleware, proxy_token=proxy_token)
 
-    await asyncio.gather(*(hook(app, cfg.get(name, {}))
-                           for name, hook in mounts.items()))
+    await asyncio.gather(*(hook(app, cfg.get(name, {})) for name, hook in mounts.items()))
 
     return app
 
@@ -110,9 +112,10 @@ async def web_service(readiness):
 
 
 if __name__ == "__main__":
-    config.set_defaults({"profed": {"run": STANDARD_COMPONENTS,
+    config.set_defaults({"profed": {"run": standard_components(),
                                     "http_client_timeout": 5,
-                                    "readiness_timeout": 360}})
+                                    "readiness_timeout": 360,
+                                    "admin_username": "admin"}})
     cfg = config()
 
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")

@@ -5,6 +5,7 @@ from .activity_streams import ActivityStreamsObject
 from .fields import ActorType
 from .actor import Actor
 from .person import Person
+from .organization import Organization
 from .application import Application
 from .activity import (Activity,
                        IncomingActivity,
@@ -27,6 +28,7 @@ __all__ = ["ActivityStreamsObject",
            "ActorType",
            "Actor",
            "Person",
+           "Organization",
            "Application",
            "Activity",
            "IncomingActivity",

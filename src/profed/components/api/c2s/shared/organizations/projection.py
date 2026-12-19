@@ -36,7 +36,7 @@ async def role_revoked(object_id: str, payload: dict) -> None:
 
 
 async def transfer_offered(object_id: str, payload: dict) -> None:
-    await (await storage.storage()).offered(object_id, payload["offer"], payload["to"]["user"])
+    await (await storage.storage()).offered(object_id, payload["offer"], payload["to"]["user"], payload["by"])
 
 
 async def transfer_closed(object_id: str, payload: dict) -> None:
@@ -45,6 +45,10 @@ async def transfer_closed(object_id: str, payload: dict) -> None:
 
 async def transfer_accepted(object_id: str, payload: dict) -> None:
     await (await storage.storage()).accepted(object_id, payload["offer"])
+
+
+async def admin_configured(object_id: str, payload: dict) -> None:
+    await (await storage.storage()).configured(object_id, payload["admin"])
 
 
 async def deleted(object_id: str, payload: dict) -> None:
@@ -62,5 +66,6 @@ handle_events, rebuild, _ = build_projection(topic=organizations,
                                                               "transfer_withdrawn": transfer_closed,
                                                               "transfer_declined": transfer_closed,
                                                               "transfer_accepted": transfer_accepted,
+                                                              "admin_configured": admin_configured,
                                                               "deleted": deleted})
 

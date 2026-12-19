@@ -49,7 +49,7 @@ def editor(monkeypatch, responses, session):
     monkeypatch.setattr(profile_editor, "save_session", save)
     monkeypatch.setattr(profile_editor,
                         "environment",
-                        lambda: templating.build_environment(templating.STANDARD_TEMPLATES, None))
+                        lambda: templating.build_environment(templating.standard_templates(), None))
     monkeypatch.setattr(auth, "current_user_optional", signed_in(session))
     app = FastAPI()
     app.include_router(profile_editor.router)

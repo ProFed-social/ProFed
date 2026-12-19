@@ -1,19 +1,20 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from functools import cache
 import httpx
 from fastapi import FastAPI
 
 from profed.components.client import settings, templating, auth
 
 
-_ENV = templating.build_environment(templating.STANDARD_TEMPLATES, None)
+@cache
+def rendering():
+    return templating.build_environment(templating.standard_templates(), None)
 
 
 def _resp(status_code, **kwargs):
-    return httpx.Response(status_code,
-                          request=httpx.Request("GET", "https://test.local/api"),
-                          **kwargs)
+    return httpx.Response(status_code, request=httpx.Request("GET", "https://test.local/api"), **kwargs)
 
 
 class _FakeClient:
@@ -46,7 +47,7 @@ def _session(value):
 def _app(monkeypatch, responses, session):
     client = _FakeClient(responses)
     monkeypatch.setattr(settings, "api_client", lambda: client)
-    monkeypatch.setattr(settings, "environment", lambda: _ENV)
+    monkeypatch.setattr(settings, "environment", rendering)
     monkeypatch.setattr(auth, "current_user_optional", _session(session))
 
     app = FastAPI()
@@ -83,6 +84,7 @@ async def test_settings_redirects_to_login_without_session(monkeypatch):
     assert response.status_code == 303
     assert response.headers["location"] == "/login?next=%2Fsettings"
 
+
 async def test_settings_renders_form_with_current_preferences(monkeypatch):
     app, client = _app(monkeypatch,
                        {"preferences": _resp(200, json=_preferences()),
@@ -108,8 +110,7 @@ async def test_update_settings_patches_credentials_and_marks_saved(monkeypatch):
                         "instance": _instance()},
                        {"username": "alice", "token": "tok"})
 
-    response = await _fetch(app, "POST", "/settings",
-                            data={"visibility": "public", "language": "fr"})
+    response = await _fetch(app, "POST", "/settings", data={"visibility": "public", "language": "fr"})
 
     assert response.status_code == 200
     body = response.text
@@ -129,8 +130,7 @@ async def test_update_settings_sends_sensitive_true_when_checked(monkeypatch):
                         "instance": _instance()},
                        {"username": "alice", "token": "tok"})
 
-    await _fetch(app, "POST", "/settings",
-                 data={"visibility": "private", "sensitive": "on", "language": "en"})
+    await _fetch(app, "POST", "/settings", data={"visibility": "private", "sensitive": "on", "language": "en"})
 
     assert client.calls[0][1]["data"]["source[sensitive]"] == "true"
 
@@ -141,8 +141,7 @@ async def test_update_settings_reports_validation_error(monkeypatch):
                    "instance": _instance()},
                   {"username": "alice", "token": "tok"})
 
-    response = await _fetch(app, "POST", "/settings",
-                            data={"visibility": "public", "language": "de"})
+    response = await _fetch(app, "POST", "/settings", data={"visibility": "public", "language": "de"})
 
     assert response.status_code == 422
     body = response.text
@@ -158,5 +157,4 @@ async def test_update_settings_redirects_via_htmx_without_session(monkeypatch):
 
     assert response.status_code == 401
     assert response.headers["HX-Redirect"] == "/login?next=%2Fsettings"
-
 

@@ -34,8 +34,16 @@ def _tables():
             for match in CREATE.finditer(path.read_text())]
 
 
-def _projection(name):
-    return name.split(".")[0] in _schemata()
+def schema_of(name):
+    return name.split(".")[0]
+
+
+def given_by_a_component(path, name):
+    return schema_of(name).startswith("{") and not path.startswith("core/")
+
+
+def _projection(path, name):
+    return schema_of(name) in _schemata() or given_by_a_component(path, name)
 
 
 def test_the_components_declare_the_schemata_they_throw_away():
@@ -46,14 +54,23 @@ def test_every_table_names_the_schema_it_belongs_to():
     assert all("." in name or name.startswith("{") for _, name, _ in _tables())
 
 
-@pytest.mark.parametrize("path,name,unlogged", [case for case in _tables() if _projection(case[1])])
+@pytest.mark.parametrize("path,name,unlogged", [case for case in _tables() if _projection(case[0], case[1])])
 def test_a_projection_table_is_unlogged(path, name, unlogged):
     assert unlogged, \
         f"{name} in {path} lives in a schema that reset_schemata drops at every start, so it must be UNLOGGED"
 
 
-@pytest.mark.parametrize("path,name,unlogged", [case for case in _tables() if not _projection(case[1])])
+@pytest.mark.parametrize("path,name,unlogged", [case for case in _tables() if not _projection(case[0], case[1])])
 def test_a_table_that_outlives_a_restart_is_logged(path, name, unlogged):
     assert not unlogged, \
         f"{name} in {path} is not rebuilt from a topic at every start, so it must stay logged"
+
+
+def test_a_schema_given_by_a_component_is_a_projection():
+    assert [name for path, name, _ in _tables() if given_by_a_component(path, name)] == ["{self.schema}.edges",
+                                                                                         "{self.schema}.statuses"]
+
+
+def test_the_schemata_the_counting_tables_are_given_are_thrown_away():
+    assert {"person_account", "organization_account"} <= _schemata()
 

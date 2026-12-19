@@ -4,7 +4,7 @@
 from fastapi import FastAPI, Request
 from pytest import raises
 
-from profed.__main__ import _ProxyAuthMiddleware
+from profed.__main__ import ProxyAuthMiddleware
 from profed.components.client import api_client as mod
 from profed.components.client.api_client import ApiClient
 
@@ -49,7 +49,7 @@ def test_proxy_headers_only_on_the_local_transport():
 
 async def test_in_process_call_passes_the_proxy_middleware():
     app = FastAPI()
-    app.add_middleware(_ProxyAuthMiddleware, proxy_token="secret")
+    app.add_middleware(ProxyAuthMiddleware, proxy_token="secret")
 
     @app.get("/ping")
     async def ping():

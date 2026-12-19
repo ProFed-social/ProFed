@@ -15,14 +15,14 @@ from profed.http.signatures import generate_key_pair
 from profed.models.organization import edited_profile
 from profed.topics.organizations_topic import founding
 
-from . import profile, rights
+from . import profile, rights, start
 
 
 router = APIRouter()
 
 
-def init(config: dict) -> None:
-    return None
+async def init(config: dict) -> None:
+    await start.established()
 
 
 def username_of(claims: dict) -> str:
@@ -74,7 +74,7 @@ async def mine(claims: Annotated[dict, Depends(current_user)]) -> list[dict]:
 
 @router.get("/organizations/offers")
 async def offers(claims: Annotated[dict, Depends(current_user)]) -> list[dict]:
-    return [{"organization": summary(row, []), "offer": row["offer"]}
+    return [{"organization": summary(row, []), "offer": row["offer"], "initiator": row["initiator"]}
             for row in await (await storage.storage()).offers_for(username_of(claims))]
 
 
@@ -189,10 +189,12 @@ async def revoke(organization_id: str, user: str, role: str, claims: Annotated[d
 @router.post("/organizations/{organization_id}/transfer", status_code=202)
 async def offer(organization_id: str, request: Request, claims: Annotated[dict, Depends(current_user)]) -> dict:
     username = username_of(claims)
-    row = await permitted(username, await existing(organization_id), rights.ownership)
+    row = await permitted(username, await existing(organization_id), rights.disposal)
     recipient = str((await request.form()).get("to", "")).strip()
     offered = uuid4().hex
 
+    if row["handle"] == moderation_handle():
+        refused(422, "moderation_organization")
     if row["owner_user"] is None:
         refused(422, "suborganizations_move")
     if recipient == row["owner_user"]:
@@ -214,17 +216,20 @@ async def pending(organization_id: str) -> dict:
 @router.delete("/organizations/{organization_id}/transfer")
 async def withdraw(organization_id: str, claims: Annotated[dict, Depends(current_user)]):
     username = username_of(claims)
-    row = await permitted(username, await existing(organization_id), rights.ownership)
+    row = await permitted(username, await existing(organization_id), rights.disposal)
 
     await published("transfer_withdrawn", row["id"], {"by": username, "offer": (await pending(row["id"]))["offer"]})
     return accepted()
 
 
-async def answered(event_type: str, organization_id: str, username: str) -> Response:
+async def answered(event_type: str, organization_id: str, username: str, details: Callable[[dict], dict]) -> Response:
+    def payload(current: dict) -> dict:
+        return {"by": username, "offer": current["offer"], **details(current)}
+
     async def addressed(current: dict) -> Response:
         return (accepted()
                 if (current["recipient"] == username and
-                    await published(event_type, organization_id, {"by": username, "offer": current["offer"]})) else
+                    await published(event_type, organization_id, payload(current))) else
                 refused(404, "no_offer"))
 
     return await addressed(await pending((await existing(organization_id))["id"]))
@@ -232,18 +237,27 @@ async def answered(event_type: str, organization_id: str, username: str) -> Resp
 
 @router.post("/organizations/{organization_id}/transfer/accept")
 async def accept(organization_id: str, claims: Annotated[dict, Depends(current_user)]):
-    return await answered("transfer_accepted", organization_id, username_of(claims))
+    def initiated(current: dict) -> dict:
+        return {"initiator": current["initiator"]}
+
+    return await answered("transfer_accepted", organization_id, username_of(claims), initiated)
 
 
 @router.post("/organizations/{organization_id}/transfer/decline")
 async def decline(organization_id: str, claims: Annotated[dict, Depends(current_user)]):
-    return await answered("transfer_declined", organization_id, username_of(claims))
+    def plain(current: dict) -> dict:
+        return {}
+
+    return await answered("transfer_declined", organization_id, username_of(claims), plain)
 
 
 @router.delete("/organizations/{organization_id}")
 async def delete(organization_id: str, claims: Annotated[dict, Depends(current_user)]):
     username = username_of(claims)
-    row = await permitted(username, await existing(organization_id), rights.ownership)
+    row = await permitted(username, await existing(organization_id), rights.disposal)
+
+    if row["handle"] == moderation_handle():
+        refused(422, "moderation_organization")
 
     for below in await (await storage.storage()).subtree(row["id"]):
         await published("deleted", below, {"by": username})

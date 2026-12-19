@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from functools import cache
 import xml.etree.ElementTree as ElementTree
 
 import httpx
@@ -11,16 +12,19 @@ from profed.components.client import profile, templating
 from profed.components.client.templating import rfc822
 
 
-_ENV = templating.build_environment(templating.STANDARD_TEMPLATES, None)
+@cache
+def rendering():
+    return templating.build_environment(templating.standard_templates(), None)
+
+
 _DC_CREATOR = "{http://purl.org/dc/elements/1.1/}creator"
 
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _PROFED_FEDIVERSE = "{https://codeberg.org/ProFed/ns#}fediverse"
 
+
 def _resp(status_code, **kwargs):
-    return httpx.Response(status_code,
-                          request=httpx.Request("GET", "https://test.local/api"),
-                          **kwargs)
+    return httpx.Response(status_code, request=httpx.Request("GET", "https://test.local/api"), **kwargs)
 
 
 class _FakeClient:
@@ -37,7 +41,7 @@ class _FakeClient:
 
 def _app(monkeypatch, responses):
     monkeypatch.setattr(profile, "api_client", lambda: _FakeClient(responses))
-    monkeypatch.setattr(profile, "environment", lambda: _ENV)
+    monkeypatch.setattr(profile, "environment", rendering)
 
     app = FastAPI()
     app.include_router(profile.router)
@@ -170,8 +174,7 @@ async def test_dangerous_markup_does_not_reach_the_feed(monkeypatch):
 
 
 async def test_the_profile_page_advertises_its_feed(monkeypatch):
-    app = _app(monkeypatch, {"lookup": _resp(200, json=_account()),
-                             "statuses": _resp(200, json=_posts())})
+    app = _app(monkeypatch, {"lookup": _resp(200, json=_account()), "statuses": _resp(200, json=_posts())})
 
     body = (await _fetch(app, "/@alice")).text
 
@@ -194,8 +197,7 @@ async def test_the_channel_credits_the_account_as_creator_by_name(monkeypatch):
 
 async def test_an_account_with_an_avatar_exposes_a_channel_image(monkeypatch):
     account = {**_account(), "avatar": "https://example.test/avatar.png"}
-    app = _app(monkeypatch, {"lookup": _resp(200, json=account),
-                             "statuses": _resp(200, json=_posts())})
+    app = _app(monkeypatch, {"lookup": _resp(200, json=account), "statuses": _resp(200, json=_posts())})
 
     image = _channel((await _fetch(app, "/@alice/feed.xml")).text).find("image")
 
@@ -261,8 +263,7 @@ async def test_a_boost_is_attributed_to_the_original_author(monkeypatch):
 
 
 async def test_the_profile_head_advertises_the_fediverse_creator(monkeypatch):
-    app = _app(monkeypatch, {"lookup": _resp(200, json=_account()),
-                             "statuses": _resp(200, json=_posts())})
+    app = _app(monkeypatch, {"lookup": _resp(200, json=_account()), "statuses": _resp(200, json=_posts())})
 
     body = (await _fetch(app, "/@alice")).text
 
@@ -275,9 +276,7 @@ def _media_post(media):
 
 
 async def test_a_media_attachment_becomes_an_enclosure(monkeypatch):
-    post = _media_post([{"url": "https://example.test/m/1.jpg",
-                         "type": "image",
-                         "mime_type": "image/jpeg"}])
+    post = _media_post([{"url": "https://example.test/m/1.jpg", "type": "image", "mime_type": "image/jpeg"}])
 
     item = _channel((await _feed(monkeypatch, posts=[post])).text).find("item")
 

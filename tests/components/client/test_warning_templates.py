@@ -5,7 +5,7 @@ import pytest
 from bs4 import BeautifulSoup
 from unittest.mock import patch
 from profed.components.client import templating
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.components.client.templating import build_environment, standard_templates
 
 
 def an_image() -> dict:
@@ -40,7 +40,7 @@ def domain():
 
 
 def _environment():
-    return build_environment(STANDARD_TEMPLATES, None)
+    return build_environment(standard_templates(), None)
 
 
 def _status_soup(**overrides):

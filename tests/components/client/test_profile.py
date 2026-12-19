@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from functools import cache
 import logging
 
 import httpx
@@ -9,7 +10,9 @@ from fastapi import FastAPI
 from profed.components.client import profile, templating
 
 
-_ENV = templating.build_environment(templating.STANDARD_TEMPLATES, None)
+@cache
+def rendering():
+    return templating.build_environment(templating.standard_templates(), None)
 
 
 def _resp(status_code, **kwargs):
@@ -30,7 +33,7 @@ class _FakeClient:
 
 def _app(monkeypatch, responses):
     monkeypatch.setattr(profile, "api_client", lambda: _FakeClient(responses))
-    monkeypatch.setattr(profile, "environment", lambda: _ENV)
+    monkeypatch.setattr(profile, "environment", rendering)
 
     app = FastAPI()
     app.include_router(profile.router)
@@ -131,7 +134,7 @@ def test_status_fragment_author_block_is_optional():
                           "url": "https://remote.tld/@bob",
                           "avatar": None}}
 
-    template = _ENV.get_template("status.html")
+    template = rendering().get_template("status.html")
 
     assert "Bob" in template.render(status=status)
     shown = template.render(status=status, show_author=True)
@@ -150,7 +153,7 @@ def test_a_remote_author_links_to_the_local_profile():
                           "url": "https://remote.tld/@bob",
                           "avatar": None}}
 
-    shown = _ENV.get_template("status.html").render(status=status, show_author=True)
+    shown = rendering().get_template("status.html").render(status=status, show_author=True)
 
     assert 'href="https://example.com/@bob@remote.tld"' in shown
     assert 'href="https://remote.tld/@bob"' not in shown
@@ -164,7 +167,7 @@ def test_status_fragment_respond_button_carries_the_reply_target():
               "favourites_count": 0,
               "account": {"display_name": "Bob", "username": "bob"}}
 
-    out = _ENV.get_template("status.html").render(status=status, show_author=True)
+    out = rendering().get_template("status.html").render(status=status, show_author=True)
 
     assert "reply-trigger" in out
     assert 'data-reply-id="55"' in out
@@ -179,34 +182,34 @@ def test_the_reply_target_names_the_author_where_the_page_hides_the_author_line(
               "favourites_count": 0,
               "account": {"display_name": "Bob", "username": "bob"}}
 
-    out = _ENV.get_template("status.html").render(status=status, show_author=False)
+    out = rendering().get_template("status.html").render(status=status, show_author=False)
 
     assert 'data-reply-name="Bob"' in out
 
 
 def test_masthead_nav_when_logged_in():
-    out = _ENV.get_template("base.html").render(current_username="alice", login_url="/login?next=%2F%40alice")
+    out = rendering().get_template("base.html").render(current_username="alice", login_url="/login?next=%2F%40alice")
     assert '<a href="/@alice">My profile</a>' in out
     assert "/settings" in out and "/logout" in out
     assert ">Login</a>" not in out and "/login?next=" not in out
 
 
 def test_masthead_nav_when_logged_out():
-    out = _ENV.get_template("base.html").render(current_username=None, login_url="/login?next=%2F%40bob")
+    out = rendering().get_template("base.html").render(current_username=None, login_url="/login?next=%2F%40bob")
     assert '<a href="/login?next=%2F%40bob">Login</a>' in out
     assert "My profile" not in out
     assert "/settings" not in out and "/logout" not in out
 
 
 def test_a_narrow_screen_gets_a_menu_button_for_the_one_nav():
-    out = _ENV.get_template("base.html").render(current_username="alice", login_url="/login")
+    out = rendering().get_template("base.html").render(current_username="alice", login_url="/login")
 
     assert 'popovertarget="masthead-nav"' in out
     assert 'popover id="masthead-nav"' in out
     assert out.count('<a href="/@alice">My profile</a>') == 1
 
 
-_ENV.filters["sanitize"] = templating.sanitize_html
+rendering().filters["sanitize"] = templating.sanitize_html
 
 
 async def test_profile_render_sanitizes_malicious_note(monkeypatch):

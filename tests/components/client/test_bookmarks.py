@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from functools import cache
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -9,11 +10,13 @@ from fastapi import FastAPI
 from profed.components.client import auth, bookmarks, templating
 
 
-_ENV = templating.build_environment(templating.STANDARD_TEMPLATES, None)
+@cache
+def rendering():
+    return templating.build_environment(templating.standard_templates(), None)
 
 
 def _app(monkeypatch):
-    monkeypatch.setattr(bookmarks, "environment", lambda: _ENV)
+    monkeypatch.setattr(bookmarks, "environment", rendering)
     monkeypatch.setattr(templating, "domain", lambda: "test.local")
 
     app = FastAPI()

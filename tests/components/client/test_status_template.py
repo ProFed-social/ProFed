@@ -5,7 +5,7 @@ import mf2py
 import pytest
 from unittest.mock import patch
 from profed.components.client import templating
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.components.client.templating import build_environment, standard_templates
 
 
 STATUS = {"id": "1",
@@ -27,7 +27,7 @@ BOOSTER = {"url": "https://example.com/@bob", "acct": "bob", "display_name": "Bo
 
 
 def _render(status=STATUS, **context):
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     return environment.get_template("status.html").render(status=status, **context)
 
 

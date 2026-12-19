@@ -4,31 +4,44 @@
 import re
 from datetime import datetime, timezone
 from email.utils import format_datetime
+from functools import cache
 from pathlib import Path
 from typing import Optional
+
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, select_autoescape
 from markupsafe import escape
 
+from profed import emoji
 from profed.components.client.media import media_rows
 from profed.core.config import config
 from profed.identity import domain
 from profed.languages import supported
+from profed.models.mastodon import placeholder_avatar, placeholder_header
 from profed.sanitize import sanitize_html, strip_tags
-from profed import emoji
 
 
-STANDARD_TEMPLATES = Path(__file__).parent / "templates"
+def standard_templates() -> Path:
+    return Path(__file__).parent / "templates"
 
-BREAKS = re.compile(r"<br\s*/?>|</p\s*>", re.IGNORECASE)
 
-_instance = None
+@cache
+def breaks() -> re.Pattern:
+    return re.compile(r"<br\s*/?>|</p\s*>", re.IGNORECASE)
+
+
+def relative_steps() -> tuple[tuple[int, str, str, int], ...]:
+    return ((60, "a minute", "minutes", 1),
+            (24, "an hour", "hours", 60),
+            (7, "a day", "days", 1440),
+            (4, "a week", "weeks", 10080),
+            (12, "a month", "months", 43200))
 
 
 def build_loader(standard_dir, theme_dir):
-    return ChoiceLoader([FileSystemLoader(str(d))
-                         for d in ([theme_dir, standard_dir]
-                                   if theme_dir else
-                                   [standard_dir])])
+    return ChoiceLoader([FileSystemLoader(str(directory))
+                         for directory in ([theme_dir, standard_dir]
+                                           if theme_dir else
+                                           [standard_dir])])
 
 
 def rfc822(timestamp: str) -> str:
@@ -38,43 +51,37 @@ def rfc822(timestamp: str) -> str:
         return ""
 
 
-_RELATIVE_STEPS = ((60, "a minute", "minutes", 1),
-                   (24, "an hour", "hours", 60),
-                   (7, "a day", "days", 1440),
-                   (4, "a week", "weeks", 10080),
-                   (12, "a month", "months", 43200))
+def parsed_time(timestamp) -> Optional[datetime]:
+    def zoned(parsed: datetime) -> datetime:
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
-
-def _parsed(timestamp: str):
     try:
-        parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        return zoned(datetime.fromisoformat(timestamp.replace("Z", "+00:00")))
     except (AttributeError, TypeError, ValueError):
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
-def _phrase(count: int, singular: str, plural: str) -> str:
+def ago(count: int, singular: str, plural: str) -> str:
     return f"{singular} ago" if count == 1 else f"{count} {plural} ago"
 
 
 def relative_time(timestamp: str, now=None) -> str:
-    parsed = _parsed(timestamp)
-    if parsed is None:
-        return ""
+    def phrased(minutes: int) -> str:
+        return ("just now" if minutes < 1 else
+                next((ago(minutes // factor, singular, plural)
+                      for limit, singular, plural, factor in relative_steps()
+                      if minutes // factor < limit),
+                     ago(minutes // 525600, "a year", "years")))
 
-    minutes = int(((now or datetime.now(timezone.utc)) - parsed).total_seconds() // 60)
-    if minutes < 1:
-        return "just now"
+    def since(parsed: datetime) -> int:
+        return int(((now or datetime.now(timezone.utc)) - parsed).total_seconds() // 60)
 
-    for limit, singular, plural, factor in _RELATIVE_STEPS:
-        if minutes // factor < limit:
-            return _phrase(minutes // factor, singular, plural)
-
-    return _phrase(minutes // 525600, "a year", "years")
+    parsed = parsed_time(timestamp)
+    return phrased(since(parsed)) if parsed is not None else ""
 
 
 def local_minutes(timestamp: str) -> str:
-    parsed = _parsed(timestamp)
+    parsed = parsed_time(timestamp)
     return parsed.strftime("%Y-%m-%d %H:%M") if parsed else ""
 
 
@@ -84,13 +91,13 @@ def profile_href(account) -> str:
 
 
 def status_href(status) -> str:
-    id = (status or {}).get("id")
-    return f"https://{domain()}/statuses/{id}" if id else (status or {}).get("url", "")
+    status_id = (status or {}).get("id")
+    return f"https://{domain()}/statuses/{status_id}" if status_id else (status or {}).get("url", "")
 
 
 def focus_href(status) -> str:
-    id = (status or {}).get("id")
-    return f"{status_href(status)}#status-{id}" if id else status_href(status)
+    status_id = (status or {}).get("id")
+    return f"{status_href(status)}#status-{status_id}" if status_id else status_href(status)
 
 
 def link_field(value: str) -> str:
@@ -100,14 +107,12 @@ def link_field(value: str) -> str:
 
 
 def excerpt(html: Optional[str], length: int = 120) -> str:
-    text = " ".join((strip_tags(BREAKS.sub(" ", html or "")) or "").split())
+    def shortened(text: str) -> str:
+        cut = text.rfind(" ", 0, length + 1)
+        return text[:cut if cut > 0 else length].rstrip() + "\u2026"
 
-    if len(text) <= length:
-        return text
-
-    cut = text.rfind(" ", 0, length + 1)
-
-    return text[:cut if cut > 0 else length].rstrip() + "\u2026"
+    text = " ".join((strip_tags(breaks().sub(" ", html or "")) or "").split())
+    return text if len(text) <= length else shortened(text)
 
 
 def breakdown_title(status) -> str:
@@ -116,36 +121,35 @@ def breakdown_title(status) -> str:
                      for entry in reactions.get("emoji_reactions", [])) or "React"
 
 
+def is_picture(url: Optional[str]) -> bool:
+    return bool(url) and url not in (placeholder_avatar(), placeholder_header())
+
+
 def build_environment(standard_dir, theme_dir):
-    environment = Environment(loader=build_loader(standard_dir, theme_dir),
-                              autoescape=select_autoescape(["html", "xml"]))
-    environment.filters.update(sanitize=sanitize_html,
-                               link_field=link_field,
-                               excerpt=excerpt,
-                               profile_href=profile_href,
-                               status_href=status_href,
-                               focus_href=focus_href,
-                               rfc822=rfc822,
-                               relative_time=relative_time,
-                               local_minutes=local_minutes)
-    environment.globals.update(media_rows=media_rows,
-                               breakdown_title=breakdown_title,
-                               emoji_tones=emoji.tones,
-                               emoji_toned=emoji.toned,
-                               supported_languages=lambda: sorted(supported()))
-    return environment
+    built = Environment(loader=build_loader(standard_dir, theme_dir), autoescape=select_autoescape(["html", "xml"]))
+    built.filters.update(sanitize=sanitize_html,
+                         link_field=link_field,
+                         excerpt=excerpt,
+                         profile_href=profile_href,
+                         status_href=status_href,
+                         focus_href=focus_href,
+                         rfc822=rfc822,
+                         relative_time=relative_time,
+                         local_minutes=local_minutes)
+    built.tests.update(picture=is_picture)
+    built.globals.update(media_rows=media_rows,
+                         breakdown_title=breakdown_title,
+                         emoji_tones=emoji.tones,
+                         emoji_toned=emoji.toned,
+                         supported_languages=lambda: sorted(supported()))
+    return built
 
 
-def environment():
-    global _instance
-
-    if _instance is None:
-        _instance = build_environment(STANDARD_TEMPLATES, config().get("client", {}).get("theme_dir"))
-
-    return _instance
+@cache
+def environment() -> Environment:
+    return build_environment(standard_templates(), config().get("client", {}).get("theme_dir"))
 
 
-def _reset_environment():
-    global _instance
-    _instance = None
+def reset_environment() -> None:
+    environment.cache_clear()
 

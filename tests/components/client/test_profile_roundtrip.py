@@ -3,7 +3,7 @@
 
 import mf2py
 import pytest
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.components.client.templating import build_environment, standard_templates
 from profed.components.profile_importer.normalizer import normalize_mf2_to_profile
 
 
@@ -40,7 +40,7 @@ ACCOUNT = {"username": "alice",
 
 
 def _parse(account):
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     html = environment.get_template("profile.html").render(account=account,
                                                            statuses=[],
                                                            handle="alice",

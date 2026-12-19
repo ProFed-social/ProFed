@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.components.client.templating import build_environment, standard_templates
 
 
 def _image(name, description=None, preview=None):
@@ -66,7 +66,7 @@ def a_domain(monkeypatch):
 
 
 def _render(attachments, **context):
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     return environment.get_template("status.html").render(status=_status(attachments), **context)
 
 
@@ -225,7 +225,7 @@ def test_an_image_opens_unscaled_in_the_same_viewer():
 
 
 def test_every_page_carries_one_viewer_for_all_three_kinds():
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     rendered = environment.get_template("base.html").render(current_username="alice")
 
     assert rendered.count("data-media-viewer") == 2
@@ -237,15 +237,16 @@ def test_every_page_carries_one_viewer_for_all_three_kinds():
 def test_the_home_timeline_shows_images_too():
     part = dict(_status([_image("a")]), id="1", created_at="2026-01-01T10:00:00.000Z")
     block = {"parts": [part], "booster": None, "boosted": [], "cursor": "1"}
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
 
     assert "media-grid" in environment.get_template("block.html").module.timeline_block(block)
 
 
 def test_a_chat_message_shows_images_too():
     message = dict(_status([_image("a")]), id="1")
-    environment = build_environment(STANDARD_TEMPLATES, None)
-    rendered = environment.get_template("conversation_messages_page.html").render(messages=[message], conversation_id="1")
+    environment = build_environment(standard_templates(), None)
+    rendered = environment.get_template("conversation_messages_page.html").render(messages=[message],
+                                                                                  conversation_id="1")
 
     assert "media-grid" in rendered
 

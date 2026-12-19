@@ -11,7 +11,7 @@
     <atom:link href="{{ feed_url }}" rel="self" type="application/rss+xml"/>
     <dc:creator>{{ account.display_name or account.username }}</dc:creator>
     <generator>ProFed</generator>
-    {% if account.avatar %}
+    {% if account.avatar is picture %}
     <image>
       <url>{{ account.avatar }}</url>
       <title>{{ account.display_name or account.username }} (@{{ account.acct }})</title>

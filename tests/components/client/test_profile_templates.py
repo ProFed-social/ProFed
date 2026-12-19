@@ -4,7 +4,7 @@
 import pytest
 from bs4 import BeautifulSoup
 
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.components.client.templating import build_environment, standard_templates
 
 
 @pytest.fixture(autouse=True)
@@ -27,7 +27,7 @@ def account(**changes):
 
 def profile(**context):
     def template():
-        return build_environment(STANDARD_TEMPLATES, None).get_template("profile.html")
+        return build_environment(standard_templates(), None).get_template("profile.html")
     return BeautifulSoup(template().render(statuses=[], handle="alice", **context), "html.parser")
 
 

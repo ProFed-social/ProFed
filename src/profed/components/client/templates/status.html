@@ -186,12 +186,12 @@
     {% if show_author %}
     <a class="p-author h-card author" rel="author" href="{{ s.account | profile_href }}">
       <span class="avatar-wrap">
-        {% if s.account.avatar %}
+        {% if s.account.avatar is picture %}
         <img class="u-photo avatar" src="{{ s.account.avatar }}" alt="">
         {% else %}
         <span class="avatar avatar-fallback">{{ (s.account.display_name or s.account.username)[:2] | upper }}</span>
         {% endif %}
-        {% if booster and booster.avatar %}
+        {% if booster and booster.avatar is picture %}
         <img class="booster-badge" src="{{ booster.avatar }}" alt="" title="{{ booster.display_name or booster.username }}">
         {% endif %}
       </span>

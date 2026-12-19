@@ -14,15 +14,19 @@ Everything needed is in `deploy/docker/`.
   it afterwards**.
 - An OpenID Connect provider for logins. ProFed does not manage passwords; accounts come from
   your provider. A Nextcloud instance works and is what the reference installation uses.
-- **A profile page of your own, marked up with microformats2.** This is currently the only way
-  to get a profile into an instance — see [Your profile](#your-profile). Have its URL ready
-  before the first start.
+- An account named `admin` at that provider, for the instance's administrator — see
+  [The administrator account](#the-administrator-account).
+- Optionally, **a profile page of your own, marked up with microformats2**, from which ProFed
+  imports your profile — see [Your profile](#your-profile). Without one, you write your profile
+  in the web client after the first login.
 
 ## Your profile
 
-ProFed has no profile editor yet. The `profile_importer` component fetches an HTML page of
-yours, reads the microformats2 markup in it and builds your profile from that. A complete
-working example, which the reference installation uses, is at
+You can write your profile in the web client: *Edit profile* in the menu, or the link on your
+own profile page. A new account lands there after its first login. Alternatively, the
+`profile_importer` component fetches an HTML page of yours, reads the microformats2 markup in it
+and builds your profile from that. A complete working example, which the reference installation
+uses, is at
 
     https://www.okunah.de/profed_profile/
 
@@ -155,6 +159,43 @@ starting up.
 
 The running instance picks the profile up from the bus by itself; there is no need to restart
 it.
+
+## The administrator account
+
+Every instance has an administrator account. Its name is `[profed] admin_username`, `admin`
+unless you set it otherwise — in a configuration file, or as `PROFED_PROFED__ADMIN_USERNAME` in
+the environment of the `profed` service (see [Configuration](#configuration)).
+
+**Create this account at your OpenID Connect provider as part of the installation**, like any
+other account, with a password of its own. ProFed creates the matching profile on its first
+start: the display name `<your domain> ProFed Administrator`, the note
+`Administrator account at <your domain>` and a field with the instance's address. Change it in
+the web client like any other profile.
+
+**Do not use it as your own account.** Log in with it only to administrate the instance. It is
+the owner of the moderation organization `@mod_@<your domain>`, so it moderates, and every
+version of ProFed may give it more rights.
+
+On every start ProFed
+
+1. creates the administrator account if it does not exist,
+2. founds `mod_` if it does not exist,
+3. makes the administrator the owner of `mod_` if it is not.
+
+Changing `admin_username` and restarting therefore hands the instance over: the new
+administrator owns `mod_` from then on, and the old account stays as an ordinary account.
+`mod_` itself cannot be deleted or given away.
+
+The owner and the members of `mod_` are the moderators. They may delete any organization and
+offer any top-level organization to a new owner, who has to accept. Managers of `mod_` keep the
+list of moderators without moderating themselves, as managers do in every organization.
+
+Until the web client has screens for organizations, appoint moderators through the API with an
+access token of the administrator. Look up the id of `mod_`, then add a member:
+
+    curl -s -H "Authorization: Bearer <token>" https://<your domain>/api/profed/organizations
+    curl -s -X PUT -H "Authorization: Bearer <token>" \
+         https://<your domain>/api/profed/organizations/<id of mod_>/roles/<username>/member
 
 ## Keeping the profile up to date
 

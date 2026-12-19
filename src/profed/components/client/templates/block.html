@@ -10,7 +10,7 @@
   <header class="status-head">
     <a class="p-author h-card author" rel="author" href="{{ head.account | profile_href }}">
       <span class="avatar-wrap">
-        {% if head.account.avatar %}
+        {% if head.account.avatar is picture %}
         <img class="u-photo avatar" src="{{ head.account.avatar }}" alt="">
         {% else %}
         <span class="avatar avatar-fallback">{{ (head.account.display_name or head.account.username)[:2] | upper }}</span>

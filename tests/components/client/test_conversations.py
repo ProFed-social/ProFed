@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from functools import cache
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -9,11 +10,13 @@ from fastapi import FastAPI
 from profed.components.client import auth, conversations, posting, templating
 
 
-_ENV = templating.build_environment(templating.STANDARD_TEMPLATES, None)
+@cache
+def rendering():
+    return templating.build_environment(templating.standard_templates(), None)
 
 
 def _app(monkeypatch):
-    monkeypatch.setattr(conversations, "environment", lambda: _ENV)
+    monkeypatch.setattr(conversations, "environment", rendering)
 
     app = FastAPI()
     app.include_router(conversations.router)
@@ -49,14 +52,14 @@ def _login(monkeypatch, username="christof", token="tok"):
     monkeypatch.setattr(auth, "current_user_optional", AsyncMock(return_value=session))
 
 
-def _status(id="1",
+def _status(status_id="1",
             content="hello",
             created_at="2026-07-15T10:00:00Z",
             acct="bob@remote.example",
             username="bob",
             display_name="Bob",
             account_url=None):
-    return {"id": id,
+    return {"id": status_id,
             "content": f"<p>{content}</p>",
             "created_at": created_at,
             "reblogs_count": 0,
@@ -64,8 +67,8 @@ def _status(id="1",
             "visibility": "direct",
             "in_reply_to_id": None,
             "reblog": None,
-            "uri": f"https://remote.example/{id}",
-            "url": f"https://remote.example/{id}",
+            "uri": f"https://remote.example/{status_id}",
+            "url": f"https://remote.example/{status_id}",
             "account": {"url": account_url or f"https://remote.example/@{username}",
                         "acct": acct,
                         "username": username,
@@ -167,8 +170,7 @@ async def test_conversation_marks_the_logged_in_users_own_messages(monkeypatch):
 
 async def test_conversation_groups_consecutive_messages_of_one_author(monkeypatch):
     _login(monkeypatch)
-    messages = [_status("10", "first", "2026-07-15T10:00:00Z"),
-                _status("11", "second", "2026-07-15T10:05:00Z")]
+    messages = [_status("10", "first", "2026-07-15T10:00:00Z"), _status("11", "second", "2026-07-15T10:05:00Z")]
     _api(monkeypatch, [_conversation()], messages=messages)
 
     body = (await _fetch(_app(monkeypatch), "/conversations/42")).text
@@ -219,8 +221,8 @@ async def test_conversation_list_shows_an_avatar_collage_with_overflow_chip(monk
         assert name in body
 
 
-def _reply_msg(id, url, content, in_reply_to_id=None, reply_to=None):
-    return {"id": id,
+def _reply_msg(status_id, url, content, in_reply_to_id=None, reply_to=None):
+    return {"id": status_id,
             "account": {"acct": url.rsplit("/", 1)[-1], "username": url.rsplit("/", 1)[-1],
                         "display_name": url.rsplit("/", 1)[-1].title(), "url": url},
             "content": f"<p>{content}</p>",
@@ -265,8 +267,7 @@ async def test_conversation_reply_targets_an_explicit_message(monkeypatch):
                         lambda: Mock(post=AsyncMock(side_effect=post),
                                      get=AsyncMock(return_value=_resp(200, []))))
 
-    await _post(_app(monkeypatch), "/conversations/42/reply",
-                {"status": "hi", "in_reply_to_id": "7"})
+    await _post(_app(monkeypatch), "/conversations/42/reply", {"status": "hi", "in_reply_to_id": "7"})
 
     assert posted["json"]["in_reply_to_id"] == "7"
 
@@ -339,8 +340,7 @@ async def test_the_chat_reaction_button_uses_the_message_styling(monkeypatch):
 
 async def test_an_own_chat_reaction_replaces_the_heart(monkeypatch):
     _login(monkeypatch)
-    message = {**_status("11", "hi"),
-               "pleroma": {"emoji_reactions": [{"name": "🎉", "count": 1, "me": True}]}}
+    message = {**_status("11", "hi"), "pleroma": {"emoji_reactions": [{"name": "🎉", "count": 1, "me": True}]}}
     _api(monkeypatch, [_conversation()], messages=[message])
 
     body = (await _fetch(_app(monkeypatch), "/conversations/42")).text
@@ -365,8 +365,7 @@ async def test_a_chat_message_shows_its_reactions_as_a_breakdown(monkeypatch):
 
 async def test_an_own_chat_reaction_is_marked_in_the_breakdown(monkeypatch):
     _login(monkeypatch)
-    message = {**_status("11", "hi"),
-               "pleroma": {"emoji_reactions": [{"name": "🐶", "count": 1, "me": True}]}}
+    message = {**_status("11", "hi"), "pleroma": {"emoji_reactions": [{"name": "🐶", "count": 1, "me": True}]}}
     _api(monkeypatch, [_conversation()], messages=[message])
 
     body = (await _fetch(_app(monkeypatch), "/conversations/42")).text
@@ -481,8 +480,7 @@ def _sending(monkeypatch, uploads=()):
                 if len(posted) <= len(uploads) else
                 _resp(200, _status("99")))
 
-    _serving(monkeypatch, Mock(post=AsyncMock(side_effect=post),
-                               get=AsyncMock(return_value=_resp(200, []))))
+    _serving(monkeypatch, Mock(post=AsyncMock(side_effect=post), get=AsyncMock(return_value=_resp(200, []))))
 
     return posted
 
@@ -497,7 +495,8 @@ async def test_a_chat_message_can_carry_an_image_with_its_alt_text(monkeypatch):
     _login(monkeypatch)
     posted = _sending(monkeypatch, uploads=["m1"])
 
-    await _post_multipart(_app(monkeypatch), "/conversations/42/reply",
+    await _post_multipart(_app(monkeypatch),
+                          "/conversations/42/reply",
                           {"status": "schau mal", "media_descriptions": "Ein Diagramm"},
                           {"media": ("a.png", b"a", "image/png")})
 
@@ -548,7 +547,8 @@ async def test_the_empty_file_part_a_browser_sends_does_not_break_a_chat_message
     _login(monkeypatch)
     posted = _sending(monkeypatch)
 
-    response = await _post_multipart(_app(monkeypatch), "/conversations/42/reply",
+    response = await _post_multipart(_app(monkeypatch),
+                                     "/conversations/42/reply",
                                      {"status": "hi", "in_reply_to_id": "", "spoiler_text": "", "language": ""},
                                      {"media": ("", b"", "application/octet-stream")})
 

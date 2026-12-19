@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from functools import cache
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -9,11 +10,13 @@ from fastapi import FastAPI
 from profed.components.client import auth, home, templating
 
 
-_ENV = templating.build_environment(templating.STANDARD_TEMPLATES, None)
+@cache
+def rendering():
+    return templating.build_environment(templating.standard_templates(), None)
 
 
 def _app(monkeypatch):
-    monkeypatch.setattr(home, "environment", lambda: _ENV)
+    monkeypatch.setattr(home, "environment", rendering)
 
     app = FastAPI()
     app.include_router(home.router)
@@ -134,10 +137,7 @@ async def test_home_does_not_touch_the_api_for_an_anonymous_visitor(monkeypatch)
 async def test_home_targets_the_single_thread_part_when_deleting(monkeypatch):
     _login(monkeypatch)
     mine = _status("my own post", acct="christof@test.local")
-    block = {"parts": [mine, {**mine, "id": "2", "content": "and more"}],
-             "booster": None,
-             "boosted": [],
-             "cursor": "1"}
+    block = {"parts": [mine, {**mine, "id": "2", "content": "and more"}], "booster": None, "boosted": [], "cursor": "1"}
     monkeypatch.setattr(home, "api_client", lambda: Mock(get=AsyncMock(return_value=_resp(200, [block]))))
 
     body = (await _fetch(_app(monkeypatch), "/")).text

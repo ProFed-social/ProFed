@@ -2,20 +2,19 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from typing import Annotated
+
 from fastapi import APIRouter, Depends
 
-from profed.identity import actor_url_from_username
 from profed.components.api.c2s.shared.auth import current_user
 from profed.components.api.c2s.shared.statuses import as_objects
+from profed.identity import actor_url_from_username
 
 
 router = APIRouter()
-active = False
 
 
-def init(config: dict) -> None:
-    global active
-    active = True
+async def init(config: dict) -> None:
+    return None
 
 
 @router.get("/reactions/history")

@@ -22,7 +22,8 @@ class OrganizationsStorage(BaseStorage):
         await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.organization_offers
                                   (organization TEXT PRIMARY KEY,
                                    offer TEXT NOT NULL,
-                                   recipient TEXT NOT NULL)""")
+                                   recipient TEXT NOT NULL,
+                                   initiator TEXT NOT NULL)""")
 
     async def founded(self, organization: str, handle: str, owner: dict, profile: dict) -> None:
         await self.execute("""INSERT INTO
@@ -69,18 +70,20 @@ class OrganizationsStorage(BaseStorage):
                            username,
                            role)
 
-    async def offered(self, organization: str, offer: str, recipient: str) -> None:
+    async def offered(self, organization: str, offer: str, recipient: str, initiator: str) -> None:
         await self.execute("""INSERT INTO
                                   api.organization_offers
-                                      (organization, offer, recipient)
+                                      (organization, offer, recipient, initiator)
                               VALUES
-                                  ($1, $2, $3)
+                                  ($1, $2, $3, $4)
                               ON CONFLICT (organization) DO UPDATE
                                   SET offer = EXCLUDED.offer,
-                                      recipient = EXCLUDED.recipient""",
+                                      recipient = EXCLUDED.recipient,
+                                      initiator = EXCLUDED.initiator""",
                            organization,
                            offer,
-                           recipient)
+                           recipient,
+                           initiator)
 
     async def closed(self, organization: str, offer: str) -> None:
         await self.execute("""DELETE FROM
@@ -106,6 +109,17 @@ class OrganizationsStorage(BaseStorage):
                            organization,
                            offer)
         await self.closed(organization, offer)
+
+    async def configured(self, organization: str, admin: str) -> None:
+        await self.execute("""UPDATE
+                                  api.organizations
+                              SET
+                                  owner_user = $2,
+                                  owner_organization = NULL
+                              WHERE
+                                  id = $1""",
+                           organization,
+                           admin)
 
     async def deleted(self, organization: str) -> None:
         await self.execute("""DELETE FROM
@@ -136,6 +150,19 @@ class OrganizationsStorage(BaseStorage):
                                        WHERE
                                            id = $1""",
                                     organization)
+
+    async def by_handle(self, handle: str) -> Optional[dict]:
+        return await self.fetch_one("""SELECT
+                                           id,
+                                           handle,
+                                           owner_user,
+                                           owner_organization,
+                                           profile
+                                       FROM
+                                           api.organizations
+                                       WHERE
+                                           handle = $1""",
+                                    handle)
 
     async def roles_in(self, username: str, organization: str) -> set[str]:
         return {row["role"]
@@ -187,7 +214,8 @@ class OrganizationsStorage(BaseStorage):
     async def offer(self, organization: str) -> Optional[dict]:
         return await self.fetch_one("""SELECT
                                            offer,
-                                           recipient
+                                           recipient,
+                                           initiator
                                        FROM
                                            api.organization_offers
                                        WHERE
@@ -199,7 +227,8 @@ class OrganizationsStorage(BaseStorage):
                                            o.id,
                                            o.handle,
                                            o.profile,
-                                           t.offer
+                                           t.offer,
+                                           t.initiator
                                        FROM
                                            api.organization_offers AS t
                                            JOIN api.organizations AS o ON o.id = t.organization

@@ -1,7 +1,7 @@
 <div class="{% if nested_in_resume %}p-contact {% endif %}h-card profile-card">
-  {% if account.header %}<img class="header" src="{{ account.header }}" alt="">{% endif %}
+  {% if account.header is picture %}<img class="header" src="{{ account.header }}" alt="">{% endif %}
   <header class="profile-head">
-    {% if account.avatar %}
+    {% if account.avatar is picture %}
     <img class="u-photo avatar" src="{{ account.avatar }}" alt="">
     {% else %}
     <div class="avatar avatar-fallback">{{ (account.display_name or account.username)[:2] | upper }}</div>

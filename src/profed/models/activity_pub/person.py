@@ -3,21 +3,21 @@
 
 from typing import ClassVar
 
-from profed.identity import actor_url_from_username, profile_url_from_username
 from profed.core.media_storage import media_storage
+from profed.identity import actor_url_from_username, profile_url_from_username
 from profed.models.resume import Resume
 from profed.models.user_profile import UserProfile
 
 from .actor import Actor
 
 
-def _property_values(fields) -> list[dict]:
+def property_values(fields) -> list[dict]:
     return [{"type": "PropertyValue", "name": field["name"], "value": field["value"]}
             for field in fields
             if isinstance(field, dict) and field.get("name") and field.get("value")]
 
 
-def _image_object(ref, variant):
+def image_object(ref, variant):
     return ({"type": "Image",
              "url": media_storage().url_for(ref.media_id,
                                             (variant
@@ -61,7 +61,7 @@ class Person(Actor):
                    name=profile.name,
                    summary=profile.summary,
                    resume=profile.resume,
-                   attachment=_property_values(profile.fields) or None,
+                   attachment=property_values(profile.fields) or None,
                    inbox=f"{actor_url}/inbox",
                    outbox=f"{actor_url}/outbox",
                    followers=f"{actor_url}/followers",
@@ -71,8 +71,8 @@ class Person(Actor):
                                "type": "Key",
                                "owner": actor_url,
                                "publicKeyPem": profile.public_key_pem}),
-                   icon=_image_object(profile.avatar, "large"),
-                   image=_image_object(profile.header, "wide"),
+                   icon=image_object(profile.avatar, "large"),
+                   image=image_object(profile.header, "wide"),
                    published=published,
                    manuallyApprovesFollowers=profile.locked or None,
                    discoverable=profile.discoverable)

@@ -6,15 +6,15 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.components.client.templating import build_environment, standard_templates
 
 STYLE_CSS = Path(__file__).parents[3] / "src/profed/components/client/static/style.css"
 
 
-def _status(id, content, acct="bob@remote.example"):
-    return {"id": id,
-            "uri": f"https://remote.example/notes/{id}",
-            "url": f"https://remote.example/notes/{id}",
+def _status(status_id, content, acct="bob@remote.example"):
+    return {"id": status_id,
+            "uri": f"https://remote.example/notes/{status_id}",
+            "url": f"https://remote.example/notes/{status_id}",
             "created_at": "2026-12-11T10:00:00+00:00",
             "content": content,
             "visibility": "public",
@@ -26,8 +26,8 @@ def _status(id, content, acct="bob@remote.example"):
             "account": {"acct": acct, "username": acct.split("@")[0], "display_name": "", "avatar": None}}
 
 
-def _boost(id, shared, acct="dora@remote.example"):
-    return {**_status(id, "", acct=acct), "reblog": shared}
+def _boost(status_id, shared, acct="dora@remote.example"):
+    return {**_status(status_id, "", acct=acct), "reblog": shared}
 
 
 def _block(changes, more=0):
@@ -40,7 +40,7 @@ def a_domain(monkeypatch):
 
 
 def _rendered(changes, more=0):
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     return environment.from_string('{% from "block.html" import timeline_block %}'
                                    "{{ timeline_block(block) }}").render(block=_block(changes, more))
 

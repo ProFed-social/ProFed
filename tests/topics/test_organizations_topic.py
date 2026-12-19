@@ -29,6 +29,7 @@ def test_the_topic_declares_its_verbs():
                               "transfer_withdrawn",
                               "transfer_declined",
                               "transfer_accepted",
+                              "admin_configured",
                               "deleted"}
 
 
@@ -135,9 +136,31 @@ def test_a_transfer_to_an_organization_is_not_offered_yet():
                                                              "to": {"organization": "4f1c"}}) is None
 
 
-@pytest.mark.parametrize("verb", ["transfer_withdrawn", "transfer_declined", "transfer_accepted"])
+@pytest.mark.parametrize("verb", ["transfer_withdrawn", "transfer_declined"])
 def test_a_transfer_is_closed_by_naming_its_offer(verb):
     assert validate_organizations_event(verb, {"by": "bob", "offer": "o1"}) == {"by": "bob", "offer": "o1"}
+
+
+def test_an_accepted_transfer_names_who_started_it():
+    payload = {"by": "bob", "offer": "o1", "initiator": "mia"}
+
+    assert validate_organizations_event("transfer_accepted", payload) == payload
+
+
+@pytest.mark.parametrize("initiator", [None, ""])
+def test_an_acceptance_without_initiator_is_dropped(initiator):
+    payload = {"by": "bob", "offer": "o1", **({"initiator": initiator} if initiator is not None else {})}
+
+    assert validate_organizations_event("transfer_accepted", payload) is None
+
+
+def test_the_configured_admin_takes_over():
+    assert validate_organizations_event("admin_configured", {"admin": "root"}) == {"admin": "root"}
+
+
+@pytest.mark.parametrize("payload", [{}, {"admin": ""}, {"admin": "root", "by": "root"}])
+def test_a_malformed_admin_configuration_is_dropped(payload):
+    assert validate_organizations_event("admin_configured", payload) is None
 
 
 def test_a_closing_without_offer_is_dropped():
@@ -152,7 +175,7 @@ def test_a_deletion_names_who_deleted():
                                            ("profile_edited", {"by": "", "profile": {"slogan": "x"}}),
                                            ("role_granted", {"by": "", "user": "bob", "role": "member"}),
                                            ("transfer_offered", {"by": "", "offer": "o1", "to": {"user": "bob"}}),
-                                           ("transfer_accepted", {"by": "", "offer": "o1"}),
+                                           ("transfer_accepted", {"by": "", "offer": "o1", "initiator": "alice"}),
                                            ("deleted", {"by": ""})])
 def test_every_event_says_who_acted(verb, payload):
     assert validate_organizations_event(verb, payload) is None

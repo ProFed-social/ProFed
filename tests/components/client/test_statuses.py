@@ -9,12 +9,12 @@ from fastapi import FastAPI
 import pytest
 
 from profed.components.client import auth, statuses
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.components.client.templating import build_environment, standard_templates
 
 
 @pytest.fixture(autouse=True)
 def templates(monkeypatch):
-    environment = build_environment(STANDARD_TEMPLATES, None)
+    environment = build_environment(standard_templates(), None)
     monkeypatch.setattr(statuses, "environment", lambda: environment)
 
 

@@ -12,7 +12,6 @@ from starlette.testclient import TestClient
 from profed.components import client
 from profed.components.client import auth, errors, templating
 from profed.components.client.errors import ClientError, ClientRoute
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
 from profed.core.readiness import NotReady
 
 
@@ -25,9 +24,9 @@ CLIENT_CFG = {"client": {"client_id": "cid",
 
 @pytest.fixture(autouse=True)
 def templates():
-    templating._instance = build_environment(STANDARD_TEMPLATES, None)
+    templating.reset_environment()
     yield
-    templating._reset_environment()
+    templating.reset_environment()
 
 
 def _app():

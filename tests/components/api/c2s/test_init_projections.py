@@ -4,6 +4,7 @@
 from unittest.mock import AsyncMock, Mock
 
 from profed.components.api import c2s
+from profed.components.api.c2s.profed.organizations import start
 
 
 def recorded_initializers(monkeypatch):
@@ -22,6 +23,7 @@ def recorded_initializers(monkeypatch):
     monkeypatch.setattr(c2s.oauth, "init_tokens", AsyncMock(side_effect=lambda: awaited.append("c2s_oauth_tokens")))
     monkeypatch.setattr(c2s.v1, "init", AsyncMock())
     monkeypatch.setattr(c2s.v2, "init", AsyncMock())
+    monkeypatch.setattr(start, "established", AsyncMock(side_effect=lambda: awaited.append("moderation")))
 
     return awaited
 
@@ -154,4 +156,20 @@ async def test_without_the_organizations_router_there_is_no_organizations_projec
 
     assert "c2s_organizations" not in awaited
     assert "c2s_actor" in awaited
+
+
+async def test_the_moderation_is_set_up_after_the_organizations_are_known(monkeypatch):
+    awaited = recorded_initializers(monkeypatch)
+    await c2s.init({}, everything_but("profed_organizations"))
+
+    assert awaited[-1] == "moderation"
+    assert awaited.index("c2s_organizations") < awaited.index("moderation")
+    assert awaited.index("c2s_actor") < awaited.index("moderation")
+
+
+async def test_without_the_organizations_router_there_is_no_moderation(monkeypatch):
+    awaited = recorded_initializers(monkeypatch)
+    await c2s.init({}, everything_but("v1_accounts"))
+
+    assert "moderation" not in awaited
 

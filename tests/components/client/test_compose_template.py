@@ -1,24 +1,27 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from functools import cache
 import re
 
-from profed.components.client.templating import STANDARD_TEMPLATES, build_environment
+from profed.components.client.templating import build_environment, standard_templates
 
 
-_ENV = build_environment(STANDARD_TEMPLATES, None)
+@cache
+def rendering():
+    return build_environment(standard_templates(), None)
 
 
 def _page(**context):
-    return _ENV.get_template("home.html").render(blocks=[], **context)
+    return rendering().get_template("home.html").render(blocks=[], **context)
 
 
 def _editor(**context):
-    return _ENV.get_template("compose.html").render(**context)
+    return rendering().get_template("compose.html").render(**context)
 
 
 def _chat(**context):
-    return _ENV.get_template("conversation.html").render(active_id="42", messages=[], following=None, **context)
+    return rendering().get_template("conversation.html").render(active_id="42", messages=[], following=None, **context)
 
 
 def test_a_logged_in_visitor_gets_a_button_to_start_a_post():
@@ -109,7 +112,7 @@ def test_the_editor_renders_even_without_posting_defaults():
 
 
 def test_the_editor_sits_in_the_layout_so_every_page_has_it():
-    assert "compose-dialog" in _ENV.get_template("base.html").render(current_username="alice")
+    assert "compose-dialog" in rendering().get_template("base.html").render(current_username="alice")
 
 
 def test_the_chat_editor_offers_to_unfold_itself():

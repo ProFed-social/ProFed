@@ -75,7 +75,17 @@ class TransferClosed(Acted):
     offer: str = Field(min_length=1)
 
 
-def payloads() -> dict[str, type[Acted]]:
+class TransferAccepted(TransferClosed):
+    initiator: str = Field(min_length=1)
+
+
+class AdminConfigured(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    admin: str = Field(min_length=1)
+
+
+def payloads() -> dict[str, type[BaseModel]]:
     return {"founded": Founded,
             "profile_edited": ProfileEdited,
             "role_granted": RoleChanged,
@@ -83,12 +93,13 @@ def payloads() -> dict[str, type[Acted]]:
             "transfer_offered": TransferOffered,
             "transfer_withdrawn": TransferClosed,
             "transfer_declined": TransferClosed,
-            "transfer_accepted": TransferClosed,
+            "transfer_accepted": TransferAccepted,
+            "admin_configured": AdminConfigured,
             "deleted": Acted}
 
 
 def validate_organizations_event(event_type: str, payload) -> Optional[dict]:
-    def checked(model: type[Acted]) -> Optional[dict]:
+    def checked(model: type[BaseModel]) -> Optional[dict]:
         try:
             return model.model_validate(payload).model_dump(exclude_none=True)
         except ValidationError as exc:
