@@ -6,6 +6,7 @@
       title="{{ account.display_name or account.username }} (@{{ account.acct }})"
       href="/@{{ handle }}/feed.xml">
 <meta name="fediverse:creator" content="@{{ account.acct }}">
+<script src="/static/matrix_link.js" defer></script>
 {% if linked %}<script type="application/ld+json">{{ linked | tojson }}</script>{% endif %}
 {% endblock %}
 

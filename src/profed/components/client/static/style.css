@@ -206,6 +206,7 @@ a:hover { text-decoration: underline; }
 }
 
 .fields .gone { display: none; }
+.fields .matrix-fallback { margin-left: .6rem; font-size: .85rem; }
 
 .resume h2,
 .organization-profile h2,

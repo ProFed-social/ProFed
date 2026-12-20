@@ -377,6 +377,26 @@ actor document.
 
 Every profile page also carries a schema.org description as JSON-LD, `Organization` or `Person`.
 
+### Profile fields (persons and organizations)
+
+ProFed reads each profile field in this order: a scheme in the value, then a shape that is unambiguous, then —
+for an address `a@b` — the field name (whole words, any case). An address that matches nothing else is an e-mail
+address; any other value stays as it came.
+
+| Value                                                         | mf2 property    | Link                                                                         |
+|:--------------------------------------------------------------|:----------------|:-----------------------------------------------------------------------------|
+| `https://…`, `http://…`                                       | `u-url`         | The address, `rel="me"`                                                      |
+| `mailto:…`; `a@b`                                             | `u-email`       | `mailto:`                                                                    |
+| `tel:…`; a phone number with at least seven digits            | `p-tel`         | `tel:` with `+` and digits only; under *Signal* or *WhatsApp* `signal.me` or `wa.me` |
+| A phone number under *Fax*                                    | —               | None                                                                         |
+| `xmpp:`, `sip:`, `imessage:`, `matrix:`; `@a:b`; `a@b` under *XMPP*, *Jabber*, *SIP*, *Teams*, *iMessage* | `u-impp` | The URI; Teams as a chat link; for Matrix the page offers matrix.to when no app took over after 1.5 s |
+| `@a@b`, `!a@b`; `a@b` under a Fediverse name                  | `u-x-fediverse` | The profile page here; the property is `acct:a@b` on `<data value>`         |
+| `a@b` under *Diaspora*                                        | `p-x-diaspora`  | None                                                                         |
+| `a@b` under *Nostr*                                           | `p-x-nostr`     | None                                                                         |
+| `lightning:…`; `a@b` under *Lightning*                        | `u-x-lightning` | `lightning:`                                                                 |
+| `bitcoin:…`, `₿a@b`; `a@b` under *Bitcoin*                    | `p-x-bitcoin`   | Only the `bitcoin:` URI                                                      |
+| `a@b` under *PayPal*                                          | `p-x-paypal`    | None; a PayPal.Me name links to `paypal.me` as `u-url`                       |
+
 ### h-resume → resume object
 
 **Experience and Education entries** (each is an `h-event` within `p-experience` / `p-education`):

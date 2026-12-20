@@ -1,9 +1,17 @@
   {% if account.fields %}
   <dl class="fields">
     {% for field in account.fields %}
+    {%- set found = field.value | contact(field.name) %}
     <div class="field{% if field.verified_at %} verified{% endif %}{% if field.state == "gone" %} gone{% endif %}">
       <dt>{{ field.name }}</dt>
-      <dd>{{ field.value | link_field | safe }}</dd>
+      <dd>
+        {%- if found.kind == "text" %}{{ field.value | sanitize | safe }}
+        {%- elif found.kind == "fediverse" %}<a href="{{ found.href }}"><data class="u-x-fediverse" value="{{ found.value }}">{{ found.text }}</data></a>
+        {%- elif found.href %}<a{% if found.mf2 %} class="{{ found.mf2 }}"{% endif %} href="{{ found.href }}"{% if found.kind == "url" %} rel="me"{% endif %}>{{ found.text }}</a>
+        {%- if found.fallback %} <a class="matrix-fallback" href="{{ found.fallback }}" rel="noopener" hidden>Open via matrix.to</a>{% endif %}
+        {%- elif found.mf2 %}<span class="{{ found.mf2 }}">{{ found.text }}</span>
+        {%- else %}{{ found.text }}{% endif -%}
+      </dd>
     </div>
     {% endfor %}
   </dl>

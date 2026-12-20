@@ -141,7 +141,7 @@ def test_a_field_shows_its_name_and_value():
 def test_a_url_field_becomes_a_rel_me_link():
     html = _parse_card([{"name": "GitHub", "value": "https://github.com/alice", "verified_at": None}])
 
-    assert '<a rel="me" href="https://github.com/alice">' in html
+    assert '<a class="u-url" href="https://github.com/alice" rel="me">' in html
 
 
 def test_a_plain_text_field_is_not_a_link():
@@ -180,7 +180,7 @@ def test_a_gone_field_is_marked():
 def test_a_gone_field_keeps_its_rel_me_link():
     html = _parse_card([{"name": "Weg", "value": "https://weg.test/", "verified_at": None, "state": "gone"}])
 
-    assert '<a rel="me" href="https://weg.test/">' in html
+    assert '<a class="u-url" href="https://weg.test/" rel="me">' in html
 
 
 def test_an_unverified_field_is_not_marked_as_gone():

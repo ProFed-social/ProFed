@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Optional
 
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, select_autoescape
-from markupsafe import escape
 
 from profed import emoji
+from profed.contacts import Contact, classified
 from profed.components.client.media import media_rows
 from profed.core.config import config
 from profed.identity import domain
@@ -104,10 +104,8 @@ def focus_href(status) -> str:
     return f"{status_href(status)}#status-{status_id}" if status_id else status_href(status)
 
 
-def link_field(value: str) -> str:
-    return (f'<a rel="me" href="{escape(value)}">{escape(value)}</a>'
-            if value.startswith("https://") or value.startswith("http://") else
-            sanitize_html(value))
+def contact(value: str, name: str) -> Contact:
+    return classified(name, value)
 
 
 def plain(html: Optional[str]) -> str:
@@ -138,7 +136,7 @@ def is_picture(url: Optional[str]) -> bool:
 def build_environment(standard_dir, theme_dir):
     built = Environment(loader=build_loader(standard_dir, theme_dir), autoescape=select_autoescape(["html", "xml"]))
     built.filters.update(sanitize=sanitize_html,
-                         link_field=link_field,
+                         contact=contact,
                          excerpt=excerpt,
                          qualified=qualified,
                          profile_href=profile_href,
