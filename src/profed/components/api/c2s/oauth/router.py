@@ -10,10 +10,11 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
 from profed.components.api.c2s.shared.organizations.acting import acting, identities
+from profed.components.api.c2s.shared.organizations.offered import offered
 from profed.core.key_value_store import key_value_store
 from profed.handles import is_marked_as_organization
 
-from .choice import choice_key, choice_page, offered
+from .choice import choice_key, choice_page
 from .projection import get_app, get_code, get_token, register_token
 from .provider import claims_of
 from .service import authorization_url, consume_code, exchange_code, issue_code, issue_token, revoke_token

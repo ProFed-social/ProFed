@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "identity.html" import face %}
 {% block title %}Sign in as — ProFed{% endblock %}
 {% block content %}
 <section class="sign-in-as">
@@ -7,16 +8,8 @@
   <form class="sign-in-as-choices" method="post" action="/oauth/choose">
     <input type="hidden" name="choice" value="{{ choice }}">
     {% for identity in identities %}
-    <button class="sign-in-as-choice" type="submit" name="identity" value="{{ identity.identity }}">
-      {% if identity.avatar is picture %}
-      <img class="avatar" src="{{ identity.avatar }}" alt="">
-      {% else %}
-      <span class="avatar avatar-fallback">{{ identity.name[:2] | upper }}</span>
-      {% endif %}
-      <span class="sign-in-as-identity">
-        <span class="sign-in-as-name">{{ identity.name }}</span>
-        <span class="acct">@{{ identity.handle }}</span>
-      </span>
+    <button class="sign-in-as-choice identity-choice" type="submit" name="identity" value="{{ identity.identity }}">
+      {{ face(identity.name, identity.handle, identity.avatar) }}
     </button>
     {% endfor %}
   </form>

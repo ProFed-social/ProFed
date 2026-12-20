@@ -1,3 +1,4 @@
+{% from "identity.html" import avatar %}
 {% from "editor.html" import attach_button,
                              error_slot,
                              language_field,
@@ -18,6 +19,9 @@
       <span class="compose-heading">New post</span>
       <button type="button" class="compose-close" title="Cancel" aria-label="Cancel">&times;</button>
     </header>
+    {% if acting_for | default(none) %}
+    <p class="compose-acting">{{ avatar(shown_name, shown_avatar) }}<span>Posting as <strong>{{ shown_name }}</strong></span></p>
+    {% endif %}
     <div class="compose-reply-target" hidden>
       <span class="compose-reply-target-icon">&#8617;</span>
       <span class="compose-reply-target-name"></span>

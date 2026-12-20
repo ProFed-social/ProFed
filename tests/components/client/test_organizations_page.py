@@ -1,0 +1,248 @@
+# Copyright (C) 2026 Christof Donat
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+from functools import cache
+from urllib.parse import urlencode
+
+import httpx
+from bs4 import BeautifulSoup
+from fastapi import FastAPI
+
+from profed.components.client import auth, errors, organizations, templating
+from profed.models.mastodon import placeholder_avatar
+
+
+@cache
+def rendering():
+    return templating.build_environment(templating.standard_templates(), None)
+
+
+def one(node, selector: str):
+    [found] = node.select(selector)
+    return found
+
+
+def answer(status_code: int, payload=None) -> httpx.Response:
+    return httpx.Response(status_code, json=payload, request=httpx.Request("GET", "https://test.local/api"))
+
+
+class Api:
+    def __init__(self, responses: dict):
+        self.responses = responses
+        self.calls = []
+
+    async def get(self, path, **kwargs):
+        return self.matched("GET", path, kwargs)
+
+    async def post(self, path, **kwargs):
+        return self.matched("POST", path, kwargs)
+
+    def matched(self, method: str, path: str, kwargs: dict) -> httpx.Response:
+        self.calls.append((method, path, kwargs))
+        return self.responses.get((method, path), answer(404))
+
+
+def alice() -> dict:
+    return {"username": "alice", "acct": "alice", "display_name": "Alice", "token": "t-alice"}
+
+
+def summary(organization_id: str, handle: str, name: str, roles: list, avatar: str = "") -> dict:
+    return {"id": organization_id,
+            "handle": handle,
+            "name": name,
+            "avatar": avatar or placeholder_avatar(),
+            "roles": roles}
+
+
+def mine() -> list:
+    return [summary("o1", "amce_", "AMCE", ["owner", "manager"], "https://test.local/media/amce.png"),
+            summary("o2", "press.amce_", "Press", ["member"]),
+            summary("o3", "beta_", "Beta", ["manager"])]
+
+
+def listing(organizations=None, offers=None) -> dict:
+    return {("GET", "/api/profed/organizations"): answer(200, mine() if organizations is None else organizations),
+            ("GET", "/api/profed/organizations/offers"): answer(200, offers or [])}
+
+
+def client(monkeypatch, responses: dict, session=None):
+    api = Api(responses)
+
+    async def signed_in(request):
+        return session or alice()
+
+    monkeypatch.setattr(organizations, "api_client", lambda: api)
+    monkeypatch.setattr(organizations, "environment", rendering)
+    monkeypatch.setattr(errors, "environment", rendering)
+    monkeypatch.setattr(auth, "current_user_optional", signed_in)
+    app = FastAPI()
+    errors.mount(app)
+    app.include_router(organizations.router)
+    return app, api
+
+
+async def requested(app: FastAPI, method: str, path: str, form=None) -> httpx.Response:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test.local") as http:
+        return await http.request(method,
+                                  path,
+                                  content=urlencode(form) if form is not None else None,
+                                  headers={"content-type": "application/x-www-form-urlencoded"} if form else {})
+
+
+async def shown(app: FastAPI, path: str = "/organizations") -> BeautifulSoup:
+    return BeautifulSoup((await requested(app, "GET", path)).text, "html.parser")
+
+
+def entries(page: BeautifulSoup, kind: str) -> list:
+    return page.select(f".organization-list.{kind} .organization-entry")
+
+
+async def test_every_organization_shows_its_face_and_my_roles(monkeypatch):
+    app, api = client(monkeypatch, listing())
+
+    listed = entries(await shown(app), "mine")
+
+    assert [one(entry, ".identity-name").get_text() for entry in listed] == ["AMCE", "Press", "Beta"]
+    assert [one(entry, ".acct").get_text() for entry in listed] == ["@amce_", "@press.amce_", "@beta_"]
+    assert [[chip.get_text() for chip in entry.select(".chip")] for entry in listed] == [["owner", "manager"],
+                                                                                         ["member"],
+                                                                                         ["manager"]]
+    assert one(listed[0], "img.avatar")["src"] == "https://test.local/media/amce.png"
+    assert one(listed[1], ".avatar-fallback").get_text() == "PR"
+
+
+async def test_owners_and_members_act_for_their_organization(monkeypatch):
+    app, api = client(monkeypatch, listing())
+
+    listed = entries(await shown(app), "mine")
+
+    targets = [[field["value"] for field in entry.select("form[action='/identities'] input[name=identity]")]
+               for entry in listed]
+
+    assert targets == [["o1"], ["o2"], []]
+
+
+async def test_the_organization_acted_for_says_so(monkeypatch):
+    app, api = client(monkeypatch, listing(), {**alice(), "acting": "o1"})
+
+    listed = entries(await shown(app), "mine")
+
+    assert one(listed[0], ".organization-active").get_text() == "Acting as this organization"
+    assert listed[0].select("form[action='/identities']") == []
+
+
+async def test_the_page_asks_with_the_token_of_the_session(monkeypatch):
+    app, api = client(monkeypatch, listing())
+
+    await shown(app)
+
+    asked = [(path, kwargs["token"]) for method, path, kwargs in api.calls]
+
+    assert asked == [("/api/profed/organizations", "t-alice"), ("/api/profed/organizations/offers", "t-alice")]
+
+
+async def test_an_offer_can_be_accepted_or_declined(monkeypatch):
+    offers = [{"organization": summary("o4", "gamma_", "Gamma", []), "offer": "f1", "initiator": "carol"}]
+    app, api = client(monkeypatch, listing(offers=offers))
+
+    [offer] = entries(await shown(app), "offers")
+
+    assert one(offer, ".identity-name").get_text() == "Gamma"
+    assert one(offer, ".organization-offer").get_text() == "offered by @carol"
+    assert [form["action"] for form in offer.select("form")] == ["/organizations/o4/transfer/accept",
+                                                                 "/organizations/o4/transfer/decline"]
+
+
+async def test_without_offers_there_is_no_such_section(monkeypatch):
+    app, api = client(monkeypatch, listing())
+
+    assert "Offered to you" not in (await shown(app)).get_text()
+
+
+async def test_without_roles_the_page_says_so(monkeypatch):
+    app, api = client(monkeypatch, listing(organizations=[]))
+
+    empty = one(await shown(app), ".organizations-empty")
+
+    assert empty.get_text() == "You have no role in any organization yet."
+
+
+async def test_accepting_an_offer_tells_the_api(monkeypatch):
+    app, api = client(monkeypatch, {("POST", "/api/profed/organizations/o4/transfer/accept"): answer(202, {})})
+
+    response = await requested(app, "POST", "/organizations/o4/transfer/accept")
+
+    assert (response.status_code, response.headers["location"]) == (303, "/organizations")
+    assert api.calls == [("POST", "/api/profed/organizations/o4/transfer/accept", {"token": "t-alice"})]
+
+
+async def test_declining_an_offer_tells_the_api(monkeypatch):
+    app, api = client(monkeypatch, {("POST", "/api/profed/organizations/o4/transfer/decline"): answer(202, {})})
+
+    response = await requested(app, "POST", "/organizations/o4/transfer/decline")
+
+    assert response.status_code == 303
+    assert api.calls[0][1] == "/api/profed/organizations/o4/transfer/decline"
+
+
+async def test_an_offer_gone_meanwhile_is_not_found(monkeypatch):
+    app, api = client(monkeypatch, {})
+
+    assert (await requested(app, "POST", "/organizations/o4/transfer/accept")).status_code == 404
+
+
+async def test_founding_hands_name_and_handle_to_the_api(monkeypatch):
+    app, api = client(monkeypatch,
+                      {("POST", "/api/profed/organizations"): answer(202, {"id": "o9", "handle": "delta_"})})
+
+    response = await requested(app, "POST", "/organizations", {"name": " delta ", "display_name": "Delta "})
+
+    assert (response.status_code, response.headers["location"]) == (303, "/organizations?founded=delta_")
+    assert api.calls == [("POST",
+                          "/api/profed/organizations",
+                          {"data": {"name": "delta", "display_name": "Delta"}, "token": "t-alice"})]
+
+
+async def test_a_new_organization_is_announced_until_it_shows_up(monkeypatch):
+    app, api = client(monkeypatch, listing())
+
+    notice = one(await shown(app, "/organizations?founded=delta_"), ".organizations-notice")
+
+    assert notice.get_text() == "@delta_ is being set up and shows up here in a moment."
+
+
+async def test_a_listed_organization_needs_no_announcement(monkeypatch):
+    app, api = client(monkeypatch, listing())
+
+    assert (await shown(app, "/organizations?founded=beta_")).select(".organizations-notice") == []
+
+
+async def test_a_taken_handle_keeps_the_entries(monkeypatch):
+    app, api = client(monkeypatch,
+                      {**listing(), ("POST", "/api/profed/organizations"): answer(409, {"detail": "name_taken"})})
+
+    response = await requested(app, "POST", "/organizations", {"name": "amce", "display_name": "Another AMCE"})
+    page = BeautifulSoup(response.text, "html.parser")
+
+    assert response.status_code == 409
+    assert one(page, ".organization-found .inline-error").get_text() == "This handle is taken."
+    assert [field["value"] for field in page.select(".organization-found input")] == ["Another AMCE", "amce"]
+
+
+async def test_an_invalid_handle_is_explained(monkeypatch):
+    app, api = client(monkeypatch,
+                      {**listing(), ("POST", "/api/profed/organizations"): answer(422, {"detail": "invalid_name"})})
+
+    response = await requested(app, "POST", "/organizations", {"name": "-x", "display_name": "X"})
+
+    assert response.status_code == 422
+    assert "starts and ends with a letter or digit" in response.text
+
+
+async def test_a_failing_api_is_an_error_page(monkeypatch):
+    app, api = client(monkeypatch, {**listing(), ("POST", "/api/profed/organizations"): answer(500, {})})
+
+    response = await requested(app, "POST", "/organizations", {"name": "delta", "display_name": "Delta"})
+
+    assert (response.status_code, "Something went wrong" in response.text) == (500, True)
+

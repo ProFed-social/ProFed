@@ -67,6 +67,9 @@ async def page_context(request, session=None):
     def context(known: dict) -> dict:
         return {"current_username": known.get("username"),
                 "current_acct": known.get("acct"),
+                "current_display_name": known.get("display_name") or known.get("username"),
+                "current_avatar": known.get("avatar"),
+                "acting": known.get("acting"),
                 "signed_in": bool(known),
                 "profile_pending": bool(known.get("profile_pending")),
                 "posting": known.get("posting") or posting_defaults({}),
@@ -74,18 +77,19 @@ async def page_context(request, session=None):
     return context((session if session is not None else await current_user_optional(request)) or {})
 
 
+def redirected(request: Request, target: str, status: int) -> Response:
+    return (RedirectResponse(target, status_code=303)
+            if request.method == "GET" else
+            Response(status_code=status, headers={"HX-Redirect": target}))
+
+
 def guarded(f, admits_pending: bool):
     @wraps(f)
     async def route(*args, **kwargs):
-        def redirected(target: str, status: int) -> Response:
-            return (RedirectResponse(target, status_code=303)
-                    if kwargs["request"].method == "GET" else
-                    Response(status_code=status, headers={"HX-Redirect": target}))
-
         async def answered(session):
-            return (redirected(login_url(kwargs["request"]), 401)
+            return (redirected(kwargs["request"], login_url(kwargs["request"]), 401)
                     if session is None else
-                    redirected(editor_path(), 403)
+                    redirected(kwargs["request"], editor_path(), 403)
                     if session.get("profile_pending") and not admits_pending else
                     await f(*args, **{**kwargs, "session": session}))
         return await answered(await current_user_optional(kwargs["request"]))
@@ -177,6 +181,8 @@ async def opened_session(token: str) -> dict:
                 if me is None else
                 {"username": me["username"],
                  "acct": me["acct"],
+                 "display_name": me.get("display_name") or me["username"],
+                 "avatar": me.get("avatar"),
                  "token": token,
                  "posting": posting_defaults(me.get("source") or {}),
                  **await reaction_state(token)})
@@ -216,9 +222,20 @@ async def callback(request: Request, code: str, state: str):
     return response
 
 
+def person_of(session: dict) -> dict:
+    return session.get("person") or session
+
+
+async def revoked(token: str) -> None:
+    await api_client().post("/oauth/revoke", data={"token": token})
+
+
 @router.get("/logout")
 async def logout(request: Request):
     sid = request.cookies.get(SESSION_COOKIE)
+    session = await current_user_optional(request)
+    if session is not None:
+        await revoked(person_of(session)["token"])
     if sid is not None:
         await key_value_store().delete(session_key(sid))
     response = RedirectResponse("/", status_code=303)

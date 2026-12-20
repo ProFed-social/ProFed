@@ -15,6 +15,7 @@ from profed.components.api.c2s.profed.organizations import router as organizatio
 from profed.components.api.c2s.shared.actors import storage as actors_storage
 from profed.components.api.c2s.shared.auth import current_token, current_user
 from profed.components.api.c2s.shared.organizations import storage as organizations_storage
+from profed.models.mastodon import placeholder_avatar
 from profed.topics.organizations_topic import founding
 
 from _fakes import FakeOrganizations, organization_row
@@ -28,11 +29,15 @@ def press():
     return organization_row("o2", "press.amce_", None, "o1", name="AMCE Press")
 
 
-def as_claims(monkeypatch, claims, store, users=("alice", "bob", "carol"), token=None):
+def as_claims(monkeypatch, claims, store, users=("alice", "bob", "carol"), token=None, accounts=None):
     async def known_user(name):
         return name in users
 
+    async def fetch(username):
+        return (accounts or {}).get(username)
+
     monkeypatch.setattr(organizations_storage, "storage", AsyncMock(return_value=store))
+    monkeypatch.setattr(actors_storage, "storage", AsyncMock(return_value=SimpleNamespace(fetch=fetch)))
     monkeypatch.setattr(organizations_module, "known_user", known_user)
     app = FastAPI()
     app.include_router(organizations_module.router)
@@ -43,8 +48,12 @@ def as_claims(monkeypatch, claims, store, users=("alice", "bob", "carol"), token
     return TestClient(app)
 
 
-def as_user(monkeypatch, username, store, users=("alice", "bob", "carol")):
-    return as_claims(monkeypatch, {"preferred_username": username, "sub": username}, store, users)
+def as_user(monkeypatch, username, store, users=("alice", "bob", "carol"), accounts=None):
+    return as_claims(monkeypatch, {"preferred_username": username, "sub": username}, store, users, accounts=accounts)
+
+
+def an_account(username, **details):
+    return {"id": "1", "username": username, "acct": username, "display_name": "", "url": "", **details}
 
 
 def bob_for_amce():
@@ -69,8 +78,25 @@ def test_my_organizations_carry_my_roles(monkeypatch):
 
     response = as_user(monkeypatch, "bob", store).get("/organizations")
 
-    assert response.json() == [{"id": "o3", "handle": "other_", "name": "AMCE Solutions", "roles": ["member"]},
-                               {"id": "o2", "handle": "press.amce_", "name": "AMCE Press", "roles": both()}]
+    assert response.json() == [{"id": "o3",
+                                "handle": "other_",
+                                "name": "AMCE Solutions",
+                                "avatar": placeholder_avatar(),
+                                "roles": ["member"]},
+                               {"id": "o2",
+                                "handle": "press.amce_",
+                                "name": "AMCE Press",
+                                "avatar": placeholder_avatar(),
+                                "roles": both()}]
+
+
+def test_my_organizations_show_their_own_pictures(monkeypatch):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "manager")])
+    accounts = {"amce_": an_account("amce_", avatar="https://profed.example/media/amce.png")}
+
+    response = as_user(monkeypatch, "bob", store, accounts=accounts).get("/organizations")
+
+    assert response.json()[0]["avatar"] == "https://profed.example/media/amce.png"
 
 
 def test_an_owner_sees_the_ownership_first(monkeypatch):
@@ -86,9 +112,47 @@ def test_offers_to_me_are_listed(monkeypatch):
 
     response = as_user(monkeypatch, "bob", store).get("/organizations/offers")
 
-    assert response.json() == [{"organization": {"id": "o1", "handle": "amce_", "name": "AMCE Solutions", "roles": []},
+    assert response.json() == [{"organization": {"id": "o1",
+                                                 "handle": "amce_",
+                                                 "name": "AMCE Solutions",
+                                                 "avatar": placeholder_avatar(),
+                                                 "roles": []},
                                 "offer": "f1",
                                 "initiator": "alice"}]
+
+
+def test_the_identities_of_a_person_name_the_active_one(monkeypatch):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "member")])
+    accounts = {"bob": an_account("bob", display_name="Bob"), "amce_": an_account("amce_", display_name="AMCE")}
+
+    response = as_user(monkeypatch, "bob", store, accounts=accounts).get("/identities")
+
+    assert response.json() == [{"identity": "person",
+                                "name": "Bob",
+                                "handle": "bob",
+                                "avatar": placeholder_avatar(),
+                                "active": True},
+                               {"identity": "o1",
+                                "name": "AMCE",
+                                "handle": "amce_",
+                                "avatar": placeholder_avatar(),
+                                "active": False}]
+
+
+def test_acting_for_an_organization_marks_it_active(monkeypatch):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "member")])
+
+    response = as_claims(monkeypatch, bob_for_amce(), store).get("/identities")
+
+    assert [(entry["handle"], entry["active"]) for entry in response.json()] == [("bob", False), ("amce_", True)]
+
+
+def test_managing_alone_is_no_identity(monkeypatch):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "manager")])
+
+    response = as_user(monkeypatch, "bob", store).get("/identities")
+
+    assert [entry["identity"] for entry in response.json()] == ["person"]
 
 
 def test_founding_a_root_organization(monkeypatch, fake_bus):

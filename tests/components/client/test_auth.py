@@ -88,7 +88,10 @@ def _callback(api, kv):
 def _logging_in(history=None):
     api = MagicMock()
     api.post = AsyncMock(return_value=_response(200, {"access_token": "acc-tok"}))
-    api.get = AsyncMock(side_effect=[_response(200, {"username": "alice", "acct": "alice@example.com"}),
+    api.get = AsyncMock(side_effect=[_response(200, {"username": "alice",
+                                                     "acct": "alice@example.com",
+                                                     "display_name": "Alice",
+                                                     "avatar": "https://example.com/alice.png"}),
                                      _response(200, history if history is not None else {"counts": [],
                                                                                          "last_toned": None})])
     return api
@@ -108,6 +111,8 @@ def test_callback_exchanges_token_and_creates_session():
     assert kv.set.await_args.args[0].startswith("client:session:")
     assert kv.set.await_args.args[1] == {"username": "alice",
                                          "acct": "alice@example.com",
+                                         "display_name": "Alice",
+                                         "avatar": "https://example.com/alice.png",
                                          "token": "acc-tok",
                                          "posting": {"visibility": "public", "language": ""},
                                          "reactions": {},
@@ -179,18 +184,47 @@ def test_callback_fails_when_token_exchange_fails():
     kv.set.assert_not_awaited()
 
 
-def test_logout_deletes_session_and_clears_cookie():
+def logged_out(session):
     kv = MagicMock()
+    kv.get = AsyncMock(return_value=session)
     kv.delete = AsyncMock()
-
+    api = MagicMock()
+    api.post = AsyncMock(return_value=_response(200, {}))
     client = TestClient(_app())
     client.cookies.set("session", "sid1")
 
-    with patch("profed.components.client.auth.key_value_store", return_value=kv):
-        response = client.get("/logout", follow_redirects=False)
+    with patch("profed.components.client.auth.key_value_store", return_value=kv), \
+         patch("profed.components.client.auth.api_client", return_value=api):
+        return client.get("/logout", follow_redirects=False), kv, api
+
+
+def test_logout_deletes_session_and_clears_cookie():
+    response, kv, api = logged_out({"username": "alice", "token": "t-alice"})
 
     assert response.status_code == 303
     assert kv.delete.await_args.args[0] == "client:session:sid1"
+
+
+def test_logout_revokes_the_token():
+    response, kv, api = logged_out({"username": "alice", "token": "t-alice"})
+
+    api.post.assert_awaited_once_with("/oauth/revoke", data={"token": "t-alice"})
+
+
+def test_logout_while_acting_revokes_the_token_of_the_person():
+    response, kv, api = logged_out({"username": "amce_",
+                                    "token": "t-amce",
+                                    "acting": "o1",
+                                    "person": {"username": "alice", "acct": "alice", "token": "t-alice"}})
+
+    api.post.assert_awaited_once_with("/oauth/revoke", data={"token": "t-alice"})
+
+
+def test_logout_without_session_revokes_nothing():
+    response, kv, api = logged_out(None)
+
+    assert response.status_code == 303
+    api.post.assert_not_awaited()
 
 
 def test_safe_next_accepts_local_paths():
@@ -377,6 +411,39 @@ async def test_page_context_anonymous_carries_login_url_with_current_path():
 
     assert ctx["current_username"] is None
     assert ctx["login_url"] == "/login?next=%2F%40christof"
+
+
+async def test_page_context_tells_whom_the_session_acts_for():
+    request = MagicMock()
+    request.cookies = {"session": "sid1"}
+    request.url.path = "/"
+    request.url.query = ""
+    kv = MagicMock()
+    kv.get = AsyncMock(return_value={"username": "amce_",
+                                     "display_name": "AMCE",
+                                     "avatar": "https://example.com/amce.png",
+                                     "token": "t-amce",
+                                     "acting": "o1"})
+
+    with patch("profed.components.client.auth.key_value_store", return_value=kv):
+        ctx = await auth.page_context(request)
+
+    assert ((ctx["current_display_name"], ctx["current_avatar"], ctx["acting"]) ==
+            ("AMCE", "https://example.com/amce.png", "o1"))
+
+
+async def test_page_context_names_an_older_session_by_its_username():
+    request = MagicMock()
+    request.cookies = {"session": "sid1"}
+    request.url.path = "/"
+    request.url.query = ""
+    kv = MagicMock()
+    kv.get = AsyncMock(return_value={"username": "christof", "token": "t"})
+
+    with patch("profed.components.client.auth.key_value_store", return_value=kv):
+        ctx = await auth.page_context(request)
+
+    assert (ctx["current_display_name"], ctx["current_avatar"], ctx["acting"]) == ("christof", None, None)
 
 
 async def test_page_context_reports_logged_in_username():

@@ -448,3 +448,25 @@ async def test_waiting_ends_with_a_hint(monkeypatch):
     assert soup.select("[hx-get]") == []
     assert "reload" in soup.get_text().lower()
 
+
+def acting_for_amce():
+    return {"username": "amce_", "acct": "amce_", "token": "t-amce", "acting": "o1"}
+
+
+async def test_acting_for_an_organization_keeps_the_person_editor_closed(monkeypatch):
+    app, api, saved = editor(monkeypatch, {}, acting_for_amce())
+
+    response = await fetched(app, "GET", "/profile/edit")
+
+    assert (response.status_code, response.headers["location"]) == (303, "/organizations")
+    assert api.calls == []
+
+
+async def test_acting_for_an_organization_saves_no_personal_profile(monkeypatch):
+    app, api, saved = editor(monkeypatch, {}, acting_for_amce())
+
+    response = await fetched(app, "POST", "/profile/edit", {"display_name": "Alice"})
+
+    assert (response.status_code, response.headers["hx-redirect"]) == (403, "/organizations")
+    assert api.calls == []
+

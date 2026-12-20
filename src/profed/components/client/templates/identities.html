@@ -1,0 +1,10 @@
+{% from "identity.html" import face %}
+{% if identities %}
+<p class="masthead-label">Act as</p>
+{% for identity in identities %}
+<form class="identity-switch" method="post" action="/identities">
+  <input type="hidden" name="identity" value="{{ identity.identity }}">
+  <button class="identity-choice" type="submit">{{ face(identity.name, identity.handle, identity.avatar) }}</button>
+</form>
+{% endfor %}
+{% endif %}

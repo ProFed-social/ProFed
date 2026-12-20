@@ -73,3 +73,90 @@ def test_an_anonymous_visitor_only_gets_the_login():
 def test_the_script_of_the_profile_editor_is_loaded():
     assert '<script src="/static/profile_editor.js" defer></script>' in _render()
 
+
+def one(node, selector: str):
+    [found] = node.select(selector)
+    return found
+
+
+def page(**context) -> BeautifulSoup:
+    return BeautifulSoup(build_environment(standard_templates(), None).get_template("base.html").render(**context),
+                         "html.parser")
+
+
+def alice(**context) -> dict:
+    return {"current_username": "alice",
+            "current_display_name": "Alice",
+            "current_avatar": "https://example.com/media/alice.png",
+            "signed_in": True,
+            **context}
+
+
+def amce(**context) -> dict:
+    return alice(current_username="amce_", current_display_name="AMCE", current_avatar=None, acting="o1", **context)
+
+
+def test_the_menu_leads_to_the_organizations():
+    assert ("Organizations", "/organizations") in menu(**alice())
+
+
+def test_acting_for_an_organization_leaves_the_person_editor_out_of_the_menu():
+    assert [href for text, href in menu(**amce())] == ["/@amce_",
+                                                       "/organizations",
+                                                       "/conversations",
+                                                       "/bookmarks",
+                                                       "/settings",
+                                                       "/logout"]
+
+
+def test_the_active_identity_shows_its_avatar():
+    [button] = page(**alice()).select(".identity-button")
+
+    assert one(button, "img.avatar")["src"] == "https://example.com/media/alice.png"
+    assert button["popovertarget"] == "identity-menu"
+    assert "acting" not in button["class"]
+
+
+def test_an_organization_without_a_picture_shows_its_initials():
+    [button] = page(**amce()).select(".identity-button")
+
+    assert one(button, ".avatar-fallback").get_text() == "AM"
+    assert "acting" in button["class"]
+
+
+def test_the_identity_menu_names_the_active_identity():
+    current = one(page(**amce()), "#identity-menu .identity-current")
+
+    shown = (one(current, ".identity-name").get_text(), one(current, ".acct").get_text())
+
+    assert shown == ("AMCE", "@amce_")
+
+
+def test_the_identity_menu_loads_the_others_when_it_opens():
+    others = one(page(**alice()), "#identity-menu .identity-others")
+
+    assert (others["hx-get"], others["hx-trigger"]) == ("/identities", "toggle from:#identity-menu once")
+
+
+def test_nobody_signed_in_has_no_identity_menu():
+    assert page(login_url="/login").select(".identity-button, #identity-menu") == []
+
+
+def test_a_pending_profile_has_no_identity_menu():
+    assert page(signed_in=True, profile_pending=True, login_url="/login").select("#identity-menu") == []
+
+
+def test_an_older_session_shows_the_username():
+    assert one(page(current_username="christof", signed_in=True), ".identity-name").get_text() == "christof"
+
+
+def test_acting_for_an_organization_says_so_when_posting():
+    hint = one(page(**amce()), ".compose-acting")
+    words = one(hint, "span:not(.avatar)").get_text()
+
+    assert (one(hint, ".avatar-fallback").get_text(), words) == ("AM", "Posting as AMCE")
+
+
+def test_a_person_posts_without_a_hint():
+    assert page(**alice()).select(".compose-acting") == []
+

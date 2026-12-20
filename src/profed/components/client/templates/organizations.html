@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "identity.html" import face %}
+{% block title %}Organizations — ProFed{% endblock %}
+{% block content %}
+<section class="organizations">
+  <h1>Organizations</h1>
+  {% if founded %}
+  <p class="organizations-notice" role="status">@{{ founded }} is being set up and shows up here in a moment.</p>
+  {% endif %}
+  {% if offers %}
+  <h2>Offered to you</h2>
+  <ul class="organization-list offers">
+    {% for entry in offers %}
+    <li class="organization-entry">
+      <span class="organization-identity">{{ face(entry.organization.name or entry.organization.handle, entry.organization.handle, entry.organization.avatar) }}</span>
+      <span class="organization-offer">offered by @{{ entry.initiator }}</span>
+      <span class="organization-actions">
+        <form method="post" action="/organizations/{{ entry.organization.id }}/transfer/accept">
+          <button class="button" type="submit">Accept</button>
+        </form>
+        <form method="post" action="/organizations/{{ entry.organization.id }}/transfer/decline">
+          <button class="button secondary" type="submit">Decline</button>
+        </form>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <h2>Your organizations</h2>
+  {% if organizations %}
+  <ul class="organization-list mine">
+    {% for organization in organizations %}
+    <li class="organization-entry">
+      <span class="organization-identity">{{ face(organization.name or organization.handle, organization.handle, organization.avatar) }}</span>
+      <ul class="organization-roles">
+        {% for role in organization.roles %}<li class="chip">{{ role }}</li>{% endfor %}
+      </ul>
+      <span class="organization-actions">
+        {% if organization.id == acting_for %}
+        <span class="organization-active">Acting as this organization</span>
+        {% elif organization.acts %}
+        <form method="post" action="/identities">
+          <input type="hidden" name="identity" value="{{ organization.id }}">
+          <button class="button" type="submit">Act as</button>
+        </form>
+        {% endif %}
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="organizations-empty">You have no role in any organization yet.</p>
+  {% endif %}
+  <h2>Found an organization</h2>
+  <form class="organization-found" method="post" action="/organizations">
+    {% if error %}<p class="inline-error" role="alert">{{ error }}</p>{% endif %}
+    <label>Name <input type="text" name="display_name" value="{{ values.display_name }}" required></label>
+    <label>Handle <input type="text" name="name" value="{{ values.name }}" required pattern="[a-z0-9]([a-z0-9_\-]*[a-z0-9])?"></label>
+    <p class="organization-hint">Lowercase letters, digits, hyphens and underscores. Organization handles end in an underscore: amce becomes @amce_.</p>
+    <button class="button" type="submit">Found</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% macro avatar(name, picture) -%}
+{% if picture is picture %}<img class="avatar" src="{{ picture }}" alt="">{% else %}<span class="avatar avatar-fallback">{{ name[:2] | upper }}</span>{% endif %}
+{%- endmacro %}
+{% macro face(name, handle, picture) -%}
+{{ avatar(name, picture) }}
+<span class="identity-text">
+  <span class="identity-name">{{ name }}</span>
+  <span class="acct">@{{ handle }}</span>
+</span>
+{%- endmacro %}

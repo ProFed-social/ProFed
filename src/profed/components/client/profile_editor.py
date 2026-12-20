@@ -3,6 +3,7 @@
 
 import json
 import re
+from functools import wraps
 from typing import NoReturn, Optional
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
 from .api_client import api_client
-from .auth import page_context, posting_defaults, requires_session, save_session, signed_in_account
+from .auth import page_context, posting_defaults, redirected, requires_session, save_session, signed_in_account
 from .errors import ClientRoute
 from .templating import environment
 
@@ -155,8 +156,18 @@ def waiting(attempt: int) -> HTMLResponse:
                                  address=f"/profile/edit/created?attempt={attempt + 1}"))
 
 
+def as_person(f):
+    @wraps(f)
+    async def route(*args, **kwargs):
+        return (redirected(kwargs["request"], "/organizations", 403)
+                if kwargs["session"].get("acting") else
+                await f(*args, **kwargs))
+    return route
+
+
 @router.get("/profile/edit", response_class=HTMLResponse)
 @requires_session
+@as_person
 async def edit(request: Request, session):
     async def page(account: Optional[dict], current: dict) -> HTMLResponse:
         return HTMLResponse(rendered("profile_edit.html",
@@ -174,6 +185,7 @@ async def edit(request: Request, session):
 
 @router.post("/profile/edit", response_class=HTMLResponse)
 @requires_session
+@as_person
 async def save(request: Request, session):
     def form(values: dict, status_code: int = 200, **flags) -> HTMLResponse:
         return HTMLResponse(rendered("profile_editor_form.html", values=values, **flags), status_code=status_code)

@@ -1,5 +1,9 @@
 <!doctype html>
 <html lang="en">
+  {%- from "identity.html" import avatar, face %}
+  {%- set shown_name = current_display_name | default(current_username, true) %}
+  {%- set shown_avatar = current_avatar | default(none) %}
+  {%- set acting_for = acting | default(none) %}
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -33,23 +37,37 @@
         <img class="masthead-logo" src="/static/profed-icon.svg" width="32" height="32" alt="">
         <span class="masthead-name">ProFed</span>
       </a>
-      <button type="button" class="masthead-menu" popovertarget="masthead-nav"
-              title="Menu" aria-label="Menu">&#9776;</button>
-      <nav popover id="masthead-nav" class="masthead-nav">
+      <div class="masthead-tools">
+        <button type="button" class="masthead-menu" popovertarget="masthead-nav"
+                title="Menu" aria-label="Menu">&#9776;</button>
+        <nav popover id="masthead-nav" class="masthead-nav">
+          {% if current_username %}
+          <a href="/@{{ current_username }}">My profile</a>
+          {% if not acting_for %}<a href="/profile/edit">Edit profile</a>{% endif %}
+          <a href="/organizations">Organizations</a>
+          <a href="/conversations">Conversations</a>
+          <a href="/bookmarks">Bookmarks</a>
+          <a href="/settings">Settings</a>
+          <a href="/logout">Logout</a>
+          {% elif signed_in %}
+          <a href="/profile/edit">Create profile</a>
+          <a href="/logout">Logout</a>
+          {% else %}
+          <a href="{{ login_url }}">Login</a>
+          {% endif %}
+        </nav>
         {% if current_username %}
-        <a href="/@{{ current_username }}">My profile</a>
-        <a href="/profile/edit">Edit profile</a>
-        <a href="/conversations">Conversations</a>
-        <a href="/bookmarks">Bookmarks</a>
-        <a href="/settings">Settings</a>
-        <a href="/logout">Logout</a>
-        {% elif signed_in %}
-        <a href="/profile/edit">Create profile</a>
-        <a href="/logout">Logout</a>
-        {% else %}
-        <a href="{{ login_url }}">Login</a>
+        <button type="button" class="identity-button{% if acting_for %} acting{% endif %}" popovertarget="identity-menu"
+                title="Signed in as {{ shown_name }}" aria-label="Signed in as {{ shown_name }}">
+          {{ avatar(shown_name, shown_avatar) }}
+        </button>
+        <div popover id="identity-menu" class="identity-menu">
+          <div class="identity-current">{{ face(shown_name, current_username, shown_avatar) }}</div>
+          <div class="identity-others" hx-get="/identities" hx-trigger="toggle from:#identity-menu once"></div>
+          <div class="identity-links"><a href="/organizations">Organizations</a></div>
+        </div>
         {% endif %}
-      </nav>
+      </div>
     </header>
     {% endblock %}
     <main class="column">

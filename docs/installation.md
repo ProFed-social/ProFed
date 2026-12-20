@@ -213,7 +213,9 @@ again. The page belongs to the web client at `/sign-in-as`, so an instance that 
 without the web client cannot offer the choice.
 
 The web client itself always signs in as the person, by adding `profed_identity=person` to
-`/oauth/authorize`; any other app may do the same. With a person's token,
+`/oauth/authorize`; any other app may do the same. Its avatar button at the top right then switches
+between the person and the organizations it acts for, and the page `/organizations` lists every
+organization the account has a role in. With a person's token,
 
     curl -s -X POST -H "Authorization: Bearer <token>" \
          https://<your domain>/api/profed/organizations/<id>/token
