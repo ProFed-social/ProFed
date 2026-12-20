@@ -1,4 +1,4 @@
-{% macro location_entry(item) %}
+{% macro location_entry(item, countries) %}
 <div class="editor-entry">
   <div class="editor-entry-fields">
     <input type="hidden" name="location[{{ item.token }}][token]" value="{{ item.token }}">
@@ -24,7 +24,15 @@
     </label>
     <label class="field">
       <span class="field-label">Country</span>
-      <input type="text" name="location[{{ item.token }}][country]" value="{{ item.country }}">
+      <select name="location[{{ item.token }}][country]">
+        <option value="">—</option>
+        {%- if item.country and item.country not in countries | map(attribute="code") %}
+        <option value="{{ item.country }}" selected>{{ item.country }}</option>
+        {%- endif %}
+        {%- for country in countries %}
+        <option value="{{ country.code }}"{% if country.code == item.country %} selected{% endif %}>{{ country.name }}</option>
+        {%- endfor %}
+      </select>
     </label>
     <label class="field checkbox wide">
       <input type="radio" name="headquarters" value="{{ item.token }}"{% if item.headquarters %} checked{% endif %}>

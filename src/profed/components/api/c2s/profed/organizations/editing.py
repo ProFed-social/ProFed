@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from profed.core.message_bus import message_bus
+from profed.countries import is_known
 from profed.models.organization import edited_profile
 
 from . import profile
@@ -41,4 +42,19 @@ async def revised(row: dict, by: str, requested: dict) -> dict:
         await published("profile_edited", row["id"], {"by": by, "profile": changes})
 
     return changes
+
+
+def located(row: dict, requested: dict) -> dict:
+    def refused() -> NoReturn:
+        raise HTTPException(status_code=422, detail="unknown_country")
+
+    def kept() -> set:
+        return {location.get("country") for location in row["profile"].get("locations") or []}
+
+    def acceptable(country: Optional[str]) -> bool:
+        return country is None or is_known(country) or country in kept()
+
+    return (requested
+            if all(acceptable(location.get("country")) for location in requested.get("locations") or []) else
+            refused())
 

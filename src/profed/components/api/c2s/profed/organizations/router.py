@@ -14,13 +14,15 @@ from profed.components.api.c2s.shared.auth import current_token, current_user, p
 from profed.components.api.c2s.shared.organizations import storage
 from profed.components.api.c2s.shared.organizations.acting import membership
 from profed.components.api.c2s.shared.organizations.offered import avatar_of, face, offered, pictured
+from profed.countries import choices as country_choices
 from profed.handles import is_marked_as_organization, moderation_handle, organization_handle, valid_segment
 from profed.http.signatures import generate_key_pair
 from profed.industries import tree
+from profed.languages import choices as language_choices
 from profed.topics.organizations_topic import founding
 
 from . import profile, rights, start
-from .editing import published, revised, validated
+from .editing import located, published, revised, validated
 
 
 router = APIRouter()
@@ -127,9 +129,23 @@ async def found(request: Request, claims: Annotated[dict, Depends(current_user)]
     return await placed(await above()) if valid_segment(segment()) else refused(422, "invalid_name")
 
 
+def cached(content: list) -> JSONResponse:
+    return JSONResponse(content, headers={"Cache-Control": "public, max-age=86400"})
+
+
 @router.get("/industries")
 async def industries() -> JSONResponse:
-    return JSONResponse(tree(), headers={"Cache-Control": "public, max-age=86400"})
+    return cached(tree())
+
+
+@router.get("/countries")
+async def countries() -> JSONResponse:
+    return cached(country_choices())
+
+
+@router.get("/languages")
+async def languages() -> JSONResponse:
+    return cached(language_choices())
 
 
 async def granted(store, username: str, row: dict) -> list[str]:
@@ -181,7 +197,7 @@ async def organization(organization_id: str, claims: Annotated[dict, Depends(cur
 async def edit(organization_id: str, request: Request, claims: Annotated[dict, Depends(current_user)]) -> dict:
     username = person_of(claims)
     row = await permitted(username, await existing(organization_id), membership)
-    changes = await revised(row, username, validated(await request.form()))
+    changes = await revised(row, username, located(row, validated(await request.form())))
 
     return {"id": row["id"], "handle": row["handle"], "profile": profile.shown({**row["profile"], **changes})}
 

@@ -48,7 +48,11 @@ def address_keys() -> tuple[str, ...]:
 
 
 def texts() -> tuple[str, ...]:
-    return ("display_name", "note", "slogan", "industry", "size", "kind", "founded", "specialities", "languages")
+    return ("display_name", "note", "slogan", "industry", "size", "kind", "founded", "specialities")
+
+
+def lists() -> tuple[str, ...]:
+    return ("industries", "countries", "languages")
 
 
 def path_in(nodes: list[dict], code: str) -> list[str]:
@@ -68,7 +72,7 @@ def editable_of(profile: dict) -> dict:
             "kind": profile.get("kind") or "",
             "founded": str(profile.get("founded") or ""),
             "specialities": "\n".join(profile.get("specialities") or []),
-            "languages": ", ".join(profile.get("languages") or []),
+            "languages": list(profile.get("languages") or []),
             "fields": [{"name": field["name"], "value": field["value"]} for field in profile.get("fields") or []],
             "locations": [{**{key: location.get(key) or "" for key in address_keys()},
                            "headquarters": bool(location.get("headquarters"))}
@@ -83,6 +87,7 @@ def editable_from(form) -> dict:
         return any(group.get(key, "").strip() for key in keys)
 
     return {**{name: text(name) for name in texts()},
+            "languages": [str(code) for code in form.getlist("languages") if str(code).strip()],
             "fields": [{"name": group.get("name", "").strip(), "value": group.get("value", "").strip()}
                        for group in grouped(form, "field")
                        if filled(group, ("name", "value"))],
@@ -102,6 +107,7 @@ def payload(values: dict) -> dict[str, str]:
                 f"locations[{index}][headquarters]": "true" if location["headquarters"] else "false"}
 
     return {**{name: values[name] for name in texts()},
+            "languages": ",".join(values["languages"]),
             **{f"fields_attributes[{index}][{part}]": field[part]
                for index, field in enumerate([*values["fields"], {"name": "", "value": ""}])
                for part in ("name", "value")},
@@ -140,9 +146,20 @@ async def details_of(organization_id: str, token: str) -> dict:
     return answered(await api_client().get(f"/api/profed/organizations/{quote(organization_id, safe='')}", token=token))
 
 
-async def industries() -> list[dict]:
-    response = await api_client().get("/api/profed/industries")
-    return response.json() if response.status_code == 200 else failed(response.status_code)
+async def listed(name: str) -> list[dict]:
+    def answered(response) -> list[dict]:
+        return response.json() if response.status_code == 200 else failed(response.status_code)
+
+    return answered(await api_client().get(f"/api/profed/{name}"))
+
+
+async def choices() -> dict[str, list[dict]]:
+    return dict(zip(lists(), await asyncio.gather(*map(listed, lists()))))
+
+
+def languages_of(offered: list[dict], chosen: list[str]) -> list[dict]:
+    return sorted(({**language, "checked": language["code"] in chosen} for language in offered),
+                  key=lambda language: not language["checked"])
 
 
 def rendered(name: str, **context) -> str:
@@ -157,40 +174,44 @@ def problem(status_code: int) -> str:
             "Could not save the profile. Please try again.")
 
 
-def editor_context(details: dict, values: dict, tree: list[dict]) -> dict:
+def editor_context(details: dict, values: dict, offered: dict[str, list[dict]]) -> dict:
     return {"organization": details,
             "values": values,
-            "industries": tree,
-            "opened": path_in(tree, values["industry"])[:-1]}
+            "industries": offered["industries"],
+            "countries": offered["countries"],
+            "languages": languages_of(offered["languages"], values["languages"]),
+            "opened": path_in(offered["industries"], values["industry"])[:-1]}
 
 
 @router.get("/organizations/{organization_id}/edit", response_class=HTMLResponse)
 @requires_login
 async def edit(request: Request, organization_id: str, session):
-    async def page(details: dict, tree: list[dict]) -> HTMLResponse:
+    async def page(details: dict, offered: dict[str, list[dict]]) -> HTMLResponse:
         return HTMLResponse(rendered("organization_edit.html",
-                                     **editor_context(details, shown(editable_of(details["profile"])), tree),
+                                     **editor_context(details, shown(editable_of(details["profile"])), offered),
                                      **(await page_context(request, session))))
 
-    async def opened(details: dict, tree: list[dict]) -> HTMLResponse:
-        return await page(details, tree) if "edit" in details["rights"] else refused()
+    async def opened(details: dict, offered: dict[str, list[dict]]) -> HTMLResponse:
+        return await page(details, offered) if "edit" in details["rights"] else refused()
 
-    return await opened(*await asyncio.gather(details_of(organization_id, session["token"]), industries()))
+    return await opened(*await asyncio.gather(details_of(organization_id, session["token"]), choices()))
 
 
 @router.post("/organizations/{organization_id}/edit", response_class=HTMLResponse)
 @requires_login
 async def save(request: Request, organization_id: str, session):
-    def form(details: dict, values: dict, tree: list[dict], status_code: int = 200, **flags) -> HTMLResponse:
-        return HTMLResponse(rendered("organization_editor_form.html", **editor_context(details, values, tree), **flags),
+    def form(details: dict, values: dict, offered: dict, status_code: int = 200, **flags) -> HTMLResponse:
+        return HTMLResponse(rendered("organization_editor_form.html",
+                                     **editor_context(details, values, offered),
+                                     **flags),
                             status_code=status_code)
 
-    def answered(submitted: dict, response, tree: list[dict]) -> HTMLResponse:
-        return (form(response.json(), shown(editable_of(response.json()["profile"])), tree, saved=True)
+    def answered(submitted: dict, response, offered: dict) -> HTMLResponse:
+        return (form(response.json(), shown(editable_of(response.json()["profile"])), offered, saved=True)
                 if response.status_code == 200 else
                 form({"id": organization_id},
                      shown(submitted),
-                     tree,
+                     offered,
                      response.status_code,
                      error=problem(response.status_code)))
 
@@ -200,7 +221,7 @@ async def save(request: Request, organization_id: str, session):
                                                                  f"{quote(organization_id, safe='')}",
                                                                  token=session["token"],
                                                                  data=payload(submitted)),
-                                              industries()))
+                                              choices()))
 
     return await sent(editable_from(await request.form()))
 
@@ -211,10 +232,13 @@ async def entry(request: Request, section: str, session):
     def unknown() -> NoReturn:
         raise HTTPException(status_code=404, detail="unknown_section")
 
-    def blank(chosen: str) -> dict:
-        return field_shown({}) if chosen == "field" else location_shown({})
+    async def blank() -> HTMLResponse:
+        return (HTMLResponse(rendered("organization_editor_entry.html", section=section, item=field_shown({})))
+                if section == "field" else
+                HTMLResponse(rendered("organization_editor_entry.html",
+                                      section=section,
+                                      item=location_shown({}),
+                                      countries=await listed("countries"))))
 
-    return (HTMLResponse(rendered("organization_editor_entry.html", section=section, item=blank(section)))
-            if section in ("field", "location") else
-            unknown())
+    return await blank() if section in ("field", "location") else unknown()
 

@@ -216,9 +216,12 @@ The web client itself always signs in as the person, by adding `profed_identity=
 `/oauth/authorize`; any other app may do the same. Its avatar button at the top right then switches
 between the person and the organizations it acts for, and the page `/organizations` lists every
 organization the account has a role in. From there, owner and members open the editor of an
-organization's profile, including its industry from ISIC Rev. 5 (`GET /api/profed/industries`), and
+organization's profile, including its industry from ISIC Rev. 5 (`GET /api/profed/industries`) and
+its countries and languages by name (`GET /api/profed/countries`, `GET /api/profed/languages`), and
 owner and managers open its management page: members, managers, suborganizations, handing over and
-deleting. With a person's token,
+deleting. The actor document of an organization names its parent and its direct children
+(`parentOrganization`, `subOrganization`). An account shows such a relation only when both sides
+name each other and live on the same host. With a person's token,
 
     curl -s -X POST -H "Authorization: Bearer <token>" \
          https://<your domain>/api/profed/organizations/<id>/token

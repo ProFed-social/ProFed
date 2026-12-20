@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from _fakes import configured
 from profed.identity import account_id
 from profed.models.mastodon import Account, Status
+from profed.models.organization_facts import OrganizationFacts
 from profed.components.api.c2s.v1.accounts import router as accounts_module
 from profed.components.api.c2s.shared.auth import current_user, current_user_optional
 from profed.core.message_bus.source_key import source_key
@@ -954,4 +955,34 @@ def test_the_profile_is_read_on_behalf_of_the_logged_in_user(fake_bus):
             TestClient(app).get("/accounts/123456/statuses")
 
     assert store.fetch_by_actor.call_args.kwargs["viewer"] == "https://example.com/actors/alice"
+
+
+def organization_account(**facts):
+    return Account(id="3",
+                   username="press",
+                   acct="press@remote.example",
+                   display_name="Press",
+                   url="https://remote.example/@press",
+                   uri="https://remote.example/actors/press",
+                   organization=OrganizationFacts.model_validate({"slogan": "News", **facts}))
+
+
+def acme():
+    return {"uri": "https://remote.example/actors/acme", "acct": "acme@remote.example", "display_name": "Acme"}
+
+
+@pytest.mark.parametrize("path, lookup", [("/accounts/lookup?acct=press@remote.example", "lookup_by_acct"),
+                                          ("/accounts/3", "lookup_by_id")])
+def test_a_single_account_shows_its_confirmed_relatives(anon_client, path, lookup):
+    confirmed = AsyncMock(return_value=organization_account(parent=acme()))
+
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+        with patch(f"profed.components.api.c2s.v1.accounts.router.{lookup}",
+                   new=AsyncMock(return_value=organization_account())):
+            with patch("profed.components.api.c2s.v1.accounts.router.with_relatives", new=confirmed):
+                response = anon_client.get(path)
+
+    assert (response.json()["organization"]["slogan"], response.json()["organization"]["parent"]["acct"]) == (
+        "News", "acme@remote.example")
+    assert confirmed.await_args_list[0].args[0].organization.parent is None
 

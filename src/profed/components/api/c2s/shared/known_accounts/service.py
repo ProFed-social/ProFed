@@ -5,11 +5,13 @@ import asyncio
 import json
 from datetime import datetime, timezone, timedelta
 from typing import Optional
+from urllib.parse import urlsplit
 from profed.core.message_bus import message_bus
 from profed.identity import is_local, is_local_url
 from profed.topics.unknown_actors_topic import throttled_id
 from .storage import storage
 from profed.models.mastodon import Account
+from profed.models.organization_facts import OrganizationFacts, Related
 
 
 WEBFINGER_CACHE_TTL = 86400
@@ -67,9 +69,7 @@ def _verified_at(entry: dict) -> str | None:
 
 
 def _with_state(field: dict, entry: dict) -> dict:
-    return dict(field,
-                verified_at=_verified_at(entry),
-                **({"state": entry["state"]} if entry.get("state") else {}))
+    return dict(field, verified_at=_verified_at(entry), **({"state": entry["state"]} if entry.get("state") else {}))
 
 
 def _verified_fields(fields: list, links: dict) -> list:
@@ -81,10 +81,18 @@ def _me_links(row: dict) -> dict:
     return json.loads(known) if isinstance(known, str) else known
 
 
+def without_relatives(account: Account) -> Account:
+    return (account.model_copy(update={"organization": account.organization.model_copy(update={"parent": None,
+                                                                                               "children": []})})
+            if account.organization is not None else
+            account)
+
+
 def _account_from_row(row: dict) -> Account:
-    account = Account.model_validate(row["account"])
-    account.fields = _verified_fields(account.fields, _me_links(row))
-    return account
+    def verified(account: Account) -> Account:
+        return account.model_copy(update={"fields": _verified_fields(account.fields, _me_links(row))})
+
+    return without_relatives(verified(Account.model_validate(row["account"])))
 
 
 async def lookup_by_id(account_id: int, config: dict | None = None) -> Optional[Account]:
@@ -123,4 +131,59 @@ async def cached_multiple(actor_urls: list[str]) -> dict[str, Account]:
     return {url: account
             for url, account in zip(actor_urls, await asyncio.gather(*(cached_by_actor_url(url) for url in actor_urls)))
             if account is not None}
+
+
+def declared(row: Optional[dict]) -> OrganizationFacts:
+    def facts(stated: Optional[dict]) -> OrganizationFacts:
+        return OrganizationFacts.model_validate(stated) if stated else OrganizationFacts()
+
+    return facts(((row or {}).get("account") or {}).get("organization"))
+
+
+def neighbours(one: str, other: str) -> bool:
+    return urlsplit(one)[:2] == urlsplit(other)[:2]
+
+
+def face(row: dict) -> Related:
+    def of(account: Account) -> Related:
+        return Related(uri=row["actor_url"],
+                       id=account.id,
+                       acct=account.acct,
+                       username=account.username,
+                       display_name=account.display_name,
+                       avatar=account.avatar,
+                       url=account.url)
+
+    return of(Account.model_validate(row["account"]))
+
+
+async def with_relatives(account: Account) -> Account:
+    def wanted(own: OrganizationFacts) -> list[str]:
+        return [uri
+                for uri in [*([own.parent.uri] if own.parent else []), *(child.uri for child in own.children)]
+                if neighbours(account.uri, uri)]
+
+    def parent_of(own: OrganizationFacts, rows: dict[str, dict]) -> Optional[Related]:
+        row = rows.get(own.parent.uri) if own.parent else None
+        return (face(row)
+                if row is not None and account.uri in [child.uri for child in declared(row).children] else
+                None)
+
+    def children_of(own: OrganizationFacts, rows: dict[str, dict]) -> list[Related]:
+        return [face(rows[child.uri])
+                for child in own.children
+                if child.uri in rows and (declared(rows[child.uri]).parent or Related(uri="")).uri == account.uri]
+
+    async def answered(own: OrganizationFacts, rows: dict[str, dict]) -> Account:
+        await asyncio.gather(*(_request_actor_url(uri) for uri in wanted(own) if uri not in rows))
+        return account.model_copy(update={"organization": (account.organization or OrganizationFacts()).model_copy(
+            update={"parent": parent_of(own, rows), "children": children_of(own, rows)})})
+
+    async def looked_up(own: OrganizationFacts) -> Account:
+        found = await (await storage()).get_by_actor_urls(wanted(own)) if wanted(own) else []
+        return await answered(own, {row["actor_url"]: row for row in found})
+
+    return (await looked_up(declared(await (await storage()).get_by_actor_url(account.uri)))
+            if account.organization is not None else
+            account)
 

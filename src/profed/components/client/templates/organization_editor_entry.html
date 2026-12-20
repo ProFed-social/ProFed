@@ -1,3 +1,3 @@
 {% from "profile_editor_entries.html" import field_entry %}
 {% from "organization_editor_entries.html" import location_entry %}
-{% if section == "field" %}{{ field_entry(item) }}{% else %}{{ location_entry(item) }}{% endif %}
+{% if section == "field" %}{{ field_entry(item) }}{% else %}{{ location_entry(item, countries) }}{% endif %}

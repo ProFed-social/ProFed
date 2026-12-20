@@ -62,6 +62,11 @@ The protocol specification and architecture documentation are licensed under:
 
 MIT License
 
+Some data files in the package come from Unicode, Inc. and keep their own license, the Unicode License v3:
+the English names of countries and languages from the Unicode Common Locale Data Repository
+(`src/profed/countries/names`, `src/profed/languages/names`, each with `UNICODE-LICENSE.txt` next to it) and
+the emoji list `src/profed/emoji/emoji-test.txt`.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ---

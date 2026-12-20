@@ -13,20 +13,22 @@ class OrganizationActorStorage(BaseStorage):
                                    handle TEXT NOT NULL,
                                    profile JSONB NOT NULL,
                                    public_key_pem TEXT NOT NULL,
-                                   published TEXT NOT NULL)""")
+                                   published TEXT NOT NULL,
+                                   parent TEXT)""")
 
     async def founded(self, organization: dict) -> None:
         await self.execute("""INSERT INTO
                                   organization_actor.organizations
-                                      (id, handle, profile, public_key_pem, published)
+                                      (id, handle, profile, public_key_pem, published, parent)
                               VALUES
-                                  ($1, $2, $3, $4, $5)
+                                  ($1, $2, $3, $4, $5, $6)
                               ON CONFLICT (id) DO NOTHING""",
                            organization["id"],
                            organization["handle"],
                            organization["profile"],
                            organization["public_key_pem"],
-                           organization["published"])
+                           organization["published"],
+                           organization.get("parent"))
 
     async def edited(self, organization: str, changes: dict) -> Optional[dict]:
         return await self.fetch_one("""UPDATE
@@ -50,8 +52,49 @@ class OrganizationActorStorage(BaseStorage):
                                        WHERE
                                            id = $1
                                        RETURNING
-                                           handle""",
+                                           handle,
+                                           parent""",
                                     organization)
+
+    async def organization(self, organization: str) -> Optional[dict]:
+        return await self.fetch_one("""SELECT
+                                           id,
+                                           handle,
+                                           profile,
+                                           public_key_pem,
+                                           published
+                                       FROM
+                                           organization_actor.organizations
+                                       WHERE
+                                           id = $1""",
+                                    organization)
+
+    async def relatives(self, organization: str) -> dict:
+        def shaped(found: Optional[dict]) -> dict:
+            return ({"parent": found["parent"], "children": list(found["children"])}
+                    if found is not None else
+                    {"parent": None, "children": []})
+
+        return shaped(await self.fetch_one("""SELECT
+                                                  (SELECT
+                                                       above.handle
+                                                   FROM
+                                                       organization_actor.organizations AS above
+                                                   WHERE
+                                                       above.id = own.parent) AS parent,
+                                                  ARRAY(SELECT
+                                                            below.handle
+                                                        FROM
+                                                            organization_actor.organizations AS below
+                                                        WHERE
+                                                            below.parent = own.id
+                                                        ORDER BY
+                                                            below.handle) AS children
+                                              FROM
+                                                  organization_actor.organizations AS own
+                                              WHERE
+                                                  own.id = $1""",
+                                           organization))
 
 
 def held() -> tuple:

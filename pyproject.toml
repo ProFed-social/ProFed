@@ -71,7 +71,8 @@ where = ["src"]
 [tool.setuptools.package-data]
 "profed.components.client" = ["templates/*", "static/*", "static/fonts/*", "static/vendor/*"]
 "profed.emoji" = ["emoji-test.txt"]
-"profed.languages" = ["codes"]
+"profed.languages" = ["codes", "names", "UNICODE-LICENSE.txt"]
+"profed.countries" = ["names", "UNICODE-LICENSE.txt"]
 "profed.industries" = ["isic-rev5.csv"]
 
 

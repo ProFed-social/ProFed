@@ -333,6 +333,45 @@ def test_the_industries_are_a_public_tree(monkeypatch):
     assert response.headers["cache-control"] == "public, max-age=86400"
 
 
+@pytest.mark.parametrize("path, first", [("/countries", {"code": "AF", "name": "Afghanistan"}),
+                                         ("/languages", {"code": "ab", "name": "Abkhazian"})])
+def test_countries_and_languages_are_public_lists_by_name(path, first):
+    app = FastAPI()
+    app.include_router(organizations_module.router)
+
+    response = TestClient(app).get(path)
+
+    assert response.json()[0] == first
+    assert response.headers["cache-control"] == "public, max-age=86400"
+
+
+def located(country, **more):
+    return {"locations[0][name]": "Lab", "locations[0][country]": country, **more}
+
+
+def test_a_location_in_a_known_country_is_kept(monkeypatch, fake_bus):
+    response = as_user(monkeypatch, "alice", amce()).patch("/organizations/o1", data=located("CH"))
+
+    assert (response.status_code, response.json()["profile"]["locations"][0]["country"]) == (200, "CH")
+
+
+def test_a_country_that_is_no_code_is_refused(monkeypatch, fake_bus):
+    response = as_user(monkeypatch, "alice", amce()).patch("/organizations/o1", data=located("Switzerland"))
+
+    assert (response.status_code, response.json()["detail"]) == (422, "unknown_country")
+    assert published(fake_bus) == []
+
+
+def test_a_country_written_before_the_codes_may_stay(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row(locations=[{"name": "Lab", "country": "Switzerland"}])])
+
+    response = as_user(monkeypatch, "alice", store).patch("/organizations/o1",
+                                                          data=located("Switzerland", slogan="We make things"))
+
+    assert response.status_code == 200
+    assert published(fake_bus)[0]["payload"]["profile"] == {"slogan": "We make things"}
+
+
 def test_an_unknown_organization_is_not_found(monkeypatch):
     response = as_user(monkeypatch, "alice", FakeOrganizations()).get("/organizations/o9")
 

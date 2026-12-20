@@ -42,6 +42,10 @@ def industry_of(code: Optional[str]) -> Optional[dict]:
     return {"code": code, "scheme": "ISIC Rev. 5", "name": titles()[code]} if code in titles() else None
 
 
+def related(handle: str) -> dict:
+    return {"type": "Organization", "id": actor_url_from_username(handle)}
+
+
 def headquarters_of(locations: list[dict]) -> Optional[dict]:
     headquarters = next((location for location in locations if location.get("headquarters")), None)
     return postal_address(headquarters) if headquarters is not None else None
@@ -71,7 +75,9 @@ class Organization(Actor):
               "postalCode": "schema:postalCode",
               "addressLocality": "schema:addressLocality",
               "addressRegion": "schema:addressRegion",
-              "addressCountry": "schema:addressCountry"},
+              "addressCountry": "schema:addressCountry",
+              "parentOrganization": "schema:parentOrganization",
+              "subOrganization": "schema:subOrganization"},
              {"org": "http://www.w3.org/ns/org#",
               "classification": "org:classification"}]
 
@@ -94,13 +100,17 @@ class Organization(Actor):
     knowsLanguage: list[str] | None = None
     address: dict | None = None
     location: list[dict] | None = None
+    parentOrganization: dict | None = None
+    subOrganization: list[dict] | None = None
 
     @classmethod
     def from_profile(cls,
                      handle: str,
                      profile: dict,
                      public_key_pem: Optional[str],
-                     published: Optional[str]) -> "Organization":
+                     published: Optional[str],
+                     parent: Optional[str] = None,
+                     children: tuple[str, ...] = ()) -> "Organization":
         actor_url = actor_url_from_username(handle)
         locations = profile.get("locations") or []
         return cls(id=actor_url,
@@ -127,5 +137,7 @@ class Organization(Actor):
                    knowsAbout=profile.get("specialities") or None,
                    knowsLanguage=profile.get("languages") or None,
                    address=headquarters_of(locations),
-                   location=[place(location) for location in locations] or None)
+                   location=[place(location) for location in locations] or None,
+                   parentOrganization=related(parent) if parent else None,
+                   subOrganization=[related(child) for child in children] or None)
 

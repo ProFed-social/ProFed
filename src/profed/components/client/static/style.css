@@ -1654,6 +1654,21 @@ details.warning[open] .warning-less { display: inline; }
   font-variant-numeric: tabular-nums;
 }
 .industry-none { margin-bottom: .3rem; }
+.choice-filter { margin: .4rem 0 .5rem; }
+.choice-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: .15rem 1rem;
+  max-height: 16rem;
+  overflow: auto;
+  padding: .4rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.listed-choice:not([hidden]) { display: flex; align-items: baseline; gap: .45rem; min-width: 0; cursor: pointer; }
+.listed-choice input { margin: 0; }
+.choice-name { min-width: 0; }
+.choice-code { color: var(--muted); font-size: .85rem; }
 
 .organization-manage-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-bottom: 1rem; }
 .organization-manage-head .avatar { width: 56px; height: 56px; }

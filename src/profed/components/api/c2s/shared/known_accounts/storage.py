@@ -100,6 +100,16 @@ class _Storage(BaseStorage):
                                        WHERE actor_url = $1""",
                                     actor_url)
 
+    async def get_by_actor_urls(self, actor_urls: list[str]) -> list[dict]:
+        return await self.fetch_all("""SELECT
+                                           actor_url,
+                                           account
+                                       FROM
+                                           api.known_accounts
+                                       WHERE
+                                           actor_url = ANY($1::text[])""",
+                                    actor_urls)
+
 
 _instance: _Storage | None = None
 

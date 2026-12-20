@@ -25,11 +25,12 @@ def zurich(**more):
             **more}
 
 
-def document(profile=None, key: str | None = "PUBLIC KEY"):
-    return Organization.from_profile("amce_",
+def document(profile=None, key: str | None = "PUBLIC KEY", handle: str = "amce_", **relatives):
+    return Organization.from_profile(handle,
                                      profile or {},
                                      key,
-                                     "2026-12-19T10:00:00+00:00").model_dump(by_alias=True, exclude_none=True)
+                                     "2026-12-19T10:00:00+00:00",
+                                     **relatives).model_dump(by_alias=True, exclude_none=True)
 
 
 def test_an_organization_is_an_actor_of_its_own_type():
@@ -161,5 +162,33 @@ def test_the_context_names_every_term_it_uses():
             "classification",
             "industry",
             "PropertyValue",
-            "value"} <= terms
+            "value",
+            "parentOrganization",
+            "subOrganization"} <= terms
+
+
+def test_the_relatives_are_terms_of_schema_org():
+    context = document()["@context"]
+    terms = {term: meaning for part in context if isinstance(part, dict) for term, meaning in part.items()}
+
+    assert (terms["parentOrganization"], terms["subOrganization"]) == ("schema:parentOrganization",
+                                                                       "schema:subOrganization")
+
+
+def test_a_suborganization_refers_to_the_actor_of_its_parent():
+    assert document(handle="press.amce_", parent="amce_")["parentOrganization"] == {
+        "type": "Organization",
+        "id": "https://profed.example/actors/amce_"}
+
+
+def test_an_organization_refers_to_the_actors_of_its_direct_children():
+    assert document(children=("dev.amce_", "press.amce_"))["subOrganization"] == [
+        {"type": "Organization", "id": "https://profed.example/actors/dev.amce_"},
+        {"type": "Organization", "id": "https://profed.example/actors/press.amce_"}]
+
+
+def test_a_root_without_children_has_no_relatives():
+    shown = document(parent=None, children=())
+
+    assert "parentOrganization" not in shown and "subOrganization" not in shown
 

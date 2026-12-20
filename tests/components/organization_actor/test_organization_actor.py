@@ -34,6 +34,14 @@ class FakeActorStore:
     async def deleted(self, organization):
         return self.rows.pop(organization, None)
 
+    async def organization(self, organization):
+        return self.rows.get(organization)
+
+    async def relatives(self, organization):
+        parent = (self.rows.get(organization) or {}).get("parent")
+        return {"parent": self.rows[parent]["handle"] if parent in self.rows else None,
+                "children": sorted(row["handle"] for row in self.rows.values() if row.get("parent") == organization)}
+
 
 @pytest.fixture(autouse=True)
 def instance():
@@ -128,6 +136,78 @@ async def test_a_deletion_removes_the_description(fake_bus, store):
     assert store.rows == {}
 
 
+def suborganization(handle="press.amce_", parent="o1"):
+    return founded(handle, owner={"organization": parent})
+
+
+def relatives_of(event):
+    return (event["payload"].get("parentOrganization"), event["payload"].get("subOrganization"))
+
+
+def actor(handle):
+    return {"type": "Organization", "id": f"https://profed.example/actors/{handle}"}
+
+
+async def test_a_suborganization_names_its_parent_and_the_parent_its_new_child(fake_bus, store):
+    await replayed(fake_bus,
+                   message(1, "founded", founded(name="AMCE Solutions")),
+                   message(2, "founded", suborganization(), "o2"))
+
+    [_, child, parent] = published(fake_bus)
+    assert ((child["event_type"], child["object_id"], relatives_of(child)) ==
+            ("created", "press.amce_", (actor("amce_"), None)))
+    assert ((parent["event_type"], parent["object_id"], relatives_of(parent)) ==
+            ("updated", "amce_", (None, [actor("press.amce_")])))
+    assert parent["payload"]["name"] == "AMCE Solutions"
+
+
+async def test_the_update_of_the_parent_has_its_own_place_in_the_organizations(fake_bus, store):
+    await replayed(fake_bus, message(1, "founded", founded()), message(5, "founded", suborganization(), "o2"))
+
+    assert {source_key("organizations").message_id(5), source_key("organizations|parent").message_id(5)} <= set(
+        fake_bus.topic("organization_actors")._published_ids)
+
+
+async def test_a_parent_names_only_its_direct_children(fake_bus, store):
+    await replayed(fake_bus,
+                   message(1, "founded", founded()),
+                   message(2, "founded", suborganization("press.amce_"), "o2"),
+                   message(3, "founded", suborganization("dev.amce_"), "o3"),
+                   message(4, "founded", suborganization("web.press.amce_", "o2"), "o4"))
+
+    parents = [event for event in published(fake_bus) if event["event_type"] == "updated"]
+    assert [(event["object_id"], relatives_of(event)) for event in parents][-2:] == [
+        ("amce_", (None, [actor("dev.amce_"), actor("press.amce_")])),
+        ("press.amce_", (actor("amce_"), [actor("web.press.amce_")]))]
+
+
+async def test_an_edit_keeps_the_relatives(fake_bus, store):
+    await replayed(fake_bus,
+                   message(1, "founded", founded()),
+                   message(2, "founded", suborganization(), "o2"),
+                   message(3, "profile_edited", {"by": "alice", "profile": {"slogan": "Hi"}}, "o2"))
+
+    assert relatives_of(published(fake_bus)[-1]) == (actor("amce_"), None)
+
+
+async def test_a_deleted_child_leaves_its_parent(fake_bus, store):
+    await replayed(fake_bus,
+                   message(1, "founded", founded()),
+                   message(2, "founded", suborganization(), "o2"),
+                   message(3, "deleted", {"by": "alice"}, "o2"))
+
+    [deleted, parent] = published(fake_bus)[-2:]
+    assert (deleted["event_type"], deleted["object_id"]) == ("deleted", "press.amce_")
+    assert (parent["event_type"], parent["object_id"], relatives_of(parent)) == ("updated", "amce_", (None, None))
+    assert source_key("organizations|parent").message_id(3) in fake_bus.topic("organization_actors")._published_ids
+
+
+async def test_a_root_has_no_parent_to_tell(fake_bus, store):
+    await replayed(fake_bus, message(1, "founded", founded()), message(2, "deleted", {"by": "alice"}))
+
+    assert [event["event_type"] for event in published(fake_bus)] == ["created", "deleted"]
+
+
 async def test_a_deletion_of_an_unknown_organization_says_nothing(fake_bus, store):
     await replayed(fake_bus, message(2, "deleted", {"by": "alice"}))
 
@@ -190,7 +270,47 @@ async def test_a_founding_is_stored_once(real_store, conn):
                               "published": "2026"})
 
     assert "ON CONFLICT (id) DO NOTHING" in flat(conn.execute.await_args.args[0])
-    assert conn.execute.await_args.args[1:] == ("o1", "amce_", {}, "PUBLIC KEY", "2026")
+    assert conn.execute.await_args.args[1:] == ("o1", "amce_", {}, "PUBLIC KEY", "2026", None)
+
+
+async def test_a_founding_keeps_the_parent(real_store, conn):
+    await real_store.founded({"id": "o2",
+                              "handle": "press.amce_",
+                              "profile": {},
+                              "public_key_pem": "PUBLIC KEY",
+                              "published": "2026",
+                              "parent": "o1"})
+
+    assert "(id, handle, profile, public_key_pem, published, parent)" in flat(conn.execute.await_args.args[0])
+    assert conn.execute.await_args.args[-1] == "o1"
+
+
+async def test_the_table_knows_the_parent(real_store, conn):
+    await real_store.ensure_schema()
+
+    assert "parent TEXT" in flat(conn.execute.await_args.args[0])
+
+
+async def test_relatives_are_the_handles_of_parent_and_direct_children(real_store, conn):
+    conn.fetchrow.return_value = {"parent": "amce_", "children": ["dev.press.amce_"]}
+
+    assert await real_store.relatives("o2") == {"parent": "amce_", "children": ["dev.press.amce_"]}
+    sql = flat(conn.fetchrow.await_args.args[0])
+    assert "above.id = own.parent" in sql
+    assert "below.parent = own.id ORDER BY below.handle" in sql
+    assert conn.fetchrow.await_args.args[1:] == ("o2",)
+
+
+async def test_an_unknown_organization_has_no_relatives(real_store, conn):
+    assert await real_store.relatives("o9") == {"parent": None, "children": []}
+
+
+async def test_an_organization_is_read_whole(real_store, conn):
+    conn.fetchrow.return_value = {"id": "o1", "handle": "amce_"}
+
+    assert await real_store.organization("o1") == {"id": "o1", "handle": "amce_"}
+    assert flat(conn.fetchrow.await_args.args[0]) == ("SELECT id, handle, profile, public_key_pem, published "
+                                                      "FROM organization_actor.organizations WHERE id = $1")
 
 
 async def test_an_edit_merges_and_answers_with_the_organization(real_store, conn):
@@ -201,11 +321,11 @@ async def test_an_edit_merges_and_answers_with_the_organization(real_store, conn
         conn.fetchrow.await_args.args[0])
 
 
-async def test_a_deletion_answers_with_the_handle(real_store, conn):
-    conn.fetchrow.return_value = {"handle": "amce_"}
+async def test_a_deletion_answers_with_handle_and_parent(real_store, conn):
+    conn.fetchrow.return_value = {"handle": "press.amce_", "parent": "o1"}
 
-    assert await real_store.deleted("o1") == {"handle": "amce_"}
-    assert "RETURNING handle" in flat(conn.fetchrow.await_args.args[0])
+    assert await real_store.deleted("o2") == {"handle": "press.amce_", "parent": "o1"}
+    assert "RETURNING handle, parent" in flat(conn.fetchrow.await_args.args[0])
 
 
 async def test_an_uninitialised_storage_says_so(monkeypatch):

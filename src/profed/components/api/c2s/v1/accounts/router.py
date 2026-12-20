@@ -10,7 +10,10 @@ from fastapi.encoders import jsonable_encoder
 from profed.components.api.c2s.profed.organizations.editing import mastodon_keys, revised, validated
 from profed.components.api.c2s.shared.auth import current_user, current_user_optional, refused
 from profed.components.api.c2s.shared.follows.storage import storage as follows_storage
-from profed.components.api.c2s.shared.known_accounts.service import lookup_by_id, lookup_by_acct, lookup_by_actor_url
+from profed.components.api.c2s.shared.known_accounts.service import (lookup_by_id,
+                                                                     lookup_by_acct,
+                                                                     lookup_by_actor_url,
+                                                                     with_relatives)
 from profed.components.api.c2s.shared.organizations import storage as organizations_storage
 from profed.components.api.c2s.shared.pagination import paginated
 from profed.components.api.c2s.shared.statuses import as_objects, service
@@ -189,12 +192,14 @@ async def unfollow(account_id: str, claims: Annotated[dict, Depends(current_user
 
 @router.get("/accounts/lookup")
 async def lookup(acct: str, claims: Annotated[dict | None, Depends(current_user_optional)] = None):
-    return await _with_counts(not_found_if_none(await _resolve_account(acct, {}), "account_not_found"))
+    return await _with_counts(await with_relatives(not_found_if_none(await _resolve_account(acct, {}),
+                                                                     "account_not_found")))
 
 
 @router.get("/accounts/{account_id}")
 async def get_account(account_id: str, claims: Annotated[dict | None, Depends(current_user_optional)] = None):
-    return await _with_counts(not_found_if_none(await _resolve_account(account_id, {}), "account_not_found"))
+    return await _with_counts(await with_relatives(not_found_if_none(await _resolve_account(account_id, {}),
+                                                                     "account_not_found")))
 
 
 @router.get("/accounts/{account_id}/followers")

@@ -73,16 +73,24 @@
   </fieldset>
   <fieldset class="editor-section">
     <legend>Locations</legend>
-    <div class="editor-entries" id="editor-location">{% for item in values.locations %}{{ location_entry(item) }}{% endfor %}</div>
+    <div class="editor-entries" id="editor-location">{% for item in values.locations %}{{ location_entry(item, countries) }}{% endfor %}</div>
     <button type="button" class="editor-add" hx-get="/organizations/editor/entry/location" hx-target="#editor-location"
             hx-swap="beforeend">Add location</button>
   </fieldset>
   <fieldset class="editor-section">
     <legend>Languages</legend>
-    <label class="field">
-      <input type="text" name="languages" value="{{ values.languages }}" aria-label="Languages" placeholder="en, de">
-      <span class="field-hint">The languages the organization communicates in, as codes separated by commas.</span>
-    </label>
+    <span class="field-hint">The languages the organization communicates in.</span>
+    <input type="search" class="choice-filter" placeholder="Filter by name or code" data-choice-filter="language-choices"
+           aria-label="Filter languages">
+    <div class="choice-list" id="language-choices">
+      {%- for language in languages %}
+      <label class="listed-choice" data-choice="{{ language.name | lower }} {{ language.code | lower }}">
+        <input type="checkbox" name="languages" value="{{ language.code }}"{% if language.checked %} checked{% endif %}>
+        <span class="choice-name">{{ language.name }}</span>
+        <code class="choice-code">{{ language.code }}</code>
+      </label>
+      {%- endfor %}
+    </div>
   </fieldset>
   <div class="editor-actions"><button type="submit" class="editor-save">Save profile</button></div>
 </form>

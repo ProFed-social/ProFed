@@ -8,6 +8,7 @@ from typing import Any
 
 from .media_object import MediaKind
 from .activity_pub.vocabulary import public_collection
+from .organization_facts import OrganizationFacts, facts_of
 from .resume import Resume
 from profed.identity import account_id, domain, heuristic_acct
 from profed.sanitize import sanitize_html, strip_tags
@@ -48,6 +49,7 @@ class Account(BaseModel):
     fields: list[Any] = Field(default_factory=list)
     source: dict[str, Any] | None = None
     resume: Resume | None = None
+    organization: OrganizationFacts | None = None
 
     @field_serializer("avatar", "avatar_static", when_used="json")
     def pictured(self, avatar: str | None) -> str:
@@ -83,6 +85,7 @@ class Account(BaseModel):
                    discoverable=actor.get("discoverable"),
                    fields=property_value_fields(actor.get("attachment")),
                    resume=Resume.model_validate(resume) if resume else None,
+                   organization=facts_of(actor),
                    **({"created_at": created} if created is not None else {}))
 
 

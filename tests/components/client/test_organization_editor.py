@@ -37,6 +37,17 @@ def tree() -> list[dict]:
                       node("621", "Programming", node("6211", "Games"), node("6219", "Other programming"))))]
 
 
+def countries() -> list[dict]:
+    return [{"code": "DE", "name": "Germany"}, {"code": "CH", "name": "Switzerland"}]
+
+
+def languages() -> list[dict]:
+    return [{"code": "ab", "name": "Abkhazian"},
+            {"code": "en", "name": "English"},
+            {"code": "fr", "name": "French"},
+            {"code": "de", "name": "German"}]
+
+
 def profile(**changes) -> dict:
     return {"name": "AMCE",
             "summary": "<p>We <strong>build</strong></p>",
@@ -88,6 +99,8 @@ class Api:
 def standard(responses=None) -> dict:
     return {("GET", "/api/profed/organizations/o1"): answer(200, details()),
             ("GET", "/api/profed/industries"): answer(200, tree()),
+            ("GET", "/api/profed/countries"): answer(200, countries()),
+            ("GET", "/api/profed/languages"): answer(200, languages()),
             **(responses or {})}
 
 
@@ -132,8 +145,8 @@ def chosen(page: BeautifulSoup, name: str) -> str:
 async def test_the_editor_shows_the_profile(monkeypatch):
     page = await editor(monkeypatch)
 
-    assert [value(page, name) for name in ("display_name", "slogan", "note", "founded", "languages")] == [
-        "AMCE", "Things that work", "We **build**", "1999", "en, de"]
+    assert [value(page, name) for name in ("display_name", "slogan", "note", "founded")] == [
+        "AMCE", "Things that work", "We **build**", "1999"]
     assert value(page, "specialities") == "Rockets\nAnvils"
     assert (chosen(page, "size"), chosen(page, "kind")) == ("11-50", "privately_held")
     assert [field["value"] for field in page.select("#editor-field input")] == ["Web", "https://amce.example"]
@@ -153,9 +166,47 @@ async def test_a_location_shows_its_address_and_the_headquarters(monkeypatch):
                                                                                  "Main 1",
                                                                                  "8050",
                                                                                  "Zurich",
-                                                                                 "",
-                                                                                 "CH"]
+                                                                                 ""]
     assert one(location, "input[name=headquarters]").has_attr("checked")
+
+
+def countries_offered(location) -> list[tuple[str, str]]:
+    return [(str(option["value"]), option.get_text()) for option in location.select("select[name$='[country]'] option")]
+
+
+async def test_the_country_is_chosen_from_the_list_by_name(monkeypatch):
+    [location] = (await editor(monkeypatch)).select("#editor-location .editor-entry")
+
+    assert countries_offered(location) == [("", "—"), ("DE", "Germany"), ("CH", "Switzerland")]
+    assert str(one(location, "select[name$='[country]'] option[selected]")["value"]) == "CH"
+
+
+async def test_a_country_written_before_the_list_stays_selected(monkeypatch):
+    legacy = [{"name": "Lab", "country": "Schweiz", "headquarters": False}]
+    page = await editor(monkeypatch, {("GET", "/api/profed/organizations/o1"): answer(200, details(locations=legacy))})
+    [location] = page.select("#editor-location .editor-entry")
+
+    assert countries_offered(location)[:2] == [("", "—"), ("Schweiz", "Schweiz")]
+    assert str(one(location, "select[name$='[country]'] option[selected]")["value"]) == "Schweiz"
+
+
+def languages_offered(page) -> list[tuple[str, bool]]:
+    return [(str(box["value"]), box.has_attr("checked"))
+            for box in page.select("#language-choices input[name=languages]")]
+
+
+async def test_the_languages_are_chosen_from_the_list_with_the_chosen_first(monkeypatch):
+    page = await editor(monkeypatch)
+
+    assert languages_offered(page) == [("en", True), ("de", True), ("ab", False), ("fr", False)]
+    assert one(page, "label.listed-choice[data-choice='german de']").get_text(" ", strip=True) == "German de"
+
+
+async def test_the_languages_can_be_filtered(monkeypatch):
+    page = await editor(monkeypatch)
+
+    assert one(page, "[data-choice-filter]")["data-choice-filter"] == "language-choices"
+    assert one(page, "script[src='/static/choice_filter.js']").has_attr("defer")
 
 
 async def test_the_industry_of_the_organization_is_chosen_with_its_path_open(monkeypatch):
@@ -207,7 +258,7 @@ async def test_only_the_owner_and_the_members_edit(monkeypatch):
 
 
 async def test_an_unknown_organization_is_not_found(monkeypatch):
-    app, api = client(monkeypatch, {("GET", "/api/profed/industries"): answer(200, tree())})
+    app, api = client(monkeypatch, standard({("GET", "/api/profed/organizations/o1"): answer(404)}))
 
     assert (await requested(app, "GET", "/organizations/o9/edit")).status_code == 404
 
@@ -277,6 +328,23 @@ async def test_saving_sends_the_whole_profile(monkeypatch):
                               "locations[2][headquarters]": "false"}
 
 
+async def sent_languages(monkeypatch, form) -> str:
+    app, api = client(monkeypatch,
+                      standard({("PATCH", "/api/profed/organizations/o1"): answer(200, details(name="AMCE Group"))}))
+
+    await requested(app, "POST", "/organizations/o1/edit", form)
+    [(method, path, kwargs)] = [call for call in api.calls if call[0] == "PATCH"]
+    return kwargs["data"]["languages"]
+
+
+async def test_every_chosen_language_is_sent(monkeypatch):
+    assert await sent_languages(monkeypatch, [*submitted().items(), ("languages", "fr")]) == "en,fr"
+
+
+async def test_choosing_no_language_clears_them(monkeypatch):
+    assert await sent_languages(monkeypatch, [item for item in submitted().items() if item[0] != "languages"]) == ""
+
+
 async def test_a_saved_profile_shows_what_the_server_kept(monkeypatch):
     app, api = client(monkeypatch,
                       standard({("PATCH", "/api/profed/organizations/o1"): answer(200, details(name="AMCE Group"))}))
@@ -298,7 +366,8 @@ async def test_an_unreadable_entry_keeps_what_was_typed(monkeypatch):
 
     assert response.status_code == 422
     assert "could not be read" in one(form, ".form-status.error").get_text()
-    assert (value(form, "display_name"), value(form, "languages")) == ("AMCE Group", "en")
+    assert (value(form, "display_name"), [code for code, checked in languages_offered(form) if checked]) == (
+        "AMCE Group", ["en"])
     locations = form.select("#editor-location .editor-entry")
 
     assert [one(location, "input[name$='[name]']")["value"] for location in locations] == ["Lab", "Head office"]
@@ -316,7 +385,7 @@ async def test_a_lost_membership_says_so(monkeypatch):
 
 
 async def test_a_new_location_comes_with_its_own_token(monkeypatch):
-    app, api = client(monkeypatch, {})
+    app, api = client(monkeypatch, standard())
 
     first, second = [BeautifulSoup((await requested(app, "GET", "/organizations/editor/entry/location")).text,
                                    "html.parser")
@@ -324,6 +393,13 @@ async def test_a_new_location_comes_with_its_own_token(monkeypatch):
 
     assert one(first, "input[name=headquarters]")["value"] != one(second, "input[name=headquarters]")["value"]
     assert one(first, "input[type=hidden]")["value"] == one(first, "input[name=headquarters]")["value"]
+    assert countries_offered(first)[1:] == [("DE", "Germany"), ("CH", "Switzerland")]
+
+
+async def test_a_new_field_needs_no_countries(monkeypatch):
+    app, api = client(monkeypatch, {})
+
+    assert (await requested(app, "GET", "/organizations/editor/entry/field")).status_code == 200
 
 
 async def test_a_new_field_has_label_and_content(monkeypatch):
@@ -358,6 +434,7 @@ def test_the_form_reads_back_what_the_editor_shows():
                      *[(f"location[{location['token']}][{key}]", location[key])
                        for location in shown["locations"]
                        for key in ("token", *organization_editor.address_keys())],
+                     *[("languages", code) for code in shown["languages"]],
                      ("headquarters", shown["locations"][0]["token"])])
 
     assert organization_editor.editable_from(form) == values
