@@ -150,12 +150,20 @@ async def test_the_organizations_router_brings_its_projection_and_the_actors(mon
     assert "c2s_follows" not in awaited
 
 
-async def test_without_the_organizations_router_there_is_no_organizations_projection(monkeypatch):
+async def test_the_organizations_are_known_wherever_a_token_is_checked(monkeypatch):
     awaited = recorded_initializers(monkeypatch)
-    await c2s.init({}, everything_but("v1_accounts"))
+    await c2s.init({}, everything_but("v1_timelines"))
 
-    assert "c2s_organizations" not in awaited
+    assert awaited.index("c2s_oauth_tokens") < awaited.index("c2s_organizations")
+    assert "c2s_actor" not in awaited
+
+
+async def test_the_sign_in_brings_the_actors_for_its_choice(monkeypatch):
+    awaited = recorded_initializers(monkeypatch)
+    await c2s.init({}, everything_but("oauth"))
+
     assert "c2s_actor" in awaited
+    assert "moderation" not in awaited
 
 
 async def test_the_moderation_is_set_up_after_the_organizations_are_known(monkeypatch):

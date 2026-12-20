@@ -1,12 +1,10 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.topics.oauth_tokens_topic import (validate_oauth_tokens_event,
-                                              validate_oauth_tokens_snapshot_item)
+from profed.topics.oauth_tokens_topic import validate_oauth_tokens_event, validate_oauth_tokens_snapshot_item
 
 
-ISSUED = {"username":  "alice",
-          "client_id": "id123"}
+ISSUED = {"username": "alice", "client_id": "id123"}
 
 
 def test_valid_issued_event_returns_payload():
@@ -46,4 +44,18 @@ def test_valid_snapshot_item_returns_item():
 
 def test_invalid_snapshot_item_returns_none():
     assert validate_oauth_tokens_snapshot_item({}) is None
+
+
+def test_a_token_for_an_organization_names_it():
+    acting = {**ISSUED, "organization": "o1", "via": "t1"}
+
+    assert validate_oauth_tokens_event("issued", acting) == acting
+
+
+def test_a_token_for_an_organization_names_it_by_its_id():
+    assert validate_oauth_tokens_event("issued", {**ISSUED, "organization": {"id": "o1"}}) is None
+
+
+def test_a_token_rides_along_with_another_by_its_value():
+    assert validate_oauth_tokens_snapshot_item({**ISSUED, "token": "t2", "via": None}) is None
 

@@ -63,7 +63,7 @@ async def init(config: dict, deactivate: List[str]) -> None:
                               _projection_initializer(known_accounts_projection,
                                                       known_accounts_projection.handle_events,
                                                       "c2s_known_accounts")),
-                             (["v1_accounts", "profed_organizations"],
+                             (["v1_accounts", "profed_organizations", "oauth"],
                               _projection_initializer(actors_projection,
                                                       actors_projection.handle_account_events,
                                                       "c2s_actor")),
@@ -71,10 +71,6 @@ async def init(config: dict, deactivate: List[str]) -> None:
                               _projection_initializer(follows_projection,
                                                       follows_projection.handle_events,
                                                       "c2s_follows")),
-                             (["profed_organizations"],
-                              _projection_initializer(organizations_projection,
-                                                      organizations_projection.handle_events,
-                                                      "c2s_organizations")),
                              (["v1_pleroma"],
                               _projection_initializer(known_servers_projection,
                                                       known_servers_projection.handle_events,
@@ -143,6 +139,9 @@ async def init(config: dict, deactivate: List[str]) -> None:
         if any(r not in deactivate for r in routers):
             await init_fn(config)
     await oauth.init_tokens()
+    await _projection_initializer(organizations_projection,
+                                  organizations_projection.handle_events,
+                                  "c2s_organizations")(config)
     if "oauth" not in deactivate:
         await oauth.init(config)
     await v1.init(config, v1_deactivate)

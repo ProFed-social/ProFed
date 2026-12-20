@@ -115,7 +115,8 @@ async def login(request: Request):
                                                                  "client_id": cfg["client_id"],
                                                                  "redirect_uri": f"https://{domain()}/auth/callback",
                                                                  "scope": cfg["scope"],
-                                                                 "state": state}),
+                                                                 "state": state,
+                                                                 "profed_identity": "person"}),
                                 status_code=302)
     response.set_cookie(STATE_COOKIE,
                         state,

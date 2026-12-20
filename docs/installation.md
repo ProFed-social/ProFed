@@ -197,6 +197,29 @@ access token of the administrator. Look up the id of `mod_`, then add a member:
     curl -s -X PUT -H "Authorization: Bearer <token>" \
          https://<your domain>/api/profed/organizations/<id of mod_>/roles/<username>/member
 
+## Acting for an organization
+
+The owner and the members of an organization act for it: they post, follow, like and share as
+the organization, and they edit its profile. Managers keep the list of members and nothing else;
+a manager who wants to post for the organization makes themselves a member as well. Owning an
+organization does not by itself make anyone act for its suborganizations; the owner may make
+themselves a member of them.
+
+When an account that may act for at least one organization signs in to an app, ProFed asks whom
+to sign in as. The page shows the account itself and each of its organizations with name, handle
+and avatar, and the app then holds a token for the chosen identity. That token stays valid as long
+as the account is owner or member and the organization exists; afterwards the app has to sign in
+again. The page belongs to the web client at `/sign-in-as`, so an instance that runs the API
+without the web client cannot offer the choice.
+
+The web client itself always signs in as the person, by adding `profed_identity=person` to
+`/oauth/authorize`; any other app may do the same. With a person's token,
+
+    curl -s -X POST -H "Authorization: Bearer <token>" \
+         https://<your domain>/api/profed/organizations/<id>/token
+
+hands out a token for the organization that ends together with the person's token.
+
 ## Keeping the profile up to date
 
 Your page is the source, so the instance has to come back to it. The job is idempotent — a run
@@ -404,6 +427,8 @@ topics themselves is a different matter and will be called out in the release no
 | `404` for everything under `/static/` | The proxy is not serving the `profed-static` volume, or the application container has not started yet and the volume is still empty. |
 | Login works but the profile is empty | The import job has not run yet, or the username from the profile page is not the one your provider sends as `preferred_username`. |
 | `403 reserved_username` at login | The provider sent a `preferred_username` (or, without one, a `sub`) that ends in `_`. Those names belong to organizations. |
+| `404` for `/sign-in-as` after login | The account may act for an organization, but the web client is not running on this instance to ask whom to sign in as. |
+| An app is logged out after a change of roles | Its token was for an organization, and the account is no longer its owner or member. |
 | `[profile_importer] 'url' is required` | `PROFED_PROFILE_URL` is empty. |
 | `ERROR asyncio Task was destroyed but it is pending!` at the end of an import run | Known and harmless: the process does not close its database pools before it exits. The exit code is `0` and the import itself went through; check the line above it in the journal. |
 | `schema "api" does not exist` in the log during a start | A request arrived before the API had rebuilt its projections. Harmless once the start is finished. |

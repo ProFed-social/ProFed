@@ -1457,3 +1457,29 @@ details.warning[open] .warning-less { display: inline; }
   color: var(--warn);
 }
 .profile-editor-waiting { padding-block: 1rem; }
+
+.sign-in-as { max-width: 32rem; margin-inline: auto; padding-block: 1.5rem; }
+.sign-in-as h1 { margin: 0 0 .4rem; }
+.sign-in-as-intro { margin: 0 0 1.25rem; color: var(--muted); }
+.sign-in-as-choices { display: grid; gap: .5rem; }
+.sign-in-as-choice {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  width: 100%;
+  padding: .6rem .8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: Canvas;
+  color: CanvasText;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sign-in-as-choice:hover,
+.sign-in-as-choice:focus-visible { border-color: var(--accent); background: var(--chip-bg); }
+.sign-in-as-choice .avatar { width: 48px; height: 48px; }
+.sign-in-as-choice .avatar-fallback { font-size: 1rem; }
+.sign-in-as-identity { display: grid; min-width: 0; }
+.sign-in-as-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sign-in-as-identity .acct { color: var(--muted); font-size: .9rem; overflow: hidden; text-overflow: ellipsis; }

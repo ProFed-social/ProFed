@@ -3,113 +3,107 @@
 
 import time
 from typing import Optional
+
 from profed.core.persistence.projections import build_projection
 from profed.topics import oauth_apps, oauth_codes, oauth_tokens
 
 
-_apps: dict[str, dict] = {}
-_codes: dict[str, dict] = {}
-_tokens: dict[str, dict] = {}
+def token_registry() -> tuple:
+    tokens: dict[str, dict] = {}
+
+    def get_token(token: str) -> Optional[dict]:
+        return tokens.get(token)
+
+    def register_token(token: str, entry: dict) -> None:
+        tokens[token] = {"token": token, **entry}
+
+    async def forgotten() -> None:
+        tokens.clear()
+
+    async def issued(object_id: str, payload: dict) -> None:
+        register_token(object_id, payload)
+
+    async def revoked(object_id: str, payload: dict) -> None:
+        tokens.pop(object_id, None)
+
+    async def known(item: dict) -> None:
+        tokens[item["token"]] = item
+
+    return (get_token,
+            register_token,
+            *build_projection(topic=oauth_tokens,
+                              init=forgotten,
+                              on_snapshot_item=known,
+                              on_message_type={"issued": issued, "revoked": revoked}))
 
 
-def get_token(token: str) -> Optional[dict]:
-    return _tokens.get(token)
+def app_registry() -> tuple:
+    apps: dict[str, dict] = {}
+
+    def get_app(client_id: str) -> Optional[dict]:
+        return apps.get(client_id)
+
+    async def forgotten() -> None:
+        apps.clear()
+
+    async def created(object_id: str, payload: dict) -> None:
+        apps[object_id] = {"client_id": object_id,
+                           "client_secret": payload["client_secret"],
+                           "client_name": payload["client_name"],
+                           "redirect_uris": payload["redirect_uris"],
+                           "scopes": payload["scopes"]}
+
+    async def known(item: dict) -> None:
+        apps[item["client_id"]] = item
+
+    return (get_app,
+            *build_projection(topic=oauth_apps,
+                              init=forgotten,
+                              on_snapshot_item=known,
+                              on_message_type={"created": created}))
 
 
-def register_token(token: str, username: str, client_id: str) -> None:
-    _tokens[token] = {"token":     token, "username":  username, "client_id": client_id}
+def code_registry() -> tuple:
+    codes: dict[str, dict] = {}
+
+    def valid(entry: Optional[dict]) -> bool:
+        return entry is not None and entry["expires_at"] >= time.time()
+
+    def dropped(code: str) -> None:
+        codes.pop(code, None)
+
+    def get_code(code: str) -> Optional[dict]:
+        entry = codes.get(code)
+        return entry if valid(entry) else dropped(code)
+
+    def kept(code: str, entry: dict) -> None:
+        if valid(entry):
+            codes[code] = entry
+
+    async def forgotten() -> None:
+        codes.clear()
+
+    async def issued(object_id: str, payload: dict) -> None:
+        kept(object_id, {"code": object_id, **payload})
+
+    async def consumed(object_id: str, payload: dict) -> None:
+        codes.pop(object_id, None)
+
+    async def known(item: dict) -> None:
+        kept(item["code"], item)
+
+    def held() -> int:
+        return len(codes)
+
+    return (get_code,
+            held,
+            *build_projection(topic=oauth_codes,
+                              init=forgotten,
+                              on_snapshot_item=known,
+                              on_message_type={"issued": issued, "consumed": consumed}))
 
 
-async def _tokens_init() -> None:
-    _tokens.clear()
-
-
-async def _token_issued(object_id: str, payload: dict) -> None:
-    _tokens[object_id] = {"token": object_id, "username": payload["username"], "client_id": payload["client_id"]}
-
-
-async def _token_revoked(object_id: str, payload: dict) -> None:
-    _tokens.pop(object_id, None)
-
-
-async def _token_snapshot(item: dict) -> None:
-    _tokens[item["token"]] = item
-
-
-tokens_handle_events, tokens_rebuild, tokens_reset_last_seen = \
-    build_projection(topic=oauth_tokens,
-                     init=_tokens_init,
-                     on_snapshot_item=_token_snapshot,
-                     on_message_type={"issued":  _token_issued,
-                                      "revoked": _token_revoked})
-
-
-def get_app(client_id: str) -> Optional[dict]:
-    return _apps.get(client_id)
-
-
-def get_code(code: str) -> Optional[dict]:
-    entry = _codes.get(code)
-
-    if entry is None:
-        return None
-
-    if entry["expires_at"] < time.time():
-        _codes.pop(code, None)
-        return None
-
-    return entry
-
-
-async def _apps_init() -> None:
-    _apps.clear()
-
-
-async def _app_created(object_id: str, payload: dict) -> None:
-    _apps[object_id] = {"client_id": object_id,
-                        "client_secret": payload["client_secret"],
-                        "client_name": payload["client_name"],
-                        "redirect_uris": payload["redirect_uris"],
-                        "scopes": payload["scopes"]}
-
-
-async def _app_snapshot(item: dict) -> None:
-    _apps[item["client_id"]] = item
-
-
-apps_handle_events, apps_rebuild, _ = \
-    build_projection(topic=oauth_apps,
-                     init=_apps_init,
-                     on_snapshot_item=_app_snapshot,
-                     on_message_type={"created": _app_created})
-
-
-async def _codes_init() -> None:
-    _codes.clear()
-
-
-async def _code_issued(object_id: str, payload: dict) -> None:
-    if payload["expires_at"] > time.time():
-        _codes[object_id] = {"code": object_id,
-                             "client_id": payload["client_id"],
-                             "username": payload["username"],
-                             "id_token": payload["id_token"],
-                             "expires_at": payload["expires_at"]}
-
-
-async def _code_consumed(object_id: str, payload: dict) -> None:
-    _codes.pop(object_id, None)
-
-
-async def _code_snapshot(item: dict) -> None:
-    if item["expires_at"] > time.time():
-        _codes[item["code"]] = item
-
-
-codes_handle_events, codes_rebuild, _ = \
-    build_projection(topic=oauth_codes,
-                     init=_codes_init,
-                     on_snapshot_item=_code_snapshot,
-                     on_message_type={"issued": _code_issued,
-                                      "consumed": _code_consumed})
+get_token, register_token, tokens_handle_events, tokens_rebuild, tokens_reset_last_seen = token_registry()
+get_app, apps_handle_events, apps_rebuild, apps_reset_last_seen = app_registry()
+get_code, codes_held, codes_handle_events, codes_rebuild, codes_reset_last_seen = code_registry()
 

@@ -1,14 +1,23 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import time
 import secrets
+import time
+from typing import Optional
 from urllib.parse import urlencode
+
 from profed.core.message_bus import message_bus
 from profed.http.client import HttpClient
+
 from .provider import configuration
 
-CODE_TTL = 600
+
+def code_ttl() -> int:
+    return 600
+
+
+def acting_as(**details: Optional[str]) -> dict:
+    return {key: value for key, value in details.items() if value is not None}
 
 
 async def authorization_url(issuer: str,
@@ -37,7 +46,7 @@ async def exchange_code(issuer: str, nc_client_id: str, nc_client_secret: str, c
                                           "client_secret":  nc_client_secret})).json()
 
 
-async def issue_code(client_id: str, username: str, id_token: str) -> str:
+async def issue_code(client_id: str, username: str, id_token: str, organization: Optional[str] = None) -> str:
     code = secrets.token_urlsafe(32)
 
     async with message_bus().topic("oauth_codes").publish() as publish:
@@ -46,7 +55,8 @@ async def issue_code(client_id: str, username: str, id_token: str) -> str:
                       payload={"client_id": client_id,
                                "username": username,
                                "id_token": id_token,
-                               "expires_at": time.time() + CODE_TTL})
+                               "expires_at": time.time() + code_ttl(),
+                               **acting_as(organization=organization)})
     return code
 
 
@@ -55,13 +65,17 @@ async def consume_code(code: str) -> None:
         await publish(event_type="consumed", object_id=code, payload={})
 
 
-async def issue_token(client_id: str, username: str) -> str:
+async def issue_token(client_id: str,
+                      username: str,
+                      organization: Optional[str] = None,
+                      via: Optional[str] = None) -> tuple[str, dict]:
     token = secrets.token_urlsafe(32)
+    entry = {"username": username, "client_id": client_id, **acting_as(organization=organization, via=via)}
 
     async with message_bus().topic("oauth_tokens").publish() as publish:
-        await publish(event_type="issued", object_id=token, payload={"username": username, "client_id": client_id})
+        await publish(event_type="issued", object_id=token, payload=entry)
 
-    return token
+    return token, entry
 
 
 async def revoke_token(token: str) -> None:

@@ -9,9 +9,11 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 
+from profed.components.api.c2s.shared.organizations.acting import acting, identities
 from profed.core.key_value_store import key_value_store
 from profed.handles import is_marked_as_organization
 
+from .choice import choice_key, choice_page, offered
 from .projection import get_app, get_code, get_token, register_token
 from .provider import claims_of
 from .service import authorization_url, consume_code, exchange_code, issue_code, issue_token, revoke_token
@@ -65,12 +67,35 @@ def text(form, name: str) -> str:
     return value if isinstance(value, str) else ""
 
 
+def completed(pending: dict, code: str, status_code: int) -> RedirectResponse:
+    return RedirectResponse(f"{pending['redirect_uri']}?{urlencode({'code': code, 'state': pending['state']})}",
+                            status_code=status_code)
+
+
+def chosen(pending: dict | None) -> dict:
+    return pending if pending is not None else refused(404, "unknown_choice")
+
+
+async def handed_on(pending: dict, username: str, id_token: str) -> RedirectResponse:
+    async def chooser() -> RedirectResponse:
+        choice = secrets.token_urlsafe(16)
+        await key_value_store().set(choice_key(choice),
+                                    {**pending, "username": username, "id_token": id_token},
+                                    state_ttl())
+        return RedirectResponse(f"{choice_page()}?{urlencode({'choice': choice})}")
+
+    return (await chooser()
+            if pending.get("identity") != "person" and await identities(username) else
+            completed(pending, await issue_code(pending["client_id"], username, id_token), 307))
+
+
 @router.get("/oauth/authorize")
 async def authorize(response_type: str = Query(),
                     client_id: str = Query(),
                     redirect_uri: str = Query(),
                     scope: str = Query(default="read"),
-                    state: str = Query(default="")):
+                    state: str = Query(default=""),
+                    profed_identity: str = Query(default="")):
     async def provider_location(nc_state: str) -> str:
         try:
             return await authorization_url(issuer=setting("oidc_issuer"),
@@ -83,7 +108,10 @@ async def authorize(response_type: str = Query(),
 
     async def redirected(nc_state: str, location: str) -> RedirectResponse:
         await key_value_store().set(state_key(nc_state),
-                                    {"client_id": client_id, "redirect_uri": redirect_uri, "state": state},
+                                    {"client_id": client_id,
+                                     "redirect_uri": redirect_uri,
+                                     "state": state,
+                                     "identity": profed_identity},
                                     state_ttl())
         return RedirectResponse(location)
 
@@ -123,9 +151,34 @@ async def callback(code: str = Query(), state: str = Query()):
     pending = found(await key_value_store().get(state_key(state)))
     await key_value_store().delete(state_key(state))
     id_token = present((await tokens_for()).get("id_token"))
-    username = username_of(await verified(id_token))
-    params = urlencode({"code": await issue_code(pending["client_id"], username, id_token), "state": pending["state"]})
-    return RedirectResponse(f"{pending['redirect_uri']}?{params}")
+    return await handed_on(pending, username_of(await verified(id_token)), id_token)
+
+
+@router.get("/oauth/choices/{choice}")
+async def choices(choice: str) -> dict:
+    pending = chosen(await key_value_store().get(choice_key(choice)))
+    return {"application": registered(pending["client_id"])["client_name"],
+            "identities": await offered(pending["username"])}
+
+
+@router.post("/oauth/choose")
+async def choose(request: Request):
+    form = await request.form()
+    pending = chosen(await key_value_store().get(choice_key(text(form, "choice"))))
+
+    def permitted(row: dict | None) -> str:
+        return row["id"] if row is not None else refused(403, "not_permitted")
+
+    async def organization(identity: str) -> str | None:
+        return None if identity == "person" else permitted(await acting(pending["username"], identity))
+
+    await key_value_store().delete(choice_key(text(form, "choice")))
+    return completed(pending,
+                     await issue_code(pending["client_id"],
+                                      pending["username"],
+                                      pending["id_token"],
+                                      await organization(text(form, "identity"))),
+                     303)
 
 
 @router.post("/oauth/token")
@@ -146,8 +199,10 @@ async def token(request: Request):
 
     async def issued(app: dict, entry: dict) -> dict:
         await consume_code(text(form, "code"))
-        access_token = await issue_token(text(form, "client_id"), entry["username"])
-        register_token(access_token, entry["username"], text(form, "client_id"))
+        access_token, issued_entry = await issue_token(text(form, "client_id"),
+                                                       entry["username"],
+                                                       entry.get("organization"))
+        register_token(access_token, issued_entry)
         return {"access_token": access_token, "token_type": "Bearer", "scope": app["scopes"]}
 
     def granted() -> tuple[dict, dict]:

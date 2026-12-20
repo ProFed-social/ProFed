@@ -1,9 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from urllib.parse import parse_qs, urlparse
 from unittest.mock import AsyncMock, Mock
+from urllib.parse import parse_qs, urlparse
+
 import pytest
+
 from profed.components.api.c2s.oauth import provider, service
 
 
@@ -40,4 +42,26 @@ async def test_the_code_goes_to_the_known_token_endpoint(known, requests):
 
     assert tokens == {"id_token": "the_jwt"}
     assert requests.post.await_args.args == (f"{ISSUER}/login/token",)
+
+
+async def test_a_code_for_a_person_names_no_organization(fake_bus):
+    code = await service.issue_code("app", "alice", "the_jwt")
+
+    [issued] = fake_bus.topic("oauth_codes").published
+    assert (issued["object_id"], "organization" in issued["payload"]) == (code, False)
+
+
+async def test_a_code_names_the_chosen_organization(fake_bus):
+    await service.issue_code("app", "alice", "the_jwt", "o1")
+    [issued] = fake_bus.topic("oauth_codes").published
+    named = {key: issued["payload"][key] for key in ("client_id", "username", "organization")}
+
+    assert named == {"client_id": "app", "username": "alice", "organization": "o1"}
+
+
+async def test_a_token_tells_what_it_was_issued_with(fake_bus):
+    token, entry = await service.issue_token("app", "alice", "o1", "t-alice")
+
+    assert fake_bus.topic("oauth_tokens").published == [{"event_type": "issued", "object_id": token, "payload": entry}]
+    assert entry == {"username": "alice", "client_id": "app", "organization": "o1", "via": "t-alice"}
 

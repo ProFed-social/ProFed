@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -9,8 +10,10 @@ from fastapi.testclient import TestClient
 from starlette.routing import Match
 
 from profed.components.api.c2s import profed
+from profed.components.api.c2s.oauth import projection as oauth_projection
 from profed.components.api.c2s.profed.organizations import router as organizations_module
-from profed.components.api.c2s.shared.auth import current_user
+from profed.components.api.c2s.shared.actors import storage as actors_storage
+from profed.components.api.c2s.shared.auth import current_token, current_user
 from profed.components.api.c2s.shared.organizations import storage as organizations_storage
 from profed.topics.organizations_topic import founding
 
@@ -25,7 +28,7 @@ def press():
     return organization_row("o2", "press.amce_", None, "o1", name="AMCE Press")
 
 
-def as_user(monkeypatch, username, store, users=("alice", "bob", "carol")):
+def as_claims(monkeypatch, claims, store, users=("alice", "bob", "carol"), token=None):
     async def known_user(name):
         return name in users
 
@@ -33,8 +36,19 @@ def as_user(monkeypatch, username, store, users=("alice", "bob", "carol")):
     monkeypatch.setattr(organizations_module, "known_user", known_user)
     app = FastAPI()
     app.include_router(organizations_module.router)
-    app.dependency_overrides[current_user] = lambda: {"preferred_username": username, "sub": username}
+    app.dependency_overrides[current_user] = lambda: claims
+    app.dependency_overrides[current_token] = lambda: token or {"token": "t-other",
+                                                                "username": claims["preferred_username"],
+                                                                "client_id": "app"}
     return TestClient(app)
+
+
+def as_user(monkeypatch, username, store, users=("alice", "bob", "carol")):
+    return as_claims(monkeypatch, {"preferred_username": username, "sub": username}, store, users)
+
+
+def bob_for_amce():
+    return {"preferred_username": "amce_", "sub": "amce_", "person": "bob", "organization": "o1"}
 
 
 def offered_to(recipient, initiator="alice"):
@@ -191,7 +205,7 @@ def test_an_unknown_organization_is_not_found(monkeypatch):
 
 
 def test_editing_writes_only_what_changed(monkeypatch, fake_bus):
-    store = FakeOrganizations([organization_row(slogan="We make things")], [("o1", "bob", "manager")])
+    store = FakeOrganizations([organization_row(slogan="We make things")], [("o1", "bob", "member")])
 
     response = as_user(monkeypatch, "bob", store).patch("/organizations/o1",
                                                         data={"slogan": "We make things",
@@ -229,13 +243,124 @@ def test_a_year_that_is_no_number_is_refused(monkeypatch, fake_bus):
     assert response.status_code == 422
 
 
-def test_a_member_does_not_edit_the_profile(monkeypatch, fake_bus):
-    store = FakeOrganizations([organization_row()], [("o1", "bob", "member")])
+def test_a_manager_alone_does_not_edit_the_profile(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "manager")])
 
     response = as_user(monkeypatch, "bob", store).patch("/organizations/o1", data={"slogan": "Mine now"})
 
-    assert response.status_code == 403
+    assert (response.status_code, response.json()["detail"]) == (403, "not_permitted")
     assert published(fake_bus) == []
+
+
+def test_the_owner_of_the_parent_is_no_member_of_a_suborganization(monkeypatch, fake_bus):
+    client = as_user(monkeypatch, "alice", FakeOrganizations([organization_row(), press()]))
+
+    response = client.patch("/organizations/o2", data={"slogan": "Mine now"})
+
+    assert response.status_code == 403
+
+
+def test_acting_for_an_organization_edits_with_the_rights_of_the_person(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "member")])
+
+    response = as_claims(monkeypatch, bob_for_amce(), store).patch("/organizations/o1", data={"slogan": "Ours"})
+
+    assert response.status_code == 200
+    assert published(fake_bus)[0]["payload"] == {"by": "bob", "profile": {"slogan": "Ours"}}
+
+
+def test_acting_for_an_organization_lists_the_organizations_of_the_person(monkeypatch):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "member")])
+
+    response = as_claims(monkeypatch, bob_for_amce(), store).get("/organizations")
+
+    assert [entry["handle"] for entry in response.json()] == ["amce_"]
+
+
+def tokens_published(fake_bus):
+    return fake_bus.topic("oauth_tokens").published
+
+
+def bob_with_a_token(monkeypatch, store, **details):
+    return as_claims(monkeypatch,
+                     {"preferred_username": "bob", "sub": "bob"},
+                     store,
+                     token={"token": "t-bob", "username": "bob", "client_id": "web", **details})
+
+
+def test_a_member_gets_a_token_for_the_organization(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "member")])
+
+    response = bob_with_a_token(monkeypatch, store).post("/organizations/o1/token")
+    access_token = response.json()["access_token"]
+
+    assert response.json() == {"access_token": access_token,
+                               "token_type": "Bearer",
+                               "organization": {"id": "o1", "handle": "amce_"}}
+    assert tokens_published(fake_bus) == [{"event_type": "issued",
+                                           "object_id": access_token,
+                                           "payload": {"username": "bob",
+                                                       "client_id": "web",
+                                                       "organization": "o1",
+                                                       "via": "t-bob"}}]
+    assert oauth_projection.get_token(access_token)["via"] == "t-bob"
+
+
+def test_the_owner_gets_a_token_for_the_organization(monkeypatch, fake_bus):
+    client = bob_with_a_token(monkeypatch, FakeOrganizations([organization_row(owner_user="bob")]))
+
+    response = client.post("/organizations/o1/token")
+
+    assert response.status_code == 200
+
+
+def test_a_manager_alone_gets_no_token_for_the_organization(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "manager")])
+
+    response = bob_with_a_token(monkeypatch, store).post("/organizations/o1/token")
+
+    assert (response.status_code, response.json()["detail"]) == (403, "not_permitted")
+    assert tokens_published(fake_bus) == []
+
+
+def test_a_token_for_an_organization_gets_no_further_token(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "member")])
+
+    response = bob_with_a_token(monkeypatch, store, organization="o1").post("/organizations/o1/token")
+
+    assert (response.status_code, response.json()["detail"]) == (403, "person_token_required")
+    assert tokens_published(fake_bus) == []
+
+
+def test_no_token_for_an_unknown_organization(monkeypatch, fake_bus):
+    response = bob_with_a_token(monkeypatch, FakeOrganizations()).post("/organizations/o9/token")
+
+    assert response.status_code == 404
+
+
+def known_accounts(monkeypatch, *usernames):
+    async def fetch(username):
+        return {"username": username} if username in usernames else None
+
+    monkeypatch.setattr(actors_storage, "storage", AsyncMock(return_value=SimpleNamespace(fetch=fetch)))
+
+
+async def test_a_known_person_receives_roles(monkeypatch):
+    known_accounts(monkeypatch, "bob", "amce_")
+
+    assert await organizations_module.known_user("bob")
+
+
+async def test_an_organization_receives_no_roles(monkeypatch):
+    known_accounts(monkeypatch, "bob", "amce_")
+
+    assert not await organizations_module.known_user("amce_")
+
+
+async def test_an_unknown_name_receives_no_roles(monkeypatch):
+    known_accounts(monkeypatch, "bob", "amce_")
+
+    assert not await organizations_module.known_user("zoe")
 
 
 def test_granting_a_role(monkeypatch, fake_bus):

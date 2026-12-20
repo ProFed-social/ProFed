@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Sign in as — ProFed{% endblock %}
+{% block content %}
+<section class="sign-in-as">
+  <h1>Sign in as</h1>
+  <p class="sign-in-as-intro">Choose who <strong>{{ application }}</strong> acts as. You can sign in again later to act as someone else.</p>
+  <form class="sign-in-as-choices" method="post" action="/oauth/choose">
+    <input type="hidden" name="choice" value="{{ choice }}">
+    {% for identity in identities %}
+    <button class="sign-in-as-choice" type="submit" name="identity" value="{{ identity.identity }}">
+      {% if identity.avatar is picture %}
+      <img class="avatar" src="{{ identity.avatar }}" alt="">
+      {% else %}
+      <span class="avatar avatar-fallback">{{ identity.name[:2] | upper }}</span>
+      {% endif %}
+      <span class="sign-in-as-identity">
+        <span class="sign-in-as-name">{{ identity.name }}</span>
+        <span class="acct">@{{ identity.handle }}</span>
+      </span>
+    </button>
+    {% endfor %}
+  </form>
+</section>
+{% endblock %}

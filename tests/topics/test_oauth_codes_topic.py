@@ -1,14 +1,10 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.topics.oauth_codes_topic import (validate_oauth_codes_event,
-                                             validate_oauth_codes_snapshot_item)
+from profed.topics.oauth_codes_topic import validate_oauth_codes_event, validate_oauth_codes_snapshot_item
 
 
-ISSUED = {"client_id":  "id123",
-          "username":   "alice",
-          "id_token":   "tok",
-          "expires_at": "2026-12-31T00:00:00Z"}
+ISSUED = {"client_id": "id123", "username": "alice", "id_token": "tok", "expires_at": "2026-12-31T00:00:00Z"}
 
 
 def test_valid_issued_event_returns_payload():
@@ -64,4 +60,12 @@ def test_valid_snapshot_item_returns_item():
 
 def test_invalid_snapshot_item_returns_none():
     assert validate_oauth_codes_snapshot_item({}) is None
+
+
+def test_a_code_for_an_organization_names_it():
+    assert validate_oauth_codes_event("issued", {**ISSUED, "organization": "o1"}) == {**ISSUED, "organization": "o1"}
+
+
+def test_a_code_names_its_organization_by_the_id():
+    assert validate_oauth_codes_snapshot_item({**ISSUED, "organization": {"id": "o1"}}) is None
 

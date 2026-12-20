@@ -1,0 +1,44 @@
+# Copyright (C) 2026 Christof Donat
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+from typing import NoReturn, Optional
+from uuid import UUID
+
+from fastapi import HTTPException
+
+from profed.core.message_bus import message_bus
+from profed.models.organization import edited_profile
+
+from . import profile
+
+
+def mastodon_keys() -> tuple[str, ...]:
+    return ("name", "summary", "fields")
+
+
+async def published(event_type: str, organization_id: str, payload: dict, message_id: Optional[UUID] = None):
+    async with message_bus().topic("organizations").publish() as publish:
+        return await publish(event_type=event_type, object_id=organization_id, payload=payload, message_id=message_id)
+
+
+def validated(form, keys: Optional[tuple[str, ...]] = None) -> dict:
+    def refused() -> NoReturn:
+        raise HTTPException(status_code=422, detail="invalid_profile")
+
+    def checked(submitted: dict) -> dict:
+        return edited_profile(submitted) if submitted else {}
+
+    try:
+        return checked({key: value for key, value in profile.submitted(form).items() if keys is None or key in keys})
+    except ValueError:
+        refused()
+
+
+async def revised(row: dict, by: str, requested: dict) -> dict:
+    changes = profile.changed(row["profile"], requested)
+
+    if changes:
+        await published("profile_edited", row["id"], {"by": by, "profile": changes})
+
+    return changes
+

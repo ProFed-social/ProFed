@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import time
-import pytest
 from datetime import datetime, timezone
+
+import pytest
+
 from profed.components.api.c2s.oauth import projection
 
 
@@ -71,7 +73,7 @@ async def test_an_expired_code_is_dropped_without_a_word(fake_bus, caplog):
     with caplog.at_level("DEBUG"):
         await projection.codes_rebuild()
 
-    assert projection._codes == {}
+    assert projection.codes_held() == 0
     assert projection.get_code("mycode") is None
     assert "expired" not in caplog.text
 

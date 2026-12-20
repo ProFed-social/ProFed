@@ -2,53 +2,37 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import logging
-from typing import Optional, Dict
+from typing import Optional
 
 
 logger = logging.getLogger(__name__)
 
 
-def _ignore(msg):
-    return f"Ignoring malformed oauth_codes event: {msg}"
+def ignored(what: str, payload) -> None:
+    logger.warning("Ignoring malformed oauth_codes %s: %r", what, payload)
 
 
-def _validate_issued(payload, context) -> Optional[Dict]:
-    if not isinstance(payload, dict):
-        logger.warning(context("payload not a dict"))
-        return None
-
-    for key in ("client_id", "username", "id_token", "expires_at"):
-        if key not in payload:
-            logger.warning(context(f"missing {key}: {payload!r}"))
-            return None
-
-    return payload
+def issued(payload) -> Optional[dict]:
+    return (payload
+            if (isinstance(payload, dict) and
+                all(key in payload for key in ("client_id", "username", "id_token", "expires_at")) and
+                isinstance(payload.get("organization", ""), str)) else
+            None)
 
 
-def _validate_consumed(payload, context) -> Optional[Dict]:
-    if payload != {}:
-        logger.warning(context(f"consumed payload must be empty: {payload!r}"))
-        return None
-
-    return {}
-
-
-def validate_oauth_codes_event(event_type: str, payload: Dict) -> Optional[Dict]:
-    validators = {"issued":   _validate_issued,
-                  "consumed": _validate_consumed}
-
-    if event_type not in validators:
-        logger.warning(_ignore(f"unknown event type {event_type!r}"))
-        return None
-
-    return validators[event_type](payload, _ignore)
+def validate_oauth_codes_event(event_type: str, payload) -> Optional[dict]:
+    valid = (issued(payload) if event_type == "issued" else
+             ({} if payload == {} else None) if event_type == "consumed" else
+             None)
+    return valid if valid is not None else ignored(f"event {event_type!r}", payload)
 
 
-def validate_oauth_codes_snapshot_item(item) -> Optional[Dict]:
-    return _validate_issued(item, _ignore)
+def validate_oauth_codes_snapshot_item(item) -> Optional[dict]:
+    valid = issued(item)
+    return valid if valid is not None else ignored("snapshot item", item)
 
 
-topic = {"name":              "oauth_codes",
-         "validate":          validate_oauth_codes_event,
+topic = {"name": "oauth_codes",
+         "validate": validate_oauth_codes_event,
          "snapshot_validate": validate_oauth_codes_snapshot_item}
 

@@ -7,9 +7,11 @@ from typing import Annotated, NoReturn, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 
-from profed.components.api.c2s.shared.auth import current_user, current_user_optional
+from profed.components.api.c2s.profed.organizations.editing import mastodon_keys, revised, validated
+from profed.components.api.c2s.shared.auth import current_user, current_user_optional, refused
 from profed.components.api.c2s.shared.follows.storage import storage as follows_storage
 from profed.components.api.c2s.shared.known_accounts.service import lookup_by_id, lookup_by_acct, lookup_by_actor_url
+from profed.components.api.c2s.shared.organizations import storage as organizations_storage
 from profed.components.api.c2s.shared.pagination import paginated
 from profed.components.api.c2s.shared.statuses import as_objects, service
 from profed.components.api.c2s.v1.accounts.credentials import profile
@@ -329,18 +331,36 @@ def preferences_delta(form) -> dict:
             **({"language": language(form["source[language]"])} if form.get("source[language]") else {})}
 
 
-@router.patch("/accounts/update_credentials")
-async def update_credentials(request: Request, claims: Annotated[dict, Depends(current_user)]):
-    username = claims.get("preferred_username") or claims["sub"]
-    form = await request.form()
+async def kept_preferences(username: str, preferences: dict) -> None:
+    if preferences:
+        async with message_bus().topic("preferences").publish() as publish:
+            await publish(event_type="updated", object_id=username, payload=preferences)
+
+
+def organization_keys() -> tuple[str, ...]:
+    return ("display_name", "note", "fields")
+
+
+async def organizational_credentials(form, claims: dict):
+    handle = claims["preferred_username"]
+    account = await credential_account(handle)
+    preferences = preferences_delta(form)
+    edited = {key: value for key, value in profile.submitted(form, handle).items() if key in organization_keys()}
+    row = await (await organizations_storage.storage()).organization(claims["organization"])
+
+    await revised(row if row is not None else refused(), claims["person"], validated(form, mastodon_keys()))
+    await kept_preferences(handle, preferences)
+
+    return Response(status_code=202) if account is None else profile.answered(account, edited, preferences)
+
+
+async def personal_credentials(form, username: str):
     account = await credential_account(username)
     preferences = preferences_delta(form)
     edited = profile.submitted(form, username)
     events = profile.events(edited, account, username)
 
-    if preferences:
-        async with message_bus().topic("preferences").publish() as publish:
-            await publish(event_type="updated", object_id=username, payload=preferences)
+    await kept_preferences(username, preferences)
 
     if events:
         async with message_bus().topic("users").publish() as publish:
@@ -351,6 +371,14 @@ async def update_credentials(request: Request, claims: Annotated[dict, Depends(c
                               message_id=profile.creation(username) if event_type == "created" else None)
 
     return Response(status_code=202) if account is None else profile.answered(account, edited, preferences)
+
+
+@router.patch("/accounts/update_credentials")
+async def update_credentials(request: Request, claims: Annotated[dict, Depends(current_user)]):
+    form = await request.form()
+    return await (organizational_credentials(form, claims)
+                  if claims.get("organization") else
+                  personal_credentials(form, claims.get("preferred_username") or claims["sub"]))
 
 
 @router.get("/featured_tags")

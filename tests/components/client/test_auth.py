@@ -61,6 +61,7 @@ def test_login_redirects_to_authorize_and_sets_state_cookie():
     assert location.startswith("/oauth/authorize?")
     assert "client_id=cid" in location
     assert "redirect_uri=https%3A%2F%2Fexample.test%2Fauth%2Fcallback" in location
+    assert "profed_identity=person" in location
     assert response.cookies.get("oauth_state") is not None
 
 
