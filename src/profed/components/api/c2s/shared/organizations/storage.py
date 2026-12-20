@@ -238,6 +238,19 @@ class OrganizationsStorage(BaseStorage):
                                            o.handle""",
                                     username)
 
+    async def children(self, organization: str) -> list[dict]:
+        return await self.fetch_all("""SELECT
+                                           id,
+                                           handle,
+                                           profile
+                                       FROM
+                                           api.organizations
+                                       WHERE
+                                           owner_organization = $1
+                                       ORDER BY
+                                           handle""",
+                                    organization)
+
     async def subtree(self, organization: str) -> list[str]:
         return [row["id"]
                 for row in await self.fetch_all("""WITH RECURSIVE below AS

@@ -7,6 +7,9 @@
   {% if founded %}
   <p class="organizations-notice" role="status">@{{ founded }} is being set up and shows up here in a moment.</p>
   {% endif %}
+  {% if deleted %}
+  <p class="organizations-notice" role="status">@{{ deleted }} is being deleted and disappears from here in a moment.</p>
+  {% endif %}
   {% if offers %}
   <h2>Offered to you</h2>
   <ul class="organization-list offers">
@@ -44,6 +47,8 @@
           <button class="button" type="submit">Act as</button>
         </form>
         {% endif %}
+        {% if organization.acts %}<a class="button secondary" href="/organizations/{{ organization.id }}/edit">Edit</a>{% endif %}
+        {% if organization.manages %}<a class="button secondary" href="/organizations/{{ organization.id }}/manage">Manage</a>{% endif %}
       </span>
     </li>
     {% endfor %}

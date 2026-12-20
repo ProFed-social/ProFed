@@ -21,11 +21,16 @@ async def pictured(handle: str) -> dict:
     return shown_account(await (await actors.storage()).fetch(handle))
 
 
+def face_of(handle: str, name: Optional[str], account: dict) -> dict:
+    return {"name": account.get("display_name") or name or handle, "avatar": avatar_of(account)}
+
+
+async def face(handle: str, name: Optional[str] = None) -> dict:
+    return face_of(handle, name, await pictured(handle))
+
+
 def presented(identity: str, handle: str, name: Optional[str], account: dict) -> dict:
-    return {"identity": identity,
-            "name": account.get("display_name") or name or handle,
-            "handle": account.get("acct") or handle,
-            "avatar": avatar_of(account)}
+    return {"identity": identity, "handle": account.get("acct") or handle, **face_of(handle, name, account)}
 
 
 async def offered(username: str) -> list[dict]:

@@ -100,8 +100,9 @@ def test_the_menu_leads_to_the_organizations():
     assert ("Organizations", "/organizations") in menu(**alice())
 
 
-def test_acting_for_an_organization_leaves_the_person_editor_out_of_the_menu():
+def test_acting_for_an_organization_edits_the_organization():
     assert [href for text, href in menu(**amce())] == ["/@amce_",
+                                                       "/organizations/o1/edit",
                                                        "/organizations",
                                                        "/conversations",
                                                        "/bookmarks",

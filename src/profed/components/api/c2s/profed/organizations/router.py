@@ -5,6 +5,7 @@ from typing import Annotated, Callable, NoReturn, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 
 from profed.components.api.c2s.oauth.projection import register_token
 from profed.components.api.c2s.oauth.service import issue_token
@@ -12,9 +13,10 @@ from profed.components.api.c2s.shared.actors import storage as actors
 from profed.components.api.c2s.shared.auth import current_token, current_user, person_of
 from profed.components.api.c2s.shared.organizations import storage
 from profed.components.api.c2s.shared.organizations.acting import membership
-from profed.components.api.c2s.shared.organizations.offered import avatar_of, offered, pictured
+from profed.components.api.c2s.shared.organizations.offered import avatar_of, face, offered, pictured
 from profed.handles import is_marked_as_organization, moderation_handle, organization_handle, valid_segment
 from profed.http.signatures import generate_key_pair
+from profed.industries import tree
 from profed.topics.organizations_topic import founding
 
 from . import profile, rights, start
@@ -125,21 +127,54 @@ async def found(request: Request, claims: Annotated[dict, Depends(current_user)]
     return await placed(await above()) if valid_segment(segment()) else refused(422, "invalid_name")
 
 
+@router.get("/industries")
+async def industries() -> JSONResponse:
+    return JSONResponse(tree(), headers={"Cache-Control": "public, max-age=86400"})
+
+
+async def granted(store, username: str, row: dict) -> list[str]:
+    async def disposable(store, username: str, row: dict) -> bool:
+        return row["handle"] != moderation_handle() and await rights.disposal(store, username, row)
+
+    return [name
+            for name, permits in (("edit", membership), ("manage", rights.authority), ("dispose", disposable))
+            if await permits(store, username, row)]
+
+
 @router.get("/organizations/{organization_id}")
 async def organization(organization_id: str, claims: Annotated[dict, Depends(current_user)]) -> dict:
     username = person_of(claims)
 
-    async def detailed(store, row: dict) -> dict:
+    async def owner(store, row: dict) -> dict:
+        async def above(parent: Optional[dict]) -> dict:
+            return {"organization": row["owner_organization"], "handle": parent["handle"] if parent else None}
+
+        return (owner_of(row)
+                if row["owner_organization"] is None else
+                await above(await store.organization(row["owner_organization"])))
+
+    async def managed(store, row: dict) -> dict:
+        return {"roles": [{**entry, **await face(entry["username"])} for entry in await store.roles(row["id"])],
+                "offer": await store.offer(row["id"]),
+                "suborganizations": [{"id": child["id"],
+                                      "handle": child["handle"],
+                                      **await face(child["handle"], child["profile"].get("name"))}
+                                     for child in await store.children(row["id"])]}
+
+    async def detailed(store, row: dict, permitted_here: list[str]) -> dict:
         return {"id": row["id"],
                 "handle": row["handle"],
-                "owner": owner_of(row),
+                "owner": await owner(store, row),
+                "avatar": (await face(row["handle"]))["avatar"],
                 "profile": profile.shown(row["profile"]),
                 "my_roles": sorted(await store.roles_in(username, row["id"])),
-                **({"roles": await store.roles(row["id"]), "offer": await store.offer(row["id"])}
-                   if await rights.authority(store, username, row) else
-                   {})}
+                "rights": permitted_here,
+                **(await managed(store, row) if "manage" in permitted_here else {})}
 
-    return await detailed(await storage.storage(), await existing(organization_id))
+    async def answered(store, row: dict) -> dict:
+        return await detailed(store, row, await granted(store, username, row))
+
+    return await answered(await storage.storage(), await existing(organization_id))
 
 
 @router.patch("/organizations/{organization_id}")

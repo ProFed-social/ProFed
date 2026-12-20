@@ -43,7 +43,7 @@
         <nav popover id="masthead-nav" class="masthead-nav">
           {% if current_username %}
           <a href="/@{{ current_username }}">My profile</a>
-          {% if not acting_for %}<a href="/profile/edit">Edit profile</a>{% endif %}
+          <a href="{{ '/organizations/%s/edit' % acting_for if acting_for else '/profile/edit' }}">Edit profile</a>
           <a href="/organizations">Organizations</a>
           <a href="/conversations">Conversations</a>
           <a href="/bookmarks">Bookmarks</a>

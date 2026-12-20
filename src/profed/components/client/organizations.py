@@ -29,6 +29,10 @@ def acts(organization: dict) -> bool:
     return bool({"owner", "member"} & set(organization["roles"]))
 
 
+def manages(organization: dict) -> bool:
+    return bool({"owner", "manager"} & set(organization["roles"]))
+
+
 def founding_errors() -> dict[str, str]:
     return {"name_taken": "This handle is taken.",
             "invalid_name": "A handle uses lowercase letters, digits, hyphens and underscores and starts and ends with "
@@ -37,7 +41,7 @@ def founding_errors() -> dict[str, str]:
 
 
 def blank() -> dict:
-    return {"founded": None, "error": None, "values": {"name": "", "display_name": ""}}
+    return {"founded": None, "deleted": None, "error": None, "values": {"name": "", "display_name": ""}}
 
 
 async def page(request: Request, session: dict, shown: dict, status_code: int = 200) -> HTMLResponse:
@@ -51,7 +55,8 @@ async def page(request: Request, session: dict, shown: dict, status_code: int = 
         return {**blank(),
                 **shown,
                 "founded": pending(shown.get("founded"), organizations),
-                "organizations": [{**organization, "acts": acts(organization)} for organization in organizations],
+                "organizations": [{**organization, "acts": acts(organization), "manages": manages(organization)}
+                                  for organization in organizations],
                 "offers": offers,
                 **await page_context(request, session)}
 
@@ -64,8 +69,8 @@ async def page(request: Request, session: dict, shown: dict, status_code: int = 
 
 @router.get("/organizations", response_class=HTMLResponse)
 @requires_login
-async def organizations(request: Request, session, founded: str = ""):
-    return await page(request, session, {"founded": founded or None})
+async def organizations(request: Request, session, founded: str = "", deleted: str = ""):
+    return await page(request, session, {"founded": founded or None, "deleted": deleted or None})
 
 
 @router.post("/organizations", response_class=HTMLResponse)

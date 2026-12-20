@@ -63,14 +63,19 @@ def editable_of(account: dict) -> dict:
             "resume": source().get("profed_resume") or {}}
 
 
+def grouped(form, section: str) -> list[dict]:
+    def by_token(parts: list[tuple[str, str, str]]) -> list[dict]:
+        return [{key: text for token, key, text in parts if token == wanted}
+                for wanted in dict.fromkeys(part[0] for part in parts)]
+
+    return by_token([(match.group(1), match.group(2), str(text).replace("\r\n", "\n"))
+                     for key, text in form.multi_items()
+                     if (match := re.fullmatch(rf"{section}\[(\w+)\]\[(\w+)\]", key))])
+
+
 def editable_from(form) -> dict:
     def groups(section: str) -> list[dict]:
-        def grouped(parts: list[tuple[str, str, str]]) -> list[dict]:
-            return [{key: text for token, key, text in parts if token == wanted}
-                    for wanted in dict.fromkeys(part[0] for part in parts)]
-        return grouped([(match.group(1), match.group(2), str(text).replace("\r\n", "\n"))
-                        for key, text in form.multi_items()
-                        if (match := re.fullmatch(rf"{section}\[(\w+)\]\[(\w+)\]", key))])
+        return grouped(form, section)
 
     def entry(section: str, group: dict) -> dict:
         return {key: content
@@ -159,7 +164,7 @@ def waiting(attempt: int) -> HTMLResponse:
 def as_person(f):
     @wraps(f)
     async def route(*args, **kwargs):
-        return (redirected(kwargs["request"], "/organizations", 403)
+        return (redirected(kwargs["request"], f"/organizations/{kwargs['session']['acting']}/edit", 403)
                 if kwargs["session"].get("acting") else
                 await f(*args, **kwargs))
     return route

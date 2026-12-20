@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% from "identity.html" import face %}
+{% block title %}Manage @{{ organization.handle }} — ProFed{% endblock %}
+{% macro people_list(role, entries, heading, adding) %}
+<section class="organization-section">
+  <h2>{{ heading }}</h2>
+  {% if entries %}
+  <ul class="organization-list {{ role }}s">
+    {% for entry in entries %}
+    <li class="organization-entry">
+      <span class="organization-identity">{{ face(entry.name, entry.username, entry.avatar) }}</span>
+      <span class="organization-actions">
+        <form method="post" action="/organizations/{{ organization.id }}/roles/{{ role }}/{{ entry.username }}/remove">
+          <button class="button secondary" type="submit">Remove</button>
+        </form>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="organizations-empty">Nobody yet.</p>
+  {% endif %}
+  <form class="organization-inline" method="post" action="/organizations/{{ organization.id }}/roles/{{ role }}">
+    <input type="text" name="username" required placeholder="User name" aria-label="User name of the new {{ role }}">
+    <button class="button" type="submit">{{ adding }}</button>
+  </form>
+</section>
+{% endmacro %}
+{% block content %}
+<section class="organizations organization-manage">
+  <header class="organization-manage-head">
+    <span class="organization-identity">{{ face(organization.profile.name or organization.handle, organization.handle, organization.avatar) }}</span>
+    <span class="organization-owner">
+      {% if organization.owner.user %}Owned by @{{ organization.owner.user }}{% else %}Part of @{{ organization.owner.handle }}{% endif %}
+    </span>
+  </header>
+  {% if notice %}<p class="organizations-notice" role="status">{{ notice }}</p>{% endif %}
+  {% if error %}<p class="inline-error" role="alert">{{ error }}</p>{% endif %}
+  {% if "manage" in organization.rights %}
+  {{ people_list("member", members, "Members", "Add member") }}
+  <p class="organization-hint">Members act for the organization: they post, follow, like, share and edit its profile.</p>
+  {{ people_list("manager", managers, "Managers", "Add manager") }}
+  <p class="organization-hint">Managers keep these two lists and the suborganizations. To post for the organization, a manager becomes a member as well.</p>
+  <section class="organization-section">
+    <h2>Suborganizations</h2>
+    {% if organization.suborganizations %}
+    <ul class="organization-list suborganizations">
+      {% for child in organization.suborganizations %}
+      <li class="organization-entry">
+        <span class="organization-identity">{{ face(child.name, child.handle, child.avatar) }}</span>
+        <span class="organization-actions"><a class="button secondary" href="/organizations/{{ child.id }}/manage">Manage</a></span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    <form class="organization-found" method="post" action="/organizations/{{ organization.id }}/suborganizations">
+      <label>Name <input type="text" name="display_name" required></label>
+      <label>Handle <input type="text" name="name" required pattern="[a-z0-9]([a-z0-9_\-]*[a-z0-9])?"></label>
+      <p class="organization-hint">The handle continues with the one of this organization: press becomes @press.{{ organization.handle }}.</p>
+      <button class="button" type="submit">Found suborganization</button>
+    </form>
+  </section>
+  {% endif %}
+  {% if "dispose" in organization.rights %}
+  <section class="organization-section">
+    <h2>Hand over</h2>
+    {% if not organization.owner.user %}
+    <p class="organization-hint">A suborganization cannot be handed over on its own yet.</p>
+    {% elif organization.offer %}
+    <p class="organization-offer-open">Offered to @{{ organization.offer.recipient }}. It stays yours until they accept.</p>
+    <form method="post" action="/organizations/{{ organization.id }}/transfer/withdraw">
+      <button class="button secondary" type="submit">Withdraw the offer</button>
+    </form>
+    {% else %}
+    <form class="organization-inline" method="post" action="/organizations/{{ organization.id }}/transfer">
+      <input type="text" name="username" required placeholder="User name" aria-label="User name of the new owner">
+      <button class="button" type="submit">Offer</button>
+    </form>
+    <p class="organization-hint">The organization stays yours until the new owner accepts.</p>
+    {% endif %}
+  </section>
+  <section class="organization-section">
+    <h2>Delete</h2>
+    <details class="organization-danger">
+      <summary>Delete @{{ organization.handle }}</summary>
+      <p>This deletes @{{ organization.handle }} together with all its suborganizations. Their handles stay reserved and cannot be founded again.</p>
+      <form method="post" action="/organizations/{{ organization.id }}/delete">
+        <button class="button danger" type="submit">Delete @{{ organization.handle }} for good</button>
+      </form>
+    </details>
+  </section>
+  {% endif %}
+</section>
+{% endblock %}

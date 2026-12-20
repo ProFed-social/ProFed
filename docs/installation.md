@@ -215,7 +215,10 @@ without the web client cannot offer the choice.
 The web client itself always signs in as the person, by adding `profed_identity=person` to
 `/oauth/authorize`; any other app may do the same. Its avatar button at the top right then switches
 between the person and the organizations it acts for, and the page `/organizations` lists every
-organization the account has a role in. With a person's token,
+organization the account has a role in. From there, owner and members open the editor of an
+organization's profile, including its industry from ISIC Rev. 5 (`GET /api/profed/industries`), and
+owner and managers open its management page: members, managers, suborganizations, handing over and
+deleting. With a person's token,
 
     curl -s -X POST -H "Authorization: Bearer <token>" \
          https://<your domain>/api/profed/organizations/<id>/token

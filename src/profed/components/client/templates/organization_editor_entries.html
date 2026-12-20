@@ -1,0 +1,61 @@
+{% macro location_entry(item) %}
+<div class="editor-entry">
+  <div class="editor-entry-fields">
+    <input type="hidden" name="location[{{ item.token }}][token]" value="{{ item.token }}">
+    <label class="field wide">
+      <span class="field-label">Name</span>
+      <input type="text" name="location[{{ item.token }}][name]" value="{{ item.name }}" placeholder="Zurich office">
+    </label>
+    <label class="field wide">
+      <span class="field-label">Street</span>
+      <input type="text" name="location[{{ item.token }}][street]" value="{{ item.street }}">
+    </label>
+    <label class="field">
+      <span class="field-label">Postal code</span>
+      <input type="text" name="location[{{ item.token }}][postal_code]" value="{{ item.postal_code }}">
+    </label>
+    <label class="field">
+      <span class="field-label">City</span>
+      <input type="text" name="location[{{ item.token }}][locality]" value="{{ item.locality }}">
+    </label>
+    <label class="field">
+      <span class="field-label">Region</span>
+      <input type="text" name="location[{{ item.token }}][region]" value="{{ item.region }}">
+    </label>
+    <label class="field">
+      <span class="field-label">Country</span>
+      <input type="text" name="location[{{ item.token }}][country]" value="{{ item.country }}">
+    </label>
+    <label class="field checkbox wide">
+      <input type="radio" name="headquarters" value="{{ item.token }}"{% if item.headquarters %} checked{% endif %}>
+      <span class="field-label">Headquarters</span>
+    </label>
+  </div>
+  <button type="button" class="editor-remove" data-remove-entry>Remove</button>
+</div>
+{% endmacro %}
+
+{% macro industry_choice(node, chosen) -%}
+<label class="industry-choice">
+  <input type="radio" name="industry" value="{{ node.code }}"{% if node.code == chosen %} checked{% endif %}>
+  <span class="industry-code">{{ node.code }}</span>
+  <span class="industry-title">{{ node.title }}</span>
+</label>
+{%- endmacro %}
+
+{% macro industry_nodes(nodes, chosen, opened) %}
+<ul class="industry-level">
+  {% for node in nodes %}
+  <li class="industry-node" data-industry="{{ node.code | lower }} {{ node.title | lower }}">
+    {% if node.children %}
+    <details{% if node.code in opened %} open{% endif %}>
+      <summary>{{ industry_choice(node, chosen) }}</summary>
+      {{ industry_nodes(node.children, chosen, opened) }}
+    </details>
+    {% else %}
+    {{ industry_choice(node, chosen) }}
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}

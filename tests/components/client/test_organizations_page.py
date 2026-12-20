@@ -246,3 +246,22 @@ async def test_a_failing_api_is_an_error_page(monkeypatch):
 
     assert (response.status_code, "Something went wrong" in response.text) == (500, True)
 
+
+async def test_owners_and_members_edit_owners_and_managers_manage(monkeypatch):
+    app, api = client(monkeypatch, listing())
+
+    listed = entries(await shown(app), "mine")
+    links = [[link["href"] for link in entry.select("a.button")] for entry in listed]
+
+    assert links == [["/organizations/o1/edit", "/organizations/o1/manage"],
+                     ["/organizations/o2/edit"],
+                     ["/organizations/o3/manage"]]
+
+
+async def test_a_deleted_organization_is_announced(monkeypatch):
+    app, api = client(monkeypatch, listing())
+
+    notice = one(await shown(app, "/organizations?deleted=beta_"), ".organizations-notice")
+
+    assert notice.get_text() == "@beta_ is being deleted and disappears from here in a moment."
+

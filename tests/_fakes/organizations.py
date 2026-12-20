@@ -37,6 +37,10 @@ class FakeOrganizations:
                 for organization, offer in self.offer_rows.items()
                 if offer["recipient"] == username]
 
+    async def children(self, organization):
+        return sorted((row for row in self.rows.values() if row["owner_organization"] == organization),
+                      key=lambda row: row["handle"])
+
     async def subtree(self, organization):
         def below(at):
             return [found

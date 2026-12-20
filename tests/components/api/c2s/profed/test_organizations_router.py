@@ -239,7 +239,9 @@ def test_anyone_signed_in_sees_the_profile(monkeypatch):
     assert body["profile"]["note"] == "We **make** things"
     assert body["profile"]["languages"] == []
     assert body["my_roles"] == []
-    assert "roles" not in body and "offer" not in body
+    assert body["rights"] == []
+    assert body["avatar"] == placeholder_avatar()
+    assert "roles" not in body and "offer" not in body and "suborganizations" not in body
 
 
 def test_a_manager_also_sees_roles_and_offer(monkeypatch):
@@ -250,8 +252,67 @@ def test_a_manager_also_sees_roles_and_offer(monkeypatch):
     body = as_user(monkeypatch, "bob", store).get("/organizations/o1").json()
 
     assert body["my_roles"] == ["manager"]
-    assert body["roles"] == [{"username": "bob", "role": "manager"}, {"username": "carol", "role": "member"}]
+    assert body["roles"] == [{"username": "bob", "role": "manager", "name": "bob", "avatar": placeholder_avatar()},
+                             {"username": "carol", "role": "member", "name": "carol", "avatar": placeholder_avatar()}]
     assert body["offer"] == {"offer": "f1", "recipient": "dave", "initiator": "alice"}
+
+
+def test_the_people_with_roles_show_their_faces(monkeypatch):
+    store = FakeOrganizations([organization_row()], [("o1", "carol", "member")])
+    accounts = {"carol": an_account("carol", display_name="Carol", avatar="https://profed.example/media/carol.png")}
+
+    body = as_user(monkeypatch, "alice", store, accounts=accounts).get("/organizations/o1").json()
+
+    assert body["roles"] == [{"username": "carol",
+                              "role": "member",
+                              "name": "Carol",
+                              "avatar": "https://profed.example/media/carol.png"}]
+
+
+def test_the_suborganizations_are_listed_for_those_who_manage(monkeypatch):
+    store = FakeOrganizations([organization_row(), press(), organization_row("o3", "lab.amce_", None, "o1")])
+    accounts = {"press.amce_": an_account("press.amce_", display_name="AMCE Press")}
+
+    body = as_user(monkeypatch, "alice", store, accounts=accounts).get("/organizations/o1").json()
+
+    assert body["suborganizations"] == [{"id": "o3",
+                                         "handle": "lab.amce_",
+                                         "name": "AMCE Solutions",
+                                         "avatar": placeholder_avatar()},
+                                        {"id": "o2",
+                                         "handle": "press.amce_",
+                                         "name": "AMCE Press",
+                                         "avatar": placeholder_avatar()}]
+
+
+@pytest.mark.parametrize("username, roles, expected",
+                         [("alice", [], ["edit", "manage", "dispose"]),
+                          ("bob", [("o1", "bob", "member")], ["edit"]),
+                          ("bob", [("o1", "bob", "manager")], ["manage"]),
+                          ("bob", [("o1", "bob", "manager"), ("o1", "bob", "member")], ["edit", "manage"]),
+                          ("dave", [], [])])
+def test_the_rights_tell_what_the_page_may_offer(monkeypatch, username, roles, expected):
+    store = FakeOrganizations([organization_row()], roles)
+
+    assert as_user(monkeypatch, username, store).get("/organizations/o1").json()["rights"] == expected
+
+
+def test_a_moderator_may_dispose_of_a_foreign_organization(monkeypatch):
+    store = moderated(organization_row(), roles=[("m1", "mia", "member")])
+
+    assert as_user(monkeypatch, "mia", store).get("/organizations/o1").json()["rights"] == ["dispose"]
+
+
+def test_the_moderation_organization_is_never_disposed_of(monkeypatch):
+    store = moderated()
+
+    assert as_user(monkeypatch, "root", store).get("/organizations/m1").json()["rights"] == ["edit", "manage"]
+
+
+def test_the_owner_of_the_parent_manages_a_suborganization(monkeypatch):
+    store = FakeOrganizations([organization_row(), press()])
+
+    assert as_user(monkeypatch, "alice", store).get("/organizations/o2").json()["rights"] == ["manage", "dispose"]
 
 
 def test_a_suborganization_names_its_owner(monkeypatch):
@@ -259,7 +320,17 @@ def test_a_suborganization_names_its_owner(monkeypatch):
 
     body = as_user(monkeypatch, "dave", store).get("/organizations/o2").json()
 
-    assert body["owner"] == {"organization": "o1"}
+    assert body["owner"] == {"organization": "o1", "handle": "amce_"}
+
+
+def test_the_industries_are_a_public_tree(monkeypatch):
+    app = FastAPI()
+    app.include_router(organizations_module.router)
+
+    response = TestClient(app).get("/industries")
+
+    assert [node["code"] for node in response.json()][:3] == ["A", "B", "C"]
+    assert response.headers["cache-control"] == "public, max-age=86400"
 
 
 def test_an_unknown_organization_is_not_found(monkeypatch):

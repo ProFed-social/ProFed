@@ -1,0 +1,88 @@
+{% from "profile_editor_entries.html" import field_entry %}
+{% from "organization_editor_entries.html" import industry_nodes, location_entry %}
+<form id="organization-editor" class="profile-editor organization-editor" data-profile-editor
+      hx-post="/organizations/{{ organization.id }}/edit" hx-swap="outerHTML">
+  {% if saved %}<p class="form-status saved" role="status">Profile saved.</p>{% endif %}
+  {% if error %}<p class="form-status error" role="alert">{{ error }}</p>{% endif %}
+  <fieldset class="editor-section">
+    <legend>About the organization</legend>
+    <label class="field">
+      <span class="field-label">Name</span>
+      <input type="text" name="display_name" value="{{ values.display_name }}" autocomplete="organization">
+      <span class="field-hint">Leave it empty to show the handle.</span>
+    </label>
+    <label class="field">
+      <span class="field-label">Slogan</span>
+      <input type="text" name="slogan" value="{{ values.slogan }}">
+    </label>
+    <label class="field">
+      <span class="field-label">About</span>
+      <textarea name="note" rows="6">{{ values.note }}</textarea>
+      <span class="field-hint">Markdown. HTML without a Markdown form stays as it is.</span>
+    </label>
+  </fieldset>
+  <fieldset class="editor-section">
+    <legend>Profile fields</legend>
+    <p class="field-hint">Label and content, shown on the profile. For example "Phone" and the number.</p>
+    <div class="editor-entries" id="editor-field">{% for item in values.fields %}{{ field_entry(item) }}{% endfor %}</div>
+    <button type="button" class="editor-add" hx-get="/organizations/editor/entry/field" hx-target="#editor-field"
+            hx-swap="beforeend">Add field</button>
+  </fieldset>
+  <fieldset class="editor-section">
+    <legend>Facts</legend>
+    <div class="editor-entry-fields">
+      <label class="field">
+        <span class="field-label">Size</span>
+        <select name="size">
+          <option value=""{% if not values.size %} selected{% endif %}>Not given</option>
+          {% for value, label in sizes %}<option value="{{ value }}"{% if values.size == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Kind</span>
+        <select name="kind">
+          <option value=""{% if not values.kind %} selected{% endif %}>Not given</option>
+          {% for value, label in kinds %}<option value="{{ value }}"{% if values.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Founded</span>
+        <input type="number" name="founded" value="{{ values.founded }}" min="1" max="9999" placeholder="YYYY">
+      </label>
+    </div>
+  </fieldset>
+  <fieldset class="editor-section industry-section">
+    <legend>Industry</legend>
+    <p class="field-hint">ISIC Rev. 5 of the United Nations. Choose on any level, as precise as fits.</p>
+    <input type="search" class="industry-filter" placeholder="Filter by name or code" data-industry-filter="industry-tree"
+           aria-label="Filter industries">
+    <div class="industry-tree" id="industry-tree">
+      <label class="industry-choice industry-none">
+        <input type="radio" name="industry" value=""{% if not values.industry %} checked{% endif %}>
+        <span class="industry-title">No industry</span>
+      </label>
+      {{ industry_nodes(industries, values.industry, opened) }}
+    </div>
+  </fieldset>
+  <fieldset class="editor-section">
+    <legend>Specialities</legend>
+    <label class="field">
+      <textarea name="specialities" rows="5" aria-label="Specialities">{{ values.specialities }}</textarea>
+      <span class="field-hint">One speciality per line.</span>
+    </label>
+  </fieldset>
+  <fieldset class="editor-section">
+    <legend>Locations</legend>
+    <div class="editor-entries" id="editor-location">{% for item in values.locations %}{{ location_entry(item) }}{% endfor %}</div>
+    <button type="button" class="editor-add" hx-get="/organizations/editor/entry/location" hx-target="#editor-location"
+            hx-swap="beforeend">Add location</button>
+  </fieldset>
+  <fieldset class="editor-section">
+    <legend>Languages</legend>
+    <label class="field">
+      <input type="text" name="languages" value="{{ values.languages }}" aria-label="Languages" placeholder="en, de">
+      <span class="field-hint">The languages the organization communicates in, as codes separated by commas.</span>
+    </label>
+  </fieldset>
+  <div class="editor-actions"><button type="submit" class="editor-save">Save profile</button></div>
+</form>
