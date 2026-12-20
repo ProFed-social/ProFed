@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -8,6 +9,8 @@ from fastapi.responses import HTMLResponse, Response
 
 from .errors import ClientRoute
 from .api_client import api_client
+from .linked_data import linked_data
+from .organization_editor import kinds, sizes
 from .paging import fetched
 from .auth import page_context, current_user_optional, requires_login
 from .templating import environment
@@ -40,9 +43,7 @@ async def _account_statuses(account_id, token=None):
 
 
 async def _relationship(account_id, token):
-    response = await api_client().get("/api/v1/accounts/relationships",
-                                      params={"id[]": account_id},
-                                      token=token)
+    response = await api_client().get("/api/v1/accounts/relationships", params={"id[]": account_id}, token=token)
     if response.status_code != 200:
         return None
     data = response.json()
@@ -50,8 +51,7 @@ async def _relationship(account_id, token):
 
 
 def _follow_button(handle, relationship):
-    return environment().get_template("follow_button.html").render(handle=handle,
-                                                                   relationship=relationship)
+    return environment().get_template("follow_button.html").render(handle=handle, relationship=relationship)
 
 
 async def _follow_action(handle: str, action: str, token: str) -> HTMLResponse:
@@ -72,6 +72,22 @@ def _viewing_other(account, session):
     return session is not None and account["acct"] != session.get("acct")
 
 
+async def named(name: str) -> dict[str, str]:
+    def answered(response) -> dict[str, str]:
+        return {entry["code"]: entry["name"] for entry in response.json()} if response.status_code == 200 else {}
+
+    return answered(await api_client().get(f"/api/profed/{name}"))
+
+
+async def labels_for(account: dict) -> dict:
+    def labelled(countries: dict[str, str], languages: dict[str, str]) -> dict:
+        return {"countries": countries, "languages": languages, "sizes": dict(sizes()), "kinds": dict(kinds())}
+
+    return (labelled(*await asyncio.gather(named("countries"), named("languages")))
+            if account.get("organization") else
+            labelled({}, {}))
+
+
 @router.get("/@{handle}", response_class=HTMLResponse)
 async def profile(request: Request, handle: str):
     async def render_template(request, handle, account, session, relationship, statuses, next_page):
@@ -81,6 +97,8 @@ async def profile(request: Request, handle: str):
                                                                  more_url=f"/@{handle}/more",
                                                                  handle=handle,
                                                                  relationship=relationship,
+                                                                 labels=await labels_for(account),
+                                                                 linked=linked_data(account),
                                                                  **(await page_context(request, session)))
 
     async def render_response(request, handle, account, session):

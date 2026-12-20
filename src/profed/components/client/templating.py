@@ -85,6 +85,10 @@ def local_minutes(timestamp: str) -> str:
     return parsed.strftime("%Y-%m-%d %H:%M") if parsed else ""
 
 
+def qualified(acct: str) -> str:
+    return acct if "@" in acct else f"{acct}@{domain()}"
+
+
 def profile_href(account) -> str:
     acct = (account or {}).get("acct")
     return f"https://{domain()}/@{acct}" if acct else (account or {}).get("url", "")
@@ -106,13 +110,19 @@ def link_field(value: str) -> str:
             sanitize_html(value))
 
 
+def plain(html: Optional[str]) -> str:
+    return " ".join((strip_tags(breaks().sub(" ", html or "")) or "").split())
+
+
 def excerpt(html: Optional[str], length: int = 120) -> str:
     def shortened(text: str) -> str:
         cut = text.rfind(" ", 0, length + 1)
         return text[:cut if cut > 0 else length].rstrip() + "\u2026"
 
-    text = " ".join((strip_tags(breaks().sub(" ", html or "")) or "").split())
-    return text if len(text) <= length else shortened(text)
+    def fitted(text: str) -> str:
+        return text if len(text) <= length else shortened(text)
+
+    return fitted(plain(html))
 
 
 def breakdown_title(status) -> str:
@@ -130,6 +140,7 @@ def build_environment(standard_dir, theme_dir):
     built.filters.update(sanitize=sanitize_html,
                          link_field=link_field,
                          excerpt=excerpt,
+                         qualified=qualified,
                          profile_href=profile_href,
                          status_href=status_href,
                          focus_href=focus_href,

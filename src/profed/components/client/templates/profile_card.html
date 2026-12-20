@@ -10,7 +10,7 @@
     <div class="identity">
       <h1 class="p-name">{{ account.display_name or account.username }}</h1>
       <p class="acct">
-        <a class="u-url" href="{{ account.url }}">@{{ account.acct }}</a>
+        <a class="u-url" href="{{ account.url }}">@<data class="p-nickname" value="{{ account.acct | qualified }}">{{ account.acct }}</data></a>
         {% if "@" in account.acct %}
         <a class="origin" href="{{ account.url }}" rel="noopener">view on {{ account.acct.split("@")[1] }}</a>
         {% endif %}
@@ -26,15 +26,6 @@
     </div>
   </header>
   {% if account.note %}<div class="p-note note">{{ account.note | sanitize | safe }}</div>{% endif %}
-  {% if account.fields %}
-  <dl class="fields">
-    {% for field in account.fields %}
-    <div class="field{% if field.verified_at %} verified{% endif %}{% if field.state == "gone" %} gone{% endif %}">
-      <dt>{{ field.name }}</dt>
-      <dd>{{ field.value | link_field | safe }}</dd>
-    </div>
-    {% endfor %}
-  </dl>
-  {% endif %}
+  {% include "profile_fields.html" %}
 </div>
 

@@ -54,3 +54,14 @@ def test_skills_are_shown_without_projects():
 
     assert [skill.get_text() for skill in shown.select("ul.skills li")] == ["Welding"]
 
+
+def test_the_person_card_carries_the_qualified_handle():
+    assert [handle["value"] for handle in profile(account=account()).select(".h-card data.p-nickname")] == [
+        "alice@example.com"]
+
+
+def test_the_person_card_with_a_resume_carries_the_handle_too():
+    shown = profile(account=account(acct="alice@remote.example", resume={"skills": [{"name": "Welding"}]}))
+
+    assert [handle["value"] for handle in shown.select(".h-card data.p-nickname")] == ["alice@remote.example"]
+

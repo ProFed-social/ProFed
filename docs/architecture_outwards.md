@@ -340,14 +340,42 @@ This table documents the correspondence between mf2 property names (as used on p
 
 ### h-card → Person actor
 
-| mf2 property  | AP field     | Notes                                                                          |
-|:--------------|:-------------|:----------------------------------————————————————————————————————————————————-|
-| `p-name`      | `name`       |                                                                                |
-| `p-note`      | `summary`    |                                                                                |
-| `p-job-title` | —            | Display field; not in AP actor                                                 |
-| `p-location`  | `org`        | Current profile organisation; importer reads `location`, falls back to `p-org` |
-| `u-photo`     | `icon.url`   |                                                                                |
-| `u-url`       | `url`        |                                                                                |
+| mf2 property  | AP field            | Notes                                                                          |
+|:--------------|:--------------------|:-------------------------------------------------------------------------------|
+| `p-name`      | `name`              |                                                                                |
+| `p-nickname`  | `preferredUsername` | Written on ProFed's profile pages with the domain (`alice@example.com`)        |
+| `p-note`      | `summary`           |                                                                                |
+| `p-job-title` | —                   | Display field; not in AP actor                                                 |
+| `p-location`  | `org`               | Current profile organisation; importer reads `location`, falls back to `p-org` |
+| `u-photo`     | `icon.url`          |                                                                                |
+| `u-url`       | `url`               |                                                                                |
+
+### h-card with `p-org` → Organization actor
+
+ProFed writes this card on the profile page of an organization. `p-name` and `p-org` on one element
+mark the card as the organization itself; own properties are named after the schema.org terms of the
+actor document.
+
+| mf2 property                      | AP field             | Notes                                                                    |
+|:----------------------------------|:---------------------|:-------------------------------------------------------------------------|
+| `p-name p-org`                    | `name`               |                                                                          |
+| `p-nickname`                      | `preferredUsername`  | With the domain                                                          |
+| `u-url u-uid`                     | `url`                |                                                                          |
+| `u-logo`                          | `icon.url`           | No `u-photo`; the banner carries no class                                |
+| `p-note`                          | `summary`            |                                                                          |
+| `p-x-slogan`                      | `slogan`             |                                                                          |
+| `p-x-industry h-x-industry`       | `industry`           | `p-name`, `p-x-code`, `p-x-scheme`                                       |
+| `p-x-number-of-employees`         | `numberOfEmployees`  | `<data value>` with the range: `11-50`, `10001+`                         |
+| `p-x-classification`              | `classification`     | `<data value>` with the code, e.g. `privately_held`                      |
+| `dt-bday`                         | `foundingDate`       | The year                                                                 |
+| `p-category`                      | `knowsAbout`         | One per speciality                                                       |
+| `p-x-knows-language`              | `knowsLanguage`      | `<data value>` with the language code                                    |
+| `p-adr h-adr`                     | `location`           | With `p-name`, `p-street-address`, `p-postal-code`, `p-locality`, `p-region` and `p-country-name`; the headquarters comes first |
+| `p-x-headquarters`                | `address`            | On the headquarters' `h-adr` besides `p-adr`                             |
+| `p-x-parent-organization h-card`  | `parentOrganization` | `p-name p-org u-url`, the URL of its profile page                        |
+| `p-x-sub-organization h-card`     | `subOrganization`    | One per direct child, like the parent                                    |
+
+Every profile page also carries a schema.org description as JSON-LD, `Organization` or `Person`.
 
 ### h-resume → resume object
 

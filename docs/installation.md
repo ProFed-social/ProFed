@@ -221,7 +221,9 @@ its countries and languages by name (`GET /api/profed/countries`, `GET /api/prof
 owner and managers open its management page: members, managers, suborganizations, handing over and
 deleting. The actor document of an organization names its parent and its direct children
 (`parentOrganization`, `subOrganization`). An account shows such a relation only when both sides
-name each other and live on the same host. With a person's token,
+name each other and live on the same host. The profile page `/@<handle>` marks an organization up
+as an `h-card` with `p-org` (appendix B of `architecture_outwards.md`) and every profile page
+carries a schema.org description as JSON-LD. With a person's token,
 
     curl -s -X POST -H "Authorization: Bearer <token>" \
          https://<your domain>/api/profed/organizations/<id>/token

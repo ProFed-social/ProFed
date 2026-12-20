@@ -28,8 +28,7 @@ def _resp(status=200, json_data=None, following=None):
 
 @pytest.mark.asyncio
 async def test_relationship_returns_first_with_token():
-    client = Mock(get=AsyncMock(return_value=_resp(200, [{"id": "5", "following": True,
-                                                          "requested": False}])))
+    client = Mock(get=AsyncMock(return_value=_resp(200, [{"id": "5", "following": True, "requested": False}])))
     with patch.object(profile, "api_client", return_value=client):
         rel = await profile._relationship("5", "tok")
     assert rel["following"] is True
@@ -84,13 +83,11 @@ async def test_follow_action_posts_with_token_and_renders_button():
 
 
 def test_viewing_other_true_for_different_acct():
-    assert profile._viewing_other({"acct": "bob@remote.example"},
-                                  {"acct": "alice@example.com", "token": "t"}) is True
+    assert profile._viewing_other({"acct": "bob@remote.example"}, {"acct": "alice@example.com", "token": "t"}) is True
 
 
 def test_viewing_other_false_for_self():
-    assert profile._viewing_other({"acct": "alice@example.com"},
-                                  {"acct": "alice@example.com", "token": "t"}) is False
+    assert profile._viewing_other({"acct": "alice@example.com"}, {"acct": "alice@example.com", "token": "t"}) is False
 
 
 def test_viewing_other_false_when_not_logged_in():
@@ -190,4 +187,70 @@ async def test_more_renders_only_the_entries():
         await profile.more(Mock(), "bob@remote")
 
     assert environment().get_template.call_args.args == ("profile_page.html",)
+
+
+def lists(status=200):
+    def answered(path, **kwargs):
+        return _resp(status, {"/api/profed/countries": [{"code": "CH", "name": "Switzerland"}],
+                              "/api/profed/languages": [{"code": "de", "name": "German"}]}[path])
+
+    return Mock(get=AsyncMock(side_effect=answered))
+
+
+def organization_account():
+    return {"id": "7",
+            "acct": "acme",
+            "username": "acme",
+            "display_name": "ACME",
+            "url": "https://test.local/@acme",
+            "organization": {"size": "11-50", "languages": ["de"]}}
+
+
+async def shown_with(account, api):
+    rendered = Mock(render=Mock(return_value=""))
+
+    with patch.object(profile, "_account_from_handle", AsyncMock(return_value=account)), \
+         patch.object(profile, "current_user_optional", AsyncMock(return_value=None)), \
+         patch.object(profile, "page_context", AsyncMock(return_value={})), \
+         patch.object(profile, "environment", Mock(return_value=Mock(get_template=Mock(return_value=rendered)))), \
+         patch.object(profile, "_account_page", AsyncMock(return_value=([], None))), \
+         patch.object(profile, "api_client", return_value=api):
+        await profile.profile(Mock(), account["acct"])
+
+    return rendered.render.call_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_an_organization_page_names_countries_and_languages():
+    labels = (await shown_with(organization_account(), lists()))["labels"]
+
+    assert (labels["countries"], labels["languages"]) == ({"CH": "Switzerland"}, {"de": "German"})
+
+
+@pytest.mark.asyncio
+async def test_an_organization_page_names_sizes_and_kinds():
+    labels = (await shown_with(organization_account(), lists()))["labels"]
+
+    assert (labels["sizes"]["11-50"], labels["kinds"]["nonprofit"]) == ("11–50 employees", "Nonprofit")
+
+
+@pytest.mark.asyncio
+async def test_unavailable_lists_leave_the_codes():
+    labels = (await shown_with(organization_account(), lists(503)))["labels"]
+
+    assert (labels["countries"], labels["languages"]) == ({}, {})
+
+
+@pytest.mark.asyncio
+async def test_a_person_page_asks_for_no_lists():
+    api = lists()
+
+    await shown_with({"id": "5", "acct": "bob@remote"}, api)
+
+    assert api.get.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_the_page_describes_its_account():
+    assert (await shown_with(organization_account(), lists()))["linked"]["@type"] == "Organization"
 

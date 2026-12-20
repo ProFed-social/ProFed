@@ -1,0 +1,119 @@
+{%- set facts = account.organization %}
+{%- set named = labels | default({}) %}
+{%- set country_names = named.countries | default({}) %}
+{%- set language_names = named.languages | default({}) %}
+{%- set size_names = named.sizes | default({}) %}
+{%- set kind_names = named.kinds | default({}) %}
+{%- set acting_as = acting | default(none) %}
+{%- macro relative(organization) -%}
+<a class="u-url organization-identity" href="{{ organization | profile_href }}">
+  {% if organization.avatar is picture %}<img class="u-logo avatar" src="{{ organization.avatar }}" alt="">{% else %}<span class="avatar avatar-fallback">{{ (organization.display_name or organization.username)[:2] | upper }}</span>{% endif %}
+  <span class="identity-text">
+    <span class="identity-name p-name p-org">{{ organization.display_name or organization.username }}</span>
+    <span class="acct">@{{ organization.acct }}</span>
+  </span>
+</a>
+{%- endmacro %}
+<article class="h-card profile organization-profile">
+  {% if account.header is picture %}<img class="header" src="{{ account.header }}" alt="">{% endif %}
+  <header class="profile-head">
+    {% if account.avatar is picture %}
+    <img class="u-logo avatar" src="{{ account.avatar }}" alt="">
+    {% else %}
+    <div class="avatar avatar-fallback">{{ (account.display_name or account.username)[:2] | upper }}</div>
+    {% endif %}
+
+    <div class="identity">
+      <h1 class="p-name p-org">{{ account.display_name or account.username }}</h1>
+      {% if facts.slogan %}<p class="p-x-slogan slogan">{{ facts.slogan }}</p>{% endif %}
+      <p class="acct">
+        <a class="u-url u-uid" href="{{ account.url }}">@<data class="p-nickname" value="{{ account.acct | qualified }}">{{ account.acct }}</data></a>
+        {% if "@" in account.acct %}
+        <a class="origin" href="{{ account.url }}" rel="noopener">view on {{ account.acct.split("@")[1] }}</a>
+        {% endif %}
+      </p>
+      <p class="joined">Joined {{ account.created_at[:10] }}</p>
+      <dl class="counts">
+        <div><dt>{{ account.statuses_count }}</dt><dd>Posts</dd></div>
+        <div><dt>{{ account.following_count }}</dt><dd>Following</dd></div>
+        <div><dt>{{ account.followers_count }}</dt><dd>Followers</dd></div>
+      </dl>
+      {% if relationship is not none %}{% include "follow_button.html" %}{% endif %}
+      {% if current_acct and account.acct == current_acct %}<a class="edit-profile" href="{{ '/organizations/%s/edit' % acting_as if acting_as else '/profile/edit' }}">Edit profile</a>{% endif %}
+    </div>
+  </header>
+  {% if account.note %}<div class="p-note note">{{ account.note | sanitize | safe }}</div>{% endif %}
+  {% if facts.industry or facts.kind or facts.size or facts.founded or facts.languages %}
+  <dl class="facts">
+    {% if facts.industry %}
+    <div class="fact">
+      <dt>Industry</dt>
+      <dd class="p-x-industry h-x-industry"><span class="p-name">{{ facts.industry.name or facts.industry.code }}</span> <span class="industry-code">({% if facts.industry.scheme %}<span class="p-x-scheme">{{ facts.industry.scheme }}</span>: {% endif %}<span class="p-x-code">{{ facts.industry.code }}</span>)</span></dd>
+    </div>
+    {% endif %}
+    {% if facts.kind %}
+    <div class="fact">
+      <dt>Type</dt>
+      <dd><data class="p-x-classification" value="{{ facts.kind }}">{{ kind_names.get(facts.kind, facts.kind) }}</data></dd>
+    </div>
+    {% endif %}
+    {% if facts.size %}
+    <div class="fact">
+      <dt>Size</dt>
+      <dd><data class="p-x-number-of-employees" value="{{ facts.size }}">{{ size_names.get(facts.size, facts.size ~ " employees") }}</data></dd>
+    </div>
+    {% endif %}
+    {% if facts.founded %}
+    <div class="fact">
+      <dt>Founded</dt>
+      <dd><time class="dt-bday" datetime="{{ facts.founded }}">{{ facts.founded }}</time></dd>
+    </div>
+    {% endif %}
+    {% if facts.languages %}
+    <div class="fact">
+      <dt>Languages</dt>
+      <dd>{% for code in facts.languages %}<data class="p-x-knows-language" value="{{ code }}">{{ language_names.get(code, code) }}</data>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+    </div>
+    {% endif %}
+  </dl>
+  {% endif %}
+  {% include "profile_fields.html" %}
+  {% if facts.specialities %}
+  <h2>Specialities</h2>
+  <ul class="specialities">
+    {% for speciality in facts.specialities %}<li class="p-category">{{ speciality }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if facts.locations %}
+  <h2>Locations</h2>
+  <ul class="locations">
+    {% for place in facts.locations | sort(attribute="headquarters", reverse=true) %}
+    <li class="p-adr{% if place.headquarters %} p-x-headquarters{% endif %} h-adr location">
+      {% if place.headquarters %}<span class="headquarters">Headquarters</span>{% endif %}
+      {% if place.name %}<span class="p-name">{{ place.name }}</span>{% endif %}
+      {% if place.street %}<span class="p-street-address">{{ place.street }}</span>{% endif %}
+      {% if place.postal_code or place.locality %}<span>{% if place.postal_code %}<span class="p-postal-code">{{ place.postal_code }}</span> {% endif %}{% if place.locality %}<span class="p-locality">{{ place.locality }}</span>{% endif %}</span>{% endif %}
+      {% if place.region %}<span class="p-region">{{ place.region }}</span>{% endif %}
+      {% if place.country %}<span class="p-country-name">{{ country_names.get(place.country, place.country) }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if facts.parent or facts.children %}
+  <section class="relatives">
+    {% if facts.parent %}
+    <h2>Parent organization</h2>
+    <div class="p-x-parent-organization h-card related-organization">{{ relative(facts.parent) }}</div>
+    {% endif %}
+    {% if facts.children %}
+    <h2>Sub-organizations</h2>
+    <ul class="related-organizations">
+      {% for child in facts.children %}
+      <li class="p-x-sub-organization h-card related-organization">{{ relative(child) }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+  {% endif %}
+</article>
+
