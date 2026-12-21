@@ -97,6 +97,47 @@ def test_a_profed_handle_shows_profed():
     assert logo("Elsewhere", "@alice@profed.example", "profed") == "profed"
 
 
+@pytest.mark.parametrize("software", ["gotosocial", "funkwhale"])
+def test_more_fediverse_software_shows_its_logo(software):
+    assert logo("Elsewhere", "@alice@social.example", software) == software
+
+
+@pytest.mark.parametrize("name, key", [("GoToSocial", "gotosocial"), ("Funkwhale", "funkwhale")])
+def test_more_fediverse_software_is_known_by_its_name(name, key):
+    assert logo(name, "@alice@social.example") == key
+
+
+def test_a_keyoxide_profile_shows_keyoxide():
+    assert logo("Identity", "https://keyoxide.org/aspe:keyoxide.org:ABCDEF") == "keyoxide"
+
+
+def test_a_keyoxide_instance_is_known_by_its_name():
+    assert logo("Keyoxide", "https://keys.acme.example/aspe:keyoxide.org:ABCDEF") == "keyoxide"
+
+
+@pytest.mark.parametrize("software, key", [("emissary", "emissary"),
+                                           ("iceshrimp", "iceshrimp"),
+                                           ("Iceshrimp.NET", "iceshrimp")])
+def test_software_shares_a_logo_under_other_names(software, key):
+    assert logo("Elsewhere", "@alice@social.example", software) == key
+
+
+@pytest.mark.parametrize("name, key", [("Bandwagon", "emissary"),
+                                       ("Emissary", "emissary"),
+                                       ("Iceshrimp", "iceshrimp"),
+                                       ("Iceshrimp.NET", "iceshrimp")])
+def test_field_names_share_a_logo(name, key):
+    assert logo(name, "https://music.acme.example/@alice") == key
+
+
+def test_a_bandwagon_page_shows_emissary():
+    assert logo("Music", "https://bandwagon.fm/@alice") == "emissary"
+
+
+def test_another_name_is_no_logo_of_its_own():
+    assert "iceshrimp.net" not in keys()
+
+
 @pytest.mark.parametrize("name, value, key", [("Mail", "alice@acme.example", "mail"),
                                               ("Phone", "+41 44 123 45 67", "phone"),
                                               ("Fax", "+41 44 123 45 68", "fax"),

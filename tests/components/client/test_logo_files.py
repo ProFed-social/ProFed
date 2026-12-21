@@ -27,6 +27,14 @@ def local(name: str) -> str:
     return name.rsplit("}", 1)[-1]
 
 
+def rows() -> list[str]:
+    return re.findall(r"^\| `([^`]+)` \|", listed(), re.MULTILINE)
+
+
+def noticed() -> list[str]:
+    return re.findall(r"^\| `([^`]+)` \|.*\| [^|]*notice below \|[^|]*\|$", listed(), re.MULTILINE)
+
+
 def test_every_logo_has_a_file():
     assert sorted(set(keys()) - {path.stem for path in drawings()}) == []
 
@@ -38,6 +46,23 @@ def test_every_file_is_a_logo():
 @pytest.mark.parametrize("path", drawings(), ids=lambda path: path.name)
 def test_every_file_names_its_license(path):
     assert re.search(rf"^\| `{re.escape(path.name)}` \|.*\|.*\|", listed(), re.MULTILINE)
+
+
+def test_every_file_is_listed_once():
+    assert sorted({name for name in rows() if rows().count(name) > 1}) == []
+
+
+def test_every_listed_file_exists():
+    assert sorted(set(rows()) - {path.name for path in drawings()}) == []
+
+
+def test_files_with_a_notice_are_listed():
+    assert noticed() == ["hubzilla.svg", "iceshrimp.svg"]
+
+
+@pytest.mark.parametrize("name", noticed())
+def test_every_promised_notice_is_there(name):
+    assert re.search(rf"^### .* notice for `{re.escape(name)}`\n\nCopyright ", listed(), re.MULTILINE)
 
 
 @pytest.mark.parametrize("path", drawings(), ids=lambda path: path.name)

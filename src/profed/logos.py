@@ -45,18 +45,22 @@ def hosts() -> dict[str, str]:
             "spotify.com": "spotify",
             "soundcloud.com": "soundcloud",
             "paypal.me": "paypal",
-            "paypal.com": "paypal"}
+            "paypal.com": "paypal",
+            "keyoxide.org": "keyoxide",
+            "bandwagon.fm": "emissary"}
 
 
 def software() -> dict[str, str]:
-    return {name: name
-            for name in ("mastodon", "misskey", "pleroma", "akkoma", "friendica", "lemmy", "mbin", "peertube",
-                         "pixelfed", "firefish", "hubzilla", "diaspora", "forgejo", "gitea", "gitlab", "mattermost",
-                         "profed")}
+    return {**{name: name
+               for name in ("mastodon", "misskey", "pleroma", "akkoma", "friendica", "lemmy", "mbin", "peertube",
+                            "pixelfed", "firefish", "hubzilla", "diaspora", "forgejo", "gitea", "gitlab", "mattermost",
+                            "gotosocial", "funkwhale", "emissary", "iceshrimp", "profed")},
+            "iceshrimp.net": "iceshrimp"}
 
 
 def named() -> tuple[tuple[str, str], ...]:
-    return tuple((name, name) for name in software()) + (("delta[ -]?chat", "deltachat"),)
+    return (tuple((key, key) for key in dict.fromkeys(software().values())) +
+            (("delta[ -]?chat", "deltachat"), ("keyoxide", "keyoxide"), ("bandwagon", "emissary")))
 
 
 def services() -> dict[str, str]:

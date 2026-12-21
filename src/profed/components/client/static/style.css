@@ -207,17 +207,18 @@ a:hover { text-decoration: underline; }
 
 .fields .gone { display: none; }
 .fields .matrix-fallback { margin-left: .6rem; font-size: .85rem; }
+.fields dd:has(.field-logo) { position: relative; }
 .fields .field-logo {
-  display: inline-block;
+  position: absolute;
+  left: 0;
+  top: calc((1lh - 1em) / 2);
   width: 1em;
   height: 1em;
-  margin-right: .45rem;
-  vertical-align: -.125em;
   background-color: CanvasText;
   -webkit-mask: var(--logo) center / contain no-repeat;
   mask: var(--logo) center / contain no-repeat;
 }
-.fields:has(.field-logo) dd:not(:has(.field-logo)) { padding-left: calc(1em + .45rem); }
+.fields:has(.field-logo) dd { padding-left: calc(1em + .45rem); }
 
 .resume h2,
 .organization-profile h2,

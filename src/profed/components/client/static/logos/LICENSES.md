@@ -70,7 +70,7 @@ npm), icons under CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0/>). Ea
 | `phone.svg` | telephone, SIP | `svgs/solid/phone.svg` |
 | `fax.svg` | fax | `svgs/solid/fax.svg` |
 | `chat.svg` | instant messaging, Microsoft Teams | `svgs/solid/comment.svg` |
-| `fediverse.svg` | Fediverse server of unknown software | `svgs/solid/circle-nodes.svg` |
+| `fediverse.svg` | Fediverse server of unknown software | `svgs-full/brands/fediverse.svg`; the `svgs/` variant draws outside its box |
 | `lightning.svg` | Lightning address | `svgs/solid/bolt-lightning.svg` |
 
 ## From the projects
@@ -85,6 +85,11 @@ npm), icons under CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0/>). Ea
 | `nostr.svg` | Nostr | `mbarulli/nostr-logo` at `234544f9`, `SVG/nostr-icon-black-transparent.svg` | CC0-1.0 | Andrea Nicolini (Bembureda) |
 | `mbin.svg` | Mbin | `MbinOrg/mbin` at `652a99f6`, `assets/images/sources/mbin-notext-bw.svg` | AGPL-3.0 | Mbin contributors |
 | `hubzilla.svg` | Hubzilla | `hubzilla/core` (framagit.org) at `e6f22805`, `images/hubzilla.svg` | MIT, notice below | Hubzilla Community |
+| `gotosocial.svg` | GoToSocial | the sloth logo of `superseriousbusiness/gotosocial` (codeberg.org); reduced to one colour: the head with the face cut out, the eye patches with the eyes cut out, nose and mouth | CC-BY-SA-4.0 | Anna Abramek |
+| `keyoxide.svg` | Keyoxide | `keyoxide/keyoxide-web` (codeberg.org) at `dfb7bca4`, `static-src/files/img/keyoxide.svg` | AGPL-3.0-or-later | Keyoxide contributors |
+| `funkwhale.svg` | Funkwhale | the logo of `funkwhale/funkwhale` (dev.funkwhale.audio); colour attributes removed | AGPL-3.0 | Funkwhale contributors |
+| `emissary.svg` | Emissary, also for Bandwagon | `EmissarySocial/emissary` at `cd5411bb`, `_embed/templates/theme-global/resources/emissary/Emissary-Icon-Black.svg`; style attributes removed | AGPL-3.0 | Emissary contributors |
+| `iceshrimp.svg` | Iceshrimp | traced as one colour from `iceshrimp/Iceshrimp.Assets` (iceshrimp.dev) at `77d10d1f`, `Iceshrimp.Assets.Branding/wwwroot/apple-touch-icon.png` | MIT, notice below | Laura Hausmann |
 | `profed.svg` | ProFed | this project, `static/safari-pinned-tab.svg` | AGPL-3.0-or-later | Christof Donat |
 
 ## License texts
@@ -100,6 +105,23 @@ npm), icons under CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0/>). Ea
 Copyright (c) 2019 Hubzilla Community
 
 All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+### MIT notice for `iceshrimp.svg`
+
+Copyright (c) 2024 Laura Hausmann
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
 documentation files (the "Software"), to deal in the Software without restriction, including without limitation
