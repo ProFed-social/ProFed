@@ -210,6 +210,8 @@ Only ProFed servers receive the list. Every other server — and any server whos
 - **Delivery:** the software of the receiving inbox's host decides, as learned from its NodeInfo. A host not checked yet is reported for a check and gets the organization alone until then.
 - **Fetching a note and reading an outbox:** the host of the verified signing key decides. An unsigned request gets the organization alone.
 
+Reading such a list, ProFed accepts the entries as IRIs or as objects with an `id`. It credits a member only if the list starts with the activity's `actor` and the member lives on the same origin (scheme and host) as that actor; any other list names no member. The member is kept with the post, resolved like any other account, and shown only if the author is an organization. The client API carries the members as Mastodon accounts in `profed.attributed_to`; the web client shows them as "by Alice Example" under the organization's name.
+
 ---
 
 ## 4. Discussion
@@ -413,6 +415,10 @@ the host runs, then the field name. The software comes from the host's NodeInfo:
 `/accounts/lookup` add `software` to a field whose host the instance has already checked, and report any other host
 as discovered, so a later request shows the logo. Without any of these the field gets a neutral symbol. The logos keep
 their own licenses, listed in `src/profed/components/client/static/logos/LICENSES.md`.
+
+### Authors of a post (h-entry)
+
+A post's `p-author h-card` is its actor. A post that an organization credits to a member (section 3.5) carries the member as a second `p-author h-card` with `p-name`, `u-photo` and the profile page here as `u-url`, so the entry has two authors: the organization first, the member second. A part of a thread written by another member adds that member to the thread's entry the same way. Where a page leaves out the author's header (the posts on a profile page), the member is still shown but as a plain `h-card`, since the page's own card is the author there.
 
 ### h-resume → resume object
 
