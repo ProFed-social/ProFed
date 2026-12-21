@@ -6,12 +6,17 @@ import json
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from urllib.parse import urlsplit
+
+from profed.components.api.c2s.shared.known_servers.service import software_of
+from profed.contacts import classified
 from profed.core.message_bus import message_bus
 from profed.identity import is_local, is_local_url
-from profed.topics.unknown_actors_topic import throttled_id
-from .storage import storage
+from profed.logos import wanted_host
 from profed.models.mastodon import Account
 from profed.models.organization_facts import OrganizationFacts, Related
+from profed.topics.unknown_actors_topic import throttled_id
+
+from .storage import storage
 
 
 WEBFINGER_CACHE_TTL = 86400
@@ -155,6 +160,19 @@ def face(row: dict) -> Related:
                        url=account.url)
 
     return of(Account.model_validate(row["account"]))
+
+
+async def with_software(account: Account) -> Account:
+    def wanted(field: dict) -> Optional[str]:
+        return wanted_host(classified(field.get("name") or "", field.get("value") or ""))
+
+    def marked(field: dict, known: dict[str, Optional[str]]) -> dict:
+        return {**field, "software": known[wanted(field) or ""]} if known.get(wanted(field) or "") else field
+
+    async def answered(known: dict[str, Optional[str]]) -> Account:
+        return account.model_copy(update={"fields": [marked(field, known) for field in account.fields]})
+
+    return await answered(await software_of(sorted({host for host in map(wanted, account.fields) if host})))
 
 
 async def with_relatives(account: Account) -> Account:

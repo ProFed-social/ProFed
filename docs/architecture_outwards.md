@@ -397,6 +397,13 @@ address; any other value stays as it came.
 | `bitcoin:…`, `₿a@b`; `a@b` under *Bitcoin*                    | `p-x-bitcoin`   | Only the `bitcoin:` URI                                                      |
 | `a@b` under *PayPal*                                          | `p-x-paypal`    | None; a PayPal.Me name links to `paypal.me` as `u-url`                       |
 
+Next to each field the web client shows a logo or a neutral symbol. A service the field itself names (Signal, XMPP,
+Matrix, Delta Chat …) decides first, then a fixed table of hosts (GitHub, LinkedIn, Codeberg …), then the software
+the host runs, then the field name. The software comes from the host's NodeInfo: `GET /api/v1/accounts/:id` and
+`/accounts/lookup` add `software` to a field whose host the instance has already checked, and report any other host
+as discovered, so a later request shows the logo. Without any of these the field gets a neutral symbol. The logos keep
+their own licenses, listed in `src/profed/components/client/static/logos/LICENSES.md`.
+
 ### h-resume → resume object
 
 **Experience and Education entries** (each is an `h-event` within `p-experience` / `p-education`):

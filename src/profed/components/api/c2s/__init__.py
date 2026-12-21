@@ -71,7 +71,7 @@ async def init(config: dict, deactivate: List[str]) -> None:
                               _projection_initializer(follows_projection,
                                                       follows_projection.handle_events,
                                                       "c2s_follows")),
-                             (["v1_pleroma"],
+                             (["v1_pleroma", "v1_accounts"],
                               _projection_initializer(known_servers_projection,
                                                       known_servers_projection.handle_events,
                                                       "c2s_known_servers")),

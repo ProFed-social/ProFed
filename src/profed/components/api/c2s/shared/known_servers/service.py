@@ -1,8 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
+from typing import Optional
+
 from profed.core.message_bus import message_bus
-from profed.identity import is_local_url
+from profed.identity import domain, is_local_url
 from profed.topics.known_servers_topic import host_of
 from profed.topics.unknown_actors_topic import throttled_id
 from .storage import storage
@@ -26,4 +29,15 @@ async def understands_reactions(actor_url: str) -> bool:
         await _discover(host)
 
     return bool(supported)
+
+
+async def software_of(hosts: list[str]) -> dict[str, Optional[str]]:
+    def foreign() -> list[str]:
+        return [host for host in hosts if host != domain()]
+
+    async def answered(known: dict[str, Optional[str]]) -> dict[str, Optional[str]]:
+        await asyncio.gather(*(_discover(host) for host in foreign() if host not in known))
+        return {**known, **{host: "profed" for host in hosts if host == domain()}}
+
+    return await answered(await (await storage()).software_of(foreign()) if foreign() else {})
 

@@ -986,3 +986,21 @@ def test_a_single_account_shows_its_confirmed_relatives(anon_client, path, looku
         "News", "acme@remote.example")
     assert confirmed.await_args_list[0].args[0].organization.parent is None
 
+
+@pytest.mark.parametrize("path, lookup", [("/accounts/lookup?acct=press@remote.example", "lookup_by_acct"),
+                                          ("/accounts/3", "lookup_by_id")])
+def test_a_single_account_names_the_software_behind_its_fields(anon_client, path, lookup):
+    def named(account):
+        return account.model_copy(update={"fields": [{"name": "Code", "value": "https://g.test", "software": "gitea"}]})
+
+    with configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}):
+        with patch(f"profed.components.api.c2s.v1.accounts.router.{lookup}",
+                   new=AsyncMock(return_value=organization_account())):
+            with patch("profed.components.api.c2s.v1.accounts.router.with_relatives",
+                       new=AsyncMock(side_effect=lambda account: account)):
+                with patch("profed.components.api.c2s.v1.accounts.router.with_software",
+                           new=AsyncMock(side_effect=named)):
+                    response = anon_client.get(path)
+
+    assert (response.json()["fields"][0]["software"], response.json()["organization"]["slogan"]) == ("gitea", "News")
+

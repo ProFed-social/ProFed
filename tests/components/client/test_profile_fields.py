@@ -172,3 +172,40 @@ def test_an_organization_classifies_its_fields_too():
 
     assert one(BeautifulSoup(rendered(organization), "html.parser"), ".organization-profile .fields a.p-tel")
 
+
+def drawn(shown: Tag) -> str:
+    return str(one(shown, ".field-logo")["style"])
+
+
+def test_a_known_host_shows_its_logo():
+    assert drawn(entry(field("Code", "https://github.com/alice"))) == "--logo: url(/static/logos/github.svg)"
+
+
+def test_the_software_behind_a_host_shows_its_logo():
+    assert "/forgejo.svg" in drawn(entry(field("Code", "https://git.acme.example/alice", software="forgejo")))
+
+
+def test_a_handle_on_unknown_software_shows_the_fediverse():
+    assert "/fediverse.svg" in drawn(entry(field("Elsewhere", "@alice@social.example")))
+
+
+def test_a_phone_number_shows_a_phone():
+    assert "/phone.svg" in drawn(entry(field("Phone", "+41 44 123 45 67")))
+
+
+def test_the_logo_is_hidden_from_screen_readers():
+    assert one(entry(field("Code", "https://github.com/alice")), ".field-logo")["aria-hidden"] == "true"
+
+
+def test_the_logo_stands_before_the_link():
+    assert [child.name for child in entry(field("Code", "https://github.com/alice")).find_all(recursive=False)] == [
+        "span", "a"]
+
+
+def test_the_logo_adds_no_property():
+    assert card(field("Phone", "+41 44 123 45 67"))["tel"] == ["+41 44 123 45 67"]
+
+
+def test_plain_text_shows_no_logo():
+    assert entry(field("Location", "Zürich")).select(".field-logo") == []
+

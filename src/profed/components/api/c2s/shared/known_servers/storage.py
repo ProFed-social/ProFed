@@ -27,6 +27,18 @@ class _Storage(BaseStorage):
                                    host)
         return None if row is None else row["supported"]
 
+    async def software_of(self, hosts: list[str]) -> dict[str, Optional[str]]:
+        return {row["host"]: row["software"]
+                for row in await self.fetch_all("""SELECT
+                                                       host,
+                                                       software
+                                                   FROM
+                                                       api.known_servers
+                                                   WHERE
+                                                       host = ANY($1::text[]) AND
+                                                       checked_at IS NOT NULL""",
+                                                hosts)}
+
     async def record_observation(self, host: str, observed_at) -> None:
         await self.execute("""INSERT INTO api.known_servers (host, reacted_at)
                               VALUES ($1, $2)

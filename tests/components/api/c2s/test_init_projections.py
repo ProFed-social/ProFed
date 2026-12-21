@@ -68,6 +68,13 @@ async def test_the_reaction_history_alone_still_gets_its_projections(monkeypatch
     assert "c2s_statuses" in awaited
 
 
+async def test_the_accounts_router_brings_the_known_servers_projection(monkeypatch):
+    awaited = recorded_initializers(monkeypatch)
+    await c2s.init({}, ["v1_search", "v1_pleroma", "v2_search", "v1_media", "v2_media", "oauth"])
+
+    assert "c2s_known_servers" in awaited
+
+
 async def test_the_accounts_router_brings_the_follows_projection(monkeypatch):
     awaited = recorded_initializers(monkeypatch)
     await c2s.init({}, ["v1_search", "v2_search", "v1_media", "v2_media", "oauth"])

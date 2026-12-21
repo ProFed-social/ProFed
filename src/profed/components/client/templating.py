@@ -16,6 +16,7 @@ from profed.components.client.media import media_rows
 from profed.core.config import config
 from profed.identity import domain
 from profed.languages import supported
+from profed.logos import logo_of
 from profed.models.mastodon import placeholder_avatar, placeholder_header
 from profed.sanitize import sanitize_html, strip_tags
 
@@ -108,6 +109,10 @@ def contact(value: str, name: str) -> Contact:
     return classified(name, value)
 
 
+def logo(found: Contact, name: str, software: Optional[str]) -> Optional[str]:
+    return logo_of(found, name, software)
+
+
 def plain(html: Optional[str]) -> str:
     return " ".join((strip_tags(breaks().sub(" ", html or "")) or "").split())
 
@@ -137,6 +142,7 @@ def build_environment(standard_dir, theme_dir):
     built = Environment(loader=build_loader(standard_dir, theme_dir), autoescape=select_autoescape(["html", "xml"]))
     built.filters.update(sanitize=sanitize_html,
                          contact=contact,
+                         logo=logo,
                          excerpt=excerpt,
                          qualified=qualified,
                          profile_href=profile_href,

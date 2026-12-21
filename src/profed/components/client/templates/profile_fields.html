@@ -2,9 +2,11 @@
   <dl class="fields">
     {% for field in account.fields %}
     {%- set found = field.value | contact(field.name) %}
+    {%- set mark = found | logo(field.name, field.software | default(none)) %}
     <div class="field{% if field.verified_at %} verified{% endif %}{% if field.state == "gone" %} gone{% endif %}">
       <dt>{{ field.name }}</dt>
       <dd>
+        {%- if mark %}<span class="field-logo" style="--logo: url(/static/logos/{{ mark }}.svg)" aria-hidden="true"></span>{% endif %}
         {%- if found.kind == "text" %}{{ field.value | sanitize | safe }}
         {%- elif found.kind == "fediverse" %}<a href="{{ found.href }}"><data class="u-x-fediverse" value="{{ found.value }}">{{ found.text }}</data></a>
         {%- elif found.href %}<a{% if found.mf2 %} class="{{ found.mf2 }}"{% endif %} href="{{ found.href }}"{% if found.kind == "url" %} rel="me"{% endif %}>{{ found.text }}</a>

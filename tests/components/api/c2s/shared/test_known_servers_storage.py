@@ -16,6 +16,7 @@ def fake_pool():
     conn = Mock()
     conn.execute = AsyncMock()
     conn.fetchrow = AsyncMock(return_value=None)
+    conn.fetch = AsyncMock(return_value=[])
 
     class _Ctx:
         async def __aenter__(self):
@@ -76,10 +77,7 @@ async def test_an_observation_never_moves_backwards(fake_pool):
 async def test_an_update_replaces_software_features_and_time(fake_pool):
     await (await module.storage()).record_update("a.test", "pleroma", ["pleroma_emoji_reactions"], AT)
 
-    assert fake_pool.execute.await_args.args[1:] == ("a.test",
-                                                     "pleroma",
-                                                     json.dumps(["pleroma_emoji_reactions"]),
-                                                     AT)
+    assert fake_pool.execute.await_args.args[1:] == ("a.test", "pleroma", json.dumps(["pleroma_emoji_reactions"]), AT)
 
 
 @pytest.mark.asyncio
@@ -87,4 +85,27 @@ async def test_an_update_leaves_an_observation_alone(fake_pool):
     await (await module.storage()).record_update("a.test", "pleroma", [], AT)
 
     assert "reacted_at" not in fake_pool.execute.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_the_software_of_known_hosts_is_read_at_once(fake_pool):
+    fake_pool.fetch.return_value = [{"host": "a.test", "software": "forgejo"}, {"host": "b.test", "software": None}]
+
+    found = await (await module.storage()).software_of(["a.test", "b.test", "c.test"])
+
+    assert found == {"a.test": "forgejo", "b.test": None}
+
+
+@pytest.mark.asyncio
+async def test_the_software_query_takes_the_hosts_as_one_list(fake_pool):
+    await (await module.storage()).software_of(["a.test", "b.test"])
+
+    assert fake_pool.fetch.await_args.args[1:] == (["a.test", "b.test"],)
+
+
+@pytest.mark.asyncio
+async def test_only_checked_hosts_have_an_answer(fake_pool):
+    await (await module.storage()).software_of(["a.test"])
+
+    assert "checked_at IS NOT NULL" in fake_pool.fetch.await_args.args[0]
 

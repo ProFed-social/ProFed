@@ -13,21 +13,26 @@ REMOTE = "https://Pleroma.Test/users/bob"
 
 
 class FakeStorage:
-    def __init__(self, support=None):
+    def __init__(self, support=None, software=None):
         self.support = support
+        self.software = software or {}
         self.asked = []
 
     async def support_of(self, host):
         self.asked.append(host)
         return self.support
 
+    async def software_of(self, hosts):
+        self.asked.append(list(hosts))
+        return {host: self.software[host] for host in hosts if host in self.software}
+
 
 @pytest.fixture
 def fake_storage():
     backup = storage_module._instance
 
-    def _use(support=None):
-        storage_module._instance = FakeStorage(support)
+    def _use(support=None, software=None):
+        storage_module._instance = FakeStorage(support, software)
         return storage_module._instance
 
     yield _use
@@ -113,4 +118,49 @@ async def test_an_unusable_actor_url_discovers_nothing(fake_bus, fake_storage):
 
     assert store.asked == []
     assert fake_bus.topic("known_servers").published == []
+
+
+def _here():
+    return patch("profed.components.api.c2s.shared.known_servers.service.domain", new=lambda: "example.com")
+
+
+@pytest.mark.asyncio
+async def test_the_software_of_known_hosts_is_answered(fake_bus, fake_storage):
+    fake_storage(software={"git.test": "forgejo", "blog.test": None})
+
+    with _here():
+        assert await service.software_of(["git.test", "blog.test"]) == {"git.test": "forgejo", "blog.test": None}
+
+    assert fake_bus.topic("known_servers").published == []
+
+
+@pytest.mark.asyncio
+async def test_unknown_hosts_are_discovered(fake_bus, fake_storage):
+    fake_storage(software={"git.test": "forgejo"})
+
+    with _here():
+        assert await service.software_of(["git.test", "new.test"]) == {"git.test": "forgejo"}
+
+    assert [(message["event_type"], message["object_id"])
+            for message in fake_bus.topic("known_servers").published] == [("discovered", "new.test")]
+
+
+@pytest.mark.asyncio
+async def test_our_own_host_runs_profed_without_asking(fake_bus, fake_storage):
+    store = fake_storage()
+
+    with _here():
+        assert await service.software_of(["example.com"]) == {"example.com": "profed"}
+
+    assert (store.asked, fake_bus.topic("known_servers").published) == ([], [])
+
+
+@pytest.mark.asyncio
+async def test_no_hosts_ask_nothing(fake_bus, fake_storage):
+    store = fake_storage()
+
+    with _here():
+        assert await service.software_of([]) == {}
+
+    assert store.asked == []
 

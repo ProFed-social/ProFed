@@ -67,6 +67,11 @@ the English names of countries and languages from the Unicode Common Locale Data
 (`src/profed/countries/names`, `src/profed/languages/names`, each with `UNICODE-LICENSE.txt` next to it) and
 the emoji list `src/profed/emoji/emoji-test.txt`.
 
+The logos and symbols in `src/profed/components/client/static/logos/` are exceptions as well: each keeps the license
+of its source (CC0, CC BY 4.0, CC BY-SA 4.0, MIT, GPL-3.0 or AGPL-3.0), listed file by file in
+`static/logos/LICENSES.md`. The logos are trademarks of their owners and only mark the service a profile field
+points to.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ---

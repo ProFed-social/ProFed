@@ -3,7 +3,7 @@
 
 import re
 from typing import Callable, NamedTuple, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from profed.sanitize import strip_tags
 
@@ -176,4 +176,10 @@ def classified(name: str, value: str) -> Contact:
         return by_scheme(text) or by_shape(name, text) or by_name(name, text) or Contact("text", text)
 
     return read(plain(value))
+
+
+def host_of(contact: Contact) -> Optional[str]:
+    return (urlsplit(contact.href or "").hostname if contact.kind == "url" else
+            (contact.value or "").rsplit("@", 1)[-1].lower() if contact.kind == "fediverse" else
+            None)
 
