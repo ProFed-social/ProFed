@@ -23,6 +23,9 @@ def submitted(form) -> dict:
     def lines(name: str) -> list[str]:
         return [line.strip() for line in text(name).splitlines() if line.strip()]
 
+    def switch(name: str) -> bool:
+        return text(name).lower() in ("true", "1", "on", "yes")
+
     def codes(name: str) -> list[str]:
         return [code.strip() for code in text(name).split(",") if code.strip()]
 
@@ -64,7 +67,8 @@ def submitted(form) -> dict:
                                     ("founded", "founded", year),
                                     ("specialities", "specialities", lines),
                                     ("locations", "locations", places),
-                                    ("languages", "languages", codes))
+                                    ("languages", "languages", codes),
+                                    ("credit_members", "credit_members", switch))
             if present(name)}
 
 

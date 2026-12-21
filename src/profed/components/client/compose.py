@@ -3,9 +3,12 @@
 
 import logging
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
+
+from profed.models.organization import credits_members
 
 from .api_client import api_client
 from .auth import page_context, requires_login
@@ -49,4 +52,23 @@ async def compose(request: Request,
                                                             **attachment_entry(await media_ids(request,
                                                                                                session["token"]))},
                                                       token=session["token"])).json())
+
+
+@router.get("/compose/acting", response_class=HTMLResponse)
+@requires_login
+async def acting(request: Request, session):
+    def line(profile: dict) -> HTMLResponse:
+        return HTMLResponse(environment().get_template("compose_acting.html").render(name=session.get("display_name") or
+                                                                                          session["username"],
+                                                                                     picture=session.get("avatar"),
+                                                                                     credited=credits_members(profile)))
+
+    def answered(response) -> Response:
+        return line(response.json()["profile"]) if response.status_code == 200 else Response(status_code=204)
+
+    async def asked(organization: str) -> Response:
+        return answered(await api_client().get(f"/api/profed/organizations/{quote(organization, safe='')}",
+                                               token=session["token"]))
+
+    return await asked(session["acting"]) if session.get("acting") else Response(status_code=204)
 

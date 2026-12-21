@@ -18,8 +18,12 @@ from profed.http.signatures import sign_request
 from profed.sanitize import sanitize_egress, sanitize_as_object
 from profed.core.message_bus import message_bus
 from profed.core.workers import claim_spread
+from profed.federation.attribution import carries_attribution, narrowed
+from profed.federation.server_software import software_at
 from profed.identity import is_local_actor_url, is_local_url, username_from_actor_url
+from profed.topics.known_servers_topic import host_of
 from profed.topics.local_delivery_topic import publish_local_delivery
+from . import servers
 from .storage import storage
 
 
@@ -112,12 +116,18 @@ async def _claim(activity_id: str, recipient: str, attempt: int) -> bool:
     return await _publish("attempting", activity_id, recipient, attempt, message_id) is not None
 
 
+async def addressed(inbox_url: str, activity: dict) -> dict:
+    return (narrowed(activity, await software_at(servers.storage, host_of(inbox_url)))
+            if carries_attribution(activity) else
+            activity)
+
+
 async def _deliver_remotely(head: dict, recipient: str) -> bool:
     inbox_url = await _fetch_inbox_url(recipient)
     if inbox_url is None:
         return False
     try:
-        response = await _post_to_inbox(inbox_url, head["activity"])
+        response = await _post_to_inbox(inbox_url, await addressed(inbox_url, head["activity"]))
         return 200 <= response.status_code < 300
     except Exception:
         logger.exception("HTTP error delivering %s -> %s", head["activity_id"], recipient)

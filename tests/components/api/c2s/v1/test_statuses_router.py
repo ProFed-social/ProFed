@@ -5,7 +5,7 @@ import pytest
 from unittest.mock import patch, AsyncMock, Mock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from _fakes import configured
+from _fakes import FakeOrganizations, configured, organization_row
 from profed.components.api.c2s.v1.statuses import router as statuses_module
 from profed.components.api.c2s.shared.statuses import hidden
 from profed.components.api.c2s.shared.auth import current_user, current_user_optional
@@ -119,6 +119,52 @@ def test_create_status_publishes_activity(client, fake_bus):
     assert published[0]["payload"]["username"] == "alice"
     assert published[0]["payload"]["activity"]["object"]["type"] == "Note"
     assert published[0]["payload"]["activity"]["object"]["content"] == "Hello Fediverse!"
+
+
+ORGANIZATION_CLAIMS = {"preferred_username": "amce_", "sub": "amce_", "person": "alice", "organization": "o1"}
+
+
+def posted_for_the_organization(fake_bus, fake_media_storage, **profile):
+    statuses_module.init({"status_max_characters": "5000"})
+    app = FastAPI()
+    app.include_router(statuses_module.router)
+    app.dependency_overrides[current_user] = lambda: ORGANIZATION_CLAIMS
+    with (patch("profed.components.api.c2s.shared.organizations.storage.storage",
+                AsyncMock(return_value=FakeOrganizations([organization_row(**profile)]))),
+          patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT))):
+        assert TestClient(app).post("/statuses", json={"status": "We ship today"}).status_code == 200
+
+    return fake_bus.topic("raw_activities").published[0]["payload"]
+
+
+def test_a_post_for_an_organization_names_the_organization_and_then_the_member(fake_bus, fake_media_storage):
+    payload = posted_for_the_organization(fake_bus, fake_media_storage)
+
+    assert payload["activity"]["actor"] == "https://example.com/actors/amce_"
+    assert payload["activity"]["object"]["attributedTo"] == ["https://example.com/actors/amce_",
+                                                             "https://example.com/actors/alice"]
+
+
+def test_an_organization_that_does_not_credit_its_members_stands_alone(fake_bus, fake_media_storage):
+    payload = posted_for_the_organization(fake_bus, fake_media_storage, credit_members=False)
+
+    assert payload["activity"]["object"]["attributedTo"] == "https://example.com/actors/amce_"
+
+
+@pytest.mark.parametrize("credit", [True, False])
+def test_the_member_who_posted_is_always_recorded(fake_bus, fake_media_storage, credit):
+    payload = posted_for_the_organization(fake_bus, fake_media_storage, credit_members=credit)
+
+    assert (payload["username"], payload["person"]) == ("amce_", "alice")
+
+
+def test_a_person_posts_alone_and_records_no_one_else(client, fake_bus):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
+        client.post("/statuses", json={"status": "Hello"})
+
+    payload = fake_bus.topic("raw_activities").published[0]["payload"]
+    assert payload["activity"]["object"]["attributedTo"] == "https://example.com/actors/alice"
+    assert "person" not in payload
 
 
 def test_create_status_returns_status_object(client, fake_bus):

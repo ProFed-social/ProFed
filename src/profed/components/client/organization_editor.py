@@ -9,6 +9,8 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
+from profed.models.organization import credits_members
+
 from .api_client import api_client
 from .auth import page_context, requires_login
 from .errors import ClientError, ClientRoute, described
@@ -76,7 +78,8 @@ def editable_of(profile: dict) -> dict:
             "fields": [{"name": field["name"], "value": field["value"]} for field in profile.get("fields") or []],
             "locations": [{**{key: location.get(key) or "" for key in address_keys()},
                            "headquarters": bool(location.get("headquarters"))}
-                          for location in profile.get("locations") or []]}
+                          for location in profile.get("locations") or []],
+            "credit_members": credits_members(profile)}
 
 
 def editable_from(form) -> dict:
@@ -94,7 +97,8 @@ def editable_from(form) -> dict:
             "locations": [{**{key: group.get(key, "").strip() for key in address_keys()},
                            "headquarters": group.get("token") == text("headquarters")}
                           for group in grouped(form, "location")
-                          if filled(group, address_keys())]}
+                          if filled(group, address_keys())],
+            "credit_members": bool(text("credit_members"))}
 
 
 def blank_location() -> dict:
@@ -113,7 +117,8 @@ def payload(values: dict) -> dict[str, str]:
                for part in ("name", "value")},
             **{key: value
                for index, location in enumerate([*values["locations"], blank_location()])
-               for key, value in location_parts(index, location).items()}}
+               for key, value in location_parts(index, location).items()},
+            "credit_members": "true" if values["credit_members"] else "false"}
 
 
 def location_shown(location: dict) -> dict:

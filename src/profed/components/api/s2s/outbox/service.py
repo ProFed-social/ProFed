@@ -1,12 +1,16 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from profed.federation.attribution import carries_attribution, narrowed
+from profed.federation.server_software import software_at
 from profed.identity import actor_url_from_username
 from profed.models.activity_pub import ActorType
+from profed.components.api.s2s.outbox import servers
 from profed.components.api.s2s.outbox.models import OrderedCollection
 from profed.components.api.s2s.outbox.reactions_service import with_collections
 from profed.components.api.s2s.outbox.storage import storage
 from profed.components.api.s2s.outbox.followers_storage import storage as followers_storage
+from profed.topics.known_servers_topic import host_of
 from typing import Optional
 
 
@@ -33,11 +37,26 @@ async def _reach_of(signer: Optional[dict], author_url: str) -> tuple[list, list
             (False if signer is None else await (await followers_storage()).follows(author_url, addressed, hosts)))
 
 
+async def software_of_signer(signer: Optional[dict]) -> Optional[str]:
+    return None if signer is None else await software_at(servers.storage, host_of(signer["actor_url"]))
+
+
+async def attributed_for(documents: list[dict], signer: Optional[dict]) -> list[dict]:
+    def shown(software: Optional[str]) -> list[dict]:
+        return [narrowed(document, software) for document in documents]
+
+    return (shown(await software_of_signer(signer))
+            if any(carries_attribution(document) for document in documents) else
+            documents)
+
+
 async def resolve_outbox(username: str, signer: Optional[dict] = None) -> OrderedCollection:
     author_url = actor_url_from_username(username)
     activities = await (await storage()).fetch(username, *await _reach_of(signer, author_url))
 
-    return (OrderedCollection(id=f"{author_url}/outbox", totalItems=len(activities), orderedItems=activities)
+    return (OrderedCollection(id=f"{author_url}/outbox",
+                              totalItems=len(activities),
+                              orderedItems=await attributed_for(activities, signer))
             if activities is not None else
             None)
 
@@ -74,5 +93,5 @@ async def resolve_note(username: str, note_id: str, signer: Optional[dict] = Non
             if row is None else
             _tombstone(url, row["created_at"])
             if row["type"] == "Delete" else
-            with_collections(username, note_id, row["object"]))
+            with_collections(username, note_id, (await attributed_for([row["object"]], signer))[0]))
 

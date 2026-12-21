@@ -19,7 +19,7 @@ from .actor import router as actor_router
 from .inbox import router as inbox_router
 from .outbox import router as outbox_router
 from .nodeinfo import router as nodeinfo_router
-from .outbox import reactions_projection, signers_projection, followers_projection
+from .outbox import reactions_projection, signers_projection, followers_projection, servers as outbox_servers
 from .instance_actor import router as instance_actor_router
 
 
@@ -62,6 +62,10 @@ async def init(config: dict, deactivate: List[str]) -> None:
                               _projection_initializer(followers_projection,
                                                       followers_projection.handle_user_events,
                                                       "s2s_outbox_followers")),
+                             (["outbox"],
+                              _projection_initializer(outbox_servers,
+                                                      outbox_servers.handle_events,
+                                                      "s2s_outbox_servers")),
                              (["outbox"],
                               _projection_initializer(outbox_projection,
                                                       outbox_projection.handle_user_events,

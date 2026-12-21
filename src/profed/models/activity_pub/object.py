@@ -17,7 +17,7 @@ class Note(ActivityStreamsObject):
               "sensitive": "https://www.w3.org/ns/activitystreams#sensitive"}]
 
     type: str = "Note"
-    attributedTo: str
+    attributedTo: str | list[str]
     content: str
     summary: str | None = None
     sensitive: bool | None = None

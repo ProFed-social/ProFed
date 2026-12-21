@@ -158,6 +158,14 @@ def test_acting_for_an_organization_says_so_when_posting():
     assert (one(hint, ".avatar-fallback").get_text(), words) == ("AM", "Posting as AMCE")
 
 
+def test_the_hint_asks_whether_the_organization_names_the_member_when_the_editor_opens():
+    hint = one(page(**amce()), ".compose-acting")
+
+    assert (hint["hx-get"], hint["hx-trigger"], hint["hx-swap"]) == ("/compose/acting",
+                                                                     "compose:opened from:closest form",
+                                                                     "innerHTML")
+
+
 def test_a_person_posts_without_a_hint():
     assert page(**alice()).select(".compose-acting") == []
 

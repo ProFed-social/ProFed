@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock
 
 from profed.components.api.s2s.outbox import storage
 from profed.components.api.s2s.outbox import followers_storage
+from profed.components.api.s2s.outbox import servers
 from profed.components.api.s2s.outbox.service import NotVisible, resolve_note, resolve_outbox
 
 
@@ -287,4 +288,98 @@ async def test_a_note_that_does_not_exist_is_not_refused_but_missing(fake_storag
 
     assert await resolve_note("alice", "abc") is None
 
+
+ORGANIZATION = "https://example.com/actors/amce_"
+
+MEMBER = "https://example.com/actors/alice"
+
+CREDITED_NOTE = {"id": f"{ORGANIZATION}/notes/abc", "type": "Note", "attributedTo": [ORGANIZATION, MEMBER]}
+
+PROFED_SIGNER = {"actor_url": "https://pro.example/actors/bob", "actor_type": "Person"}
+
+MASTODON_SIGNER = {"actor_url": "https://far.example/users/bob", "actor_type": "Person"}
+
+
+def checked_servers() -> dict:
+    return {"pro.example": {"software": "profed"}, "far.example": {"software": "mastodon"}}
+
+
+@pytest.fixture
+def known_servers(monkeypatch):
+    async def stored():
+        return Mock(known=AsyncMock(side_effect=lambda host: checked_servers().get(host)))
+
+    monkeypatch.setattr(servers, "storage", stored)
+
+
+@pytest.fixture
+def credited_note(fake_storage, known_servers):
+    fake_storage.latest_for_object.return_value = {"type": "Create",
+                                                   "object": CREDITED_NOTE,
+                                                   "created_at": DELETED_AT,
+                                                   "visibility": "public",
+                                                   "recipients": []}
+
+
+async def attributed_note(signer):
+    resolved = await resolve_note("amce_", "abc", signer)
+    assert resolved is not None
+    return resolved["attributedTo"]
+
+
+@pytest.mark.asyncio
+async def test_a_profed_server_fetching_a_note_learns_who_posted_it(credited_note):
+    assert await attributed_note(PROFED_SIGNER) == [ORGANIZATION, MEMBER]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signer", [MASTODON_SIGNER, None])
+async def test_anyone_else_fetching_a_note_sees_the_organization_alone(credited_note, signer):
+    assert await attributed_note(signer) == ORGANIZATION
+
+
+@pytest.mark.asyncio
+async def test_a_signer_from_a_server_not_yet_checked_sees_the_organization_alone(credited_note, fake_bus):
+    assert await attributed_note({"actor_url": "https://new.example/users/bob", "actor_type": "Person"}) == ORGANIZATION
+    assert [p["object_id"] for p in fake_bus.topic("known_servers").published] == ["new.example"]
+
+
+@pytest.fixture
+def credited_outbox(outbox_and_followers, known_servers):
+    outbox, _ = outbox_and_followers
+    outbox.fetch.return_value = [{"id": f"{ORGANIZATION}#create/1",
+                                  "type": "Create",
+                                  "actor": ORGANIZATION,
+                                  "object": CREDITED_NOTE},
+                                 {"id": f"{ORGANIZATION}#announce/2",
+                                  "type": "Announce",
+                                  "actor": ORGANIZATION,
+                                  "object": "https://far.example/notes/1"}]
+
+
+def _authors(collection):
+    return [item["object"]["attributedTo"] if isinstance(item["object"], dict) else item["object"]
+            for item in collection.model_dump(by_alias=True, exclude_none=True)["orderedItems"]]
+
+
+@pytest.mark.asyncio
+async def test_a_profed_server_reading_an_outbox_learns_who_posted(credited_outbox):
+    assert _authors(await resolve_outbox("amce_", PROFED_SIGNER)) == [[ORGANIZATION, MEMBER],
+                                                                      "https://far.example/notes/1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signer", [MASTODON_SIGNER, None])
+async def test_anyone_else_reading_an_outbox_sees_the_organization_alone(credited_outbox, signer):
+    assert _authors(await resolve_outbox("amce_", signer)) == [ORGANIZATION, "https://far.example/notes/1"]
+
+
+@pytest.mark.asyncio
+async def test_an_outbox_without_lists_needs_no_lookup(outbox_and_followers, monkeypatch):
+    async def unused():
+        raise AssertionError("looked up")
+
+    monkeypatch.setattr(servers, "storage", unused)
+
+    assert (await resolve_outbox("alice", PROFED_SIGNER)).orderedItems == []
 

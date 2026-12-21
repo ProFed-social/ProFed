@@ -137,8 +137,13 @@
                 held.warn.setAttribute("aria-pressed", String(!held.warning.hidden));
                 if ( !held.warning.hidden ) { held.warning.focus(); }
             });
-            form.addEventListener("htmx:beforeRequest", function () { complain(""); });
+            form.addEventListener("htmx:beforeRequest", function (event) {
+                if ( event.detail.elt === form )
+                    complain("");
+            });
             form.addEventListener("htmx:responseError", function (event) {
+                if ( event.detail.elt !== form )
+                    return;
                 function stated() {
                     try {
                         return JSON.parse(event.detail.xhr.responseText).detail;

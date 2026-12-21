@@ -20,7 +20,9 @@
       <button type="button" class="compose-close" title="Cancel" aria-label="Cancel">&times;</button>
     </header>
     {% if acting_for | default(none) %}
-    <p class="compose-acting">{{ avatar(shown_name, shown_avatar) }}<span>Posting as <strong>{{ shown_name }}</strong></span></p>
+    <p class="compose-acting" hx-get="/compose/acting" hx-trigger="compose:opened from:closest form" hx-swap="innerHTML">
+      {%- with name=shown_name, picture=shown_avatar, credited=false %}{% include "compose_acting.html" %}{% endwith -%}
+    </p>
     {% endif %}
     <div class="compose-reply-target" hidden>
       <span class="compose-reply-target-icon">&#8617;</span>

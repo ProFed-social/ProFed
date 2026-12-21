@@ -71,6 +71,20 @@ def test_locations_are_collected_and_marked():
                        "headquarters": True}]}
 
 
+@pytest.mark.parametrize("value,credit", [("true", True), ("on", True), ("false", False), ("", False)])
+def test_crediting_members_is_a_switch(value, credit):
+    assert submitted(form(credit_members=value)) == {"credit_members": credit}
+
+
+def test_a_profile_credits_its_members_unless_told_otherwise():
+    assert (shown({})["credit_members"], shown({"credit_members": False})["credit_members"]) == (True, False)
+
+
+def test_switching_off_crediting_members_is_a_change():
+    assert (changed({}, {"credit_members": False}), changed({}, {"credit_members": True})) == (
+        {"credit_members": False}, {})
+
+
 def test_only_what_differs_from_the_profile_is_changed():
     assert changed({"name": "AMCE", "languages": ["en"]},
                    {"name": "AMCE", "languages": ["en", "de"], "industry": None}) == {"languages": ["en", "de"]}

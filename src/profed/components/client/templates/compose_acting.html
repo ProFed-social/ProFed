@@ -1,0 +1,3 @@
+{% from "identity.html" import avatar %}
+{{ avatar(name, picture) }}<span>Posting as <strong>{{ name }}</strong>
+  {%- if credited %} · your name shows on ProFed servers{% endif %}</span>

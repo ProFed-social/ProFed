@@ -62,6 +62,7 @@ class OrganizationProfile(BaseModel):
     specialities: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list)
     locations: list[Location] = Field(default_factory=list)
     languages: list[str] = Field(default_factory=list)
+    credit_members: bool = True
 
     @field_validator("industry")
     @classmethod
@@ -87,4 +88,8 @@ def edited_profile(changes: dict) -> dict:
     return (OrganizationProfile.model_validate(changes).model_dump(include=set(changes))
             if changes else
             refused("nothing changed"))
+
+
+def credits_members(profile: dict) -> bool:
+    return profile.get("credit_members") is not False
 

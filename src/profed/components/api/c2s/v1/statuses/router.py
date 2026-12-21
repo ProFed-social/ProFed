@@ -19,6 +19,7 @@ from profed.models.activity_pub import (AnnounceActivity,
                                         UndoLikeActivity)
 from profed.models.mastodon import DiscussionContext, Status, StatusContext, media_attachments_from_attachment
 from profed.models.activity_pub.vocabulary import public_collection
+from profed.models.organization import credits_members
 from profed.components.api.c2s.shared.auth import current_user, current_user_optional
 from profed.components.api.c2s.shared.actors.service import resolve_actor
 from profed.models.mastodon import mentions_from_tag
@@ -29,6 +30,7 @@ from profed.components.api.c2s.shared.known_accounts import storage as known_acc
 from profed.components.api.c2s.shared.statuses import as_objects, service, tree
 from profed.components.api.c2s.shared.conversations import storage as conversations_storage
 from profed.components.api.c2s.shared.media import storage as media_attachment_storage
+from profed.components.api.c2s.shared.organizations import storage as organizations_storage
 from profed.components.api.config import cfg
 from profed.components.api.c2s.shared.media.upload import as_type
 from profed.models import MediaKind
@@ -58,6 +60,27 @@ async def _mention(actor_url: str) -> dict:
     account = await (await known_accounts_storage.storage()).get_by_actor_url(actor_url)
     acct = account["acct"] if account else heuristic_acct(actor_url)
     return {"type": "Mention", "href": actor_url, "name": "@" + acct}
+
+
+async def attributed(claims: dict) -> str | list[str]:
+    async def acting_for() -> Optional[dict]:
+        return await (await organizations_storage.storage()).organization(claims["organization"])
+
+    def credited(organization: Optional[dict]) -> bool:
+        return organization is not None and credits_members(organization["profile"])
+
+    async def authors(actor_url: str) -> str | list[str]:
+        return ([actor_url, actor_url_from_username(claims["person"])]
+                if credited(await acting_for()) else
+                actor_url)
+
+    return (await authors(actor_url_from_username(claims["preferred_username"]))
+            if claims.get("organization") else
+            actor_url_from_username(claims.get("preferred_username") or claims["sub"]))
+
+
+def recorded_person(claims: dict) -> dict:
+    return {"person": claims["person"]} if claims.get("organization") else {}
 
 
 class StatusCreate(BaseModel):
@@ -148,7 +171,7 @@ async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(curr
 
     async def note(actor_url, in_reply_to, mentioned, content):
         return Note(id=f"{actor_url}/notes/{uuid.uuid4()}",
-                    attributedTo=actor_url,
+                    attributedTo=await attributed(claims),
                     content=content,
                     summary=sanitize_html(body.spoiler_text) or None,
                     sensitive=body.sensitive or bool(body.spoiler_text) or None,
@@ -182,6 +205,7 @@ async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(curr
         await publish(event_type="Create",
                       object_id=activity.id,
                       payload={"username": username,
+                               **recorded_person(claims),
                                "activity": {k: v
                                             for k, v in activity.model_dump(by_alias=True,
                                                                             exclude_none=True).items()
@@ -201,45 +225,45 @@ async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(curr
                   account=await resolve_actor(username))
 
 
-@router.get("/statuses/{id}")
-async def get_status(id: str, claims: Annotated[dict | None, Depends(current_user_optional)]):
-    row = _readable(await (await as_objects.storage()).get(id, _viewer(claims)) if id.isdigit() else None)
+@router.get("/statuses/{status_id}")
+async def get_status(status_id: str, claims: Annotated[dict | None, Depends(current_user_optional)]):
+    row = _readable(await (await as_objects.storage()).get(status_id, _viewer(claims)) if status_id.isdigit() else None)
     if row is None or row["content"] is None:
         raise HTTPException(status_code=404, detail="status_not_found")
     return (await service.make_statuses([row], _viewer(claims)))[0]
 
 
-@router.delete("/statuses/{id}")
-async def delete_status(id: str, claims: Annotated[dict, Depends(current_user)]):
+@router.delete("/statuses/{status_id}")
+async def delete_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
     username = claims.get("preferred_username") or claims.get("sub")
     if not username:
         raise HTTPException(status_code=401, detail="invalid_token")
     actor_url = actor_url_from_username(username)
 
-    url = await (await as_objects.storage()).url_for_author(id, actor_url) if id.isdigit() else None
+    url = await (await as_objects.storage()).url_for_author(status_id, actor_url) if status_id.isdigit() else None
     if url is None:
         raise HTTPException(status_code=404, detail="status_not_found")
 
-    activity = DeleteActivity(id=f"{actor_url}#delete/{id}", actor=actor_url, object=url)
+    activity = DeleteActivity(id=f"{actor_url}#delete/{status_id}", actor=actor_url, object=url)
 
     async with message_bus().topic("raw_activities").publish() as publish:
         await publish(event_type="Delete",
-                      object_id=f"{actor_url}#delete/{id}",
+                      object_id=f"{actor_url}#delete/{status_id}",
                       payload={"username": username,
                                "activity": activity.as_event_payload()})
     return {}
 
 
-@router.get("/statuses/{id}/context")
-async def status_context(id: str,
+@router.get("/statuses/{status_id}/context")
+async def status_context(status_id: str,
                          claims: Annotated[dict | None, Depends(current_user_optional)],
                          profed_levels: Annotated[Optional[int], Query(ge=1, le=20)] = None,
                          profed_after: Optional[str] = None):
-    if not id.isdigit():
+    if not status_id.isdigit():
         return StatusContext()
     storage = await as_objects.storage()
     viewer = _viewer(claims)
-    row = _readable(await storage.get(id, viewer))
+    row = _readable(await storage.get(status_id, viewer))
     if row is None:
         return StatusContext()
 
@@ -286,10 +310,10 @@ async def status_context(id: str,
     return await (as_mastodon() if profed_levels is None else centered(profed_levels, after()))
 
 
-@router.post("/statuses/{id}/favourite")
-async def favourite_status(id: str, claims: Annotated[dict, Depends(current_user)]):
+@router.post("/statuses/{status_id}/favourite")
+async def favourite_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
     username = _username(claims)
-    row = await _boosted_row(id, _viewer(claims))
+    row = await _boosted_row(status_id, _viewer(claims))
     actor_url = actor_url_from_username(username)
     if await (await as_objects.storage()).reaction_of(actor_url, row["content"]["url"]) is None:
         await _publish_activity("Like",
@@ -302,10 +326,10 @@ async def favourite_status(id: str, claims: Annotated[dict, Depends(current_user
     return _reaction_state((await service.make_statuses([row], actor_url))[0], favourited=True)
 
 
-@router.post("/statuses/{id}/unfavourite")
-async def unfavourite_status(id: str, claims: Annotated[dict, Depends(current_user)]):
+@router.post("/statuses/{status_id}/unfavourite")
+async def unfavourite_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
     username = _username(claims)
-    row = await _boosted_row(id, _viewer(claims))
+    row = await _boosted_row(status_id, _viewer(claims))
     actor_url = actor_url_from_username(username)
     like_url = await (await as_objects.storage()).reaction_of(actor_url, row["content"]["url"])
     if like_url is not None:
@@ -337,17 +361,17 @@ def _readable(row: dict | None) -> dict | None:
     return row
 
 
-async def _boosted_row(id: str, viewer: str | None) -> dict:
-    row = _readable(await (await as_objects.storage()).get(id, viewer) if id.isdigit() else None)
+async def _boosted_row(status_id: str, viewer: str | None) -> dict:
+    row = _readable(await (await as_objects.storage()).get(status_id, viewer) if status_id.isdigit() else None)
     if row is None or row["content"] is None:
         raise HTTPException(status_code=404, detail="status_not_found")
 
     return row
 
 
-async def _bookmark_state(id: str, claims: dict, *, bookmarked: bool) -> Status:
+async def _bookmark_state(status_id: str, claims: dict, *, bookmarked: bool) -> Status:
     actor_url = actor_url_from_username(_username(claims))
-    row = await _boosted_row(id, _viewer(claims))
+    row = await _boosted_row(status_id, _viewer(claims))
 
     await publish_bookmark("added" if bookmarked else "removed", actor_url, row["content"]["url"])
 
@@ -397,10 +421,10 @@ async def _publish_activity(event_type: str, username: str, activity) -> None:
                                             if key not in ("id", "type")}})
 
 
-@router.post("/statuses/{id}/reblog")
-async def reblog_status(id: str, claims: Annotated[dict, Depends(current_user)]):
+@router.post("/statuses/{status_id}/reblog")
+async def reblog_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
     username = _username(claims)
-    row = await _boosted_row(id, _viewer(claims))
+    row = await _boosted_row(status_id, _viewer(claims))
     actor_url = actor_url_from_username(username)
     if await (await as_objects.storage()).boost_of(actor_url, row["content"]["url"]) is None:
         await _publish_activity("Announce",
@@ -414,10 +438,10 @@ async def reblog_status(id: str, claims: Annotated[dict, Depends(current_user)])
     return _boost_state((await service.make_statuses([row], actor_url))[0], reblogged=True)
 
 
-@router.post("/statuses/{id}/unreblog")
-async def unreblog_status(id: str, claims: Annotated[dict, Depends(current_user)]):
+@router.post("/statuses/{status_id}/unreblog")
+async def unreblog_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
     username = _username(claims)
-    row = await _boosted_row(id, _viewer(claims))
+    row = await _boosted_row(status_id, _viewer(claims))
     actor_url = actor_url_from_username(username)
     announce_url = await (await as_objects.storage()).boost_of(actor_url, row["content"]["url"])
     if announce_url is not None:
@@ -431,12 +455,12 @@ async def unreblog_status(id: str, claims: Annotated[dict, Depends(current_user)
     return _boost_state((await service.make_statuses([row], actor_url))[0], reblogged=False)
 
 
-async def _listed_by(id: str, limit: int, max_id, since_id, actors_of) -> list:
-    if not id.isdigit():
+async def _listed_by(status_id: str, limit: int, max_id, since_id, actors_of) -> list:
+    if not status_id.isdigit():
         raise HTTPException(status_code=404, detail="status_not_found")
 
     store = await as_objects.storage()
-    url = await store.url_for(id)
+    url = await store.url_for(status_id)
     if url is None:
         raise HTTPException(status_code=404, detail="status_not_found")
 
@@ -447,60 +471,60 @@ async def _listed_by(id: str, limit: int, max_id, since_id, actors_of) -> list:
             if row["actor_url"] in accounts]
 
 
-@router.get("/statuses/{id}/favourited_by")
+@router.get("/statuses/{status_id}/favourited_by")
 @paginated(convert=only("account"), cursor=cursor_in("mastodon_id"))
-async def favourited_by(id: str,
+async def favourited_by(status_id: str,
                         limit: int = Query(default=40, ge=1, le=80),
                         max_id: Optional[str] = Query(default=None),
                         since_id: Optional[str] = Query(default=None),
                         claims: Annotated[dict, Depends(current_user)] = None):
-    return await _listed_by(id, limit, max_id, since_id,
+    return await _listed_by(status_id, limit, max_id, since_id,
                             lambda store, url, n, older, newer: store.reacted_by(url, n, older, newer))
 
 
-@router.get("/statuses/{id}/reblogged_by")
+@router.get("/statuses/{status_id}/reblogged_by")
 @paginated(convert=only("account"), cursor=cursor_in("mastodon_id"))
-async def reblogged_by(id: str,
+async def reblogged_by(status_id: str,
                        limit: int = Query(default=40, ge=1, le=80),
                        max_id: Optional[str] = Query(default=None),
                        since_id: Optional[str] = Query(default=None),
                        claims: Annotated[dict, Depends(current_user)] = None):
-    return await _listed_by(id, limit, max_id, since_id,
+    return await _listed_by(status_id, limit, max_id, since_id,
                             lambda store, url, n, older, newer: store.boosted_by(url, n, older, newer))
 
 
-@router.post("/statuses/{id}/bookmark")
-async def bookmark_status(id: str, claims: Annotated[dict, Depends(current_user)]):
-    return await _bookmark_state(id, claims, bookmarked=True)
+@router.post("/statuses/{status_id}/bookmark")
+async def bookmark_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
+    return await _bookmark_state(status_id, claims, bookmarked=True)
 
 
-@router.post("/statuses/{id}/unbookmark")
-async def unbookmark_status(id: str, claims: Annotated[dict, Depends(current_user)]):
-    return await _bookmark_state(id, claims, bookmarked=False)
+@router.post("/statuses/{status_id}/unbookmark")
+async def unbookmark_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
+    return await _bookmark_state(status_id, claims, bookmarked=False)
 
 
-@router.post("/statuses/{id}/pin")
-async def pin_status(id: str, claims: Annotated[dict, Depends(current_user)]):
+@router.post("/statuses/{status_id}/pin")
+async def pin_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
     raise HTTPException(status_code=404, detail="status_not_found")
 
 
-@router.post("/statuses/{id}/unpin")
-async def unpin_status(id: str, claims: Annotated[dict, Depends(current_user)]):
+@router.post("/statuses/{status_id}/unpin")
+async def unpin_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
     raise HTTPException(status_code=404, detail="status_not_found")
 
 
-@router.put("/statuses/{id}")
-async def edit_status(id: str, claims: Annotated[dict, Depends(current_user)]):
+@router.put("/statuses/{status_id}")
+async def edit_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
     raise HTTPException(status_code=404, detail="status_not_found")
 
 
-@router.get("/statuses/{id}/history")
-async def status_history(id: str, claims: Annotated[dict | None, Depends(current_user_optional)]):
+@router.get("/statuses/{status_id}/history")
+async def status_history(status_id: str, claims: Annotated[dict | None, Depends(current_user_optional)]):
     raise HTTPException(status_code=404, detail="status_not_found")
 
 
-@router.get("/statuses/{id}/source")
-async def status_source(id: str, claims: Annotated[dict, Depends(current_user)]):
+@router.get("/statuses/{status_id}/source")
+async def status_source(status_id: str, claims: Annotated[dict, Depends(current_user)]):
     raise HTTPException(status_code=404, detail="status_not_found")
 
 

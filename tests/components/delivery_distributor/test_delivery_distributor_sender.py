@@ -6,6 +6,7 @@ from datetime import datetime, timezone, timedelta
 from unittest.mock import AsyncMock, Mock, patch
 from profed.components.delivery_distributor import sender
 from profed.components.delivery_distributor import storage as storage_module
+from profed.components.delivery_distributor import servers as servers_module
 
 
 NOW = datetime(2026, 4, 1, 12, 0, 0, tzinfo=timezone.utc)
@@ -213,4 +214,117 @@ async def test_the_claim_waits_its_own_moment_before_it_is_written(fake_bus):
         assert await sender._claim("https://x/1", "https://remote/inbox", 1)
 
     assert seen == [0]
+
+
+ORGANIZATION_URL = "https://example.com/actors/amce_"
+
+MEMBER_URL = "https://example.com/actors/alice"
+
+CREDITED_HEAD = _head(activity_id="https://example.com/actors/amce_#create/1",
+                      username="amce_",
+                      activity={"id": "https://example.com/actors/amce_#create/1",
+                                "type": "Create",
+                                "actor": ORGANIZATION_URL,
+                                "object": {"id": f"{ORGANIZATION_URL}/notes/1",
+                                           "type": "Note",
+                                           "attributedTo": [ORGANIZATION_URL, MEMBER_URL]}})
+
+
+def _servers(monkeypatch, known):
+    async def stored():
+        return Mock(known=AsyncMock(side_effect=lambda host: known.get(host)))
+
+    monkeypatch.setattr(servers_module, "storage", stored)
+
+
+async def _sent_to(monkeypatch, inbox_url, head=CREDITED_HEAD):
+    storage_module._instance = Mock(get_user_key=AsyncMock(return_value=None))
+    post = AsyncMock(return_value=Mock(status_code=202))
+    monkeypatch.setattr(sender, "_fetch_inbox_url", AsyncMock(return_value=inbox_url))
+    monkeypatch.setattr(sender, "_post_to_inbox", post)
+
+    assert await sender._deliver(head, "https://far.example/actors/bob") is True
+    [(inbox, sent)] = [call.args for call in post.await_args_list]
+    return sent
+
+
+@pytest.mark.asyncio
+async def test_a_profed_server_learns_who_posted_for_the_organization(fake_bus, monkeypatch):
+    _servers(monkeypatch, {"pro.example": {"software": "profed"}})
+
+    sent = await _sent_to(monkeypatch, "https://pro.example/actors/bob/inbox")
+
+    assert sent["object"]["attributedTo"] == [ORGANIZATION_URL, MEMBER_URL]
+
+
+@pytest.mark.asyncio
+async def test_any_other_server_sees_the_organization_alone(fake_bus, monkeypatch):
+    _servers(monkeypatch, {"far.example": {"software": "mastodon"}})
+
+    sent = await _sent_to(monkeypatch, "https://far.example/actors/bob/inbox")
+
+    assert sent["object"]["attributedTo"] == ORGANIZATION_URL
+    assert fake_bus.topic("known_servers").published == []
+
+
+@pytest.mark.asyncio
+async def test_a_server_not_yet_checked_sees_the_organization_alone_and_is_checked(fake_bus, monkeypatch):
+    _servers(monkeypatch, {})
+
+    sent = await _sent_to(monkeypatch, "https://new.example/inbox")
+
+    assert sent["object"]["attributedTo"] == ORGANIZATION_URL
+    assert [(p["event_type"], p["object_id"]) for p in fake_bus.topic("known_servers").published] == [
+        ("discovered", "new.example")]
+
+
+@pytest.mark.asyncio
+async def test_the_inbox_decides_not_the_recipient(fake_bus, monkeypatch):
+    _servers(monkeypatch, {"far.example": {"software": "profed"}, "mail.example": {"software": "mastodon"}})
+
+    sent = await _sent_to(monkeypatch, "https://mail.example/inbox")
+
+    assert sent["object"]["attributedTo"] == ORGANIZATION_URL
+
+
+@pytest.mark.asyncio
+async def test_an_activity_with_a_single_author_needs_no_lookup(fake_bus, monkeypatch):
+    async def unused():
+        raise AssertionError("looked up")
+
+    monkeypatch.setattr(servers_module, "storage", unused)
+
+    sent = await _sent_to(monkeypatch, "https://far.example/inbox", _head())
+
+    assert sent == _head()["activity"]
+
+
+@pytest.mark.asyncio
+async def test_a_failing_lookup_is_a_failed_delivery(fake_bus, monkeypatch):
+    async def broken():
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(servers_module, "storage", broken)
+    storage_module._instance = Mock(get_user_key=AsyncMock(return_value=None))
+    post = AsyncMock(return_value=Mock(status_code=202))
+    monkeypatch.setattr(sender, "_fetch_inbox_url", AsyncMock(return_value="https://far.example/inbox"))
+    monkeypatch.setattr(sender, "_post_to_inbox", post)
+
+    assert await sender._deliver(CREDITED_HEAD, "https://far.example/actors/bob") is False
+    post.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_local_member_sees_who_posted_for_the_organization(fake_bus, monkeypatch):
+    async def unused():
+        raise AssertionError("looked up")
+
+    monkeypatch.setattr(servers_module, "storage", unused)
+    storage_module._instance = Mock(get_user_key=AsyncMock(return_value=("public", "private")))
+    _no_http(monkeypatch)
+
+    await sender._deliver(CREDITED_HEAD, "https://example.com/actors/carol")
+
+    assert fake_bus.topic("local_delivery").published[0]["payload"]["activity"]["object"]["attributedTo"] == [
+        ORGANIZATION_URL, MEMBER_URL]
 

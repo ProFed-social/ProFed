@@ -96,8 +96,16 @@ def test_a_profile_edit_carries_locations():
                                    "headquarters": True}]}}
 
 
+@pytest.mark.parametrize("credit", [True, False])
+def test_a_profile_edit_can_switch_crediting_members(credit):
+    payload = {"by": "alice", "profile": {"credit_members": credit}}
+
+    assert validate_organizations_event("profile_edited", payload) == payload
+
+
 @pytest.mark.parametrize("profile", [{},
                                      {"motto": "x"},
+                                     {"credit_members": "maybe"},
                                      {"industry": "6201"},
                                      {"size": "12"},
                                      {"kind": "cartel"},

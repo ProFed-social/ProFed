@@ -5,6 +5,7 @@ from functools import cache
 from unittest.mock import AsyncMock, Mock
 
 import httpx
+from bs4 import BeautifulSoup
 from fastapi import FastAPI
 
 from profed.components.client import auth, compose, posting, templating
@@ -339,4 +340,61 @@ def test_a_rejection_we_have_no_wording_for_still_says_something():
 def test_a_rejection_that_is_not_json_still_says_something():
     assert posting.failed(httpx.Response(502, text="<html>bad gateway</html>")).detail \
         == "Sending failed. Please try again."
+
+
+def _acting(monkeypatch, credit_members=True, status=200):
+    monkeypatch.setattr(auth, "current_user_optional",
+                        AsyncMock(return_value={"username": "amce_",
+                                                "acct": "amce_@test.local",
+                                                "display_name": "AMCE",
+                                                "avatar": None,
+                                                "token": "t-amce",
+                                                "acting": "o1"}))
+    client = Mock(get=AsyncMock(return_value=_resp(status, {"id": "o1",
+                                                            "profile": {"name": "AMCE",
+                                                                        "credit_members": credit_members}})))
+    return _serving(monkeypatch, client)
+
+
+async def _acting_line(app):
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="https://test.local") as client:
+        return await client.get("/compose/acting")
+
+
+def _words(response):
+    return " ".join(BeautifulSoup(response.text, "html.parser").get_text(" ").split())
+
+
+async def test_posting_for_an_organization_that_credits_its_members_says_so(monkeypatch):
+    client = _acting(monkeypatch)
+
+    response = await _acting_line(_app(monkeypatch))
+
+    assert _words(response) == "AM Posting as AMCE · your name shows on ProFed servers"
+    client.get.assert_awaited_once_with("/api/profed/organizations/o1", token="t-amce")
+
+
+async def test_posting_for_an_organization_that_does_not_names_the_organization_alone(monkeypatch):
+    _acting(monkeypatch, credit_members=False)
+
+    assert _words(await _acting_line(_app(monkeypatch))) == "AM Posting as AMCE"
+
+
+async def test_without_an_answer_about_the_organization_the_line_stays_as_it_is(monkeypatch):
+    _acting(monkeypatch, status=503)
+
+    response = await _acting_line(_app(monkeypatch))
+
+    assert (response.status_code, response.text) == (204, "")
+
+
+async def test_a_person_has_no_line_to_show(monkeypatch):
+    _login(monkeypatch)
+    client = _serving(monkeypatch, Mock(get=AsyncMock()))
+
+    response = await _acting_line(_app(monkeypatch))
+
+    assert (response.status_code, response.text) == (204, "")
+    client.get.assert_not_awaited()
 

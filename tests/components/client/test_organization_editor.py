@@ -284,7 +284,8 @@ def submitted() -> dict:
             "location[d4][name]": "Head office",
             "location[d4][country]": "CH",
             "location[e5][token]": "e5",
-            "headquarters": "d4"}
+            "headquarters": "d4",
+            "credit_members": "on"}
 
 
 async def test_saving_sends_the_whole_profile(monkeypatch):
@@ -325,7 +326,39 @@ async def test_saving_sends_the_whole_profile(monkeypatch):
                                                     ("country", "CH"),
                                                     ("headquarters", "true"))},
                               **{f"locations[2][{key}]": "" for key in organization_editor.address_keys()},
-                              "locations[2][headquarters]": "false"}
+                              "locations[2][headquarters]": "false",
+                              "credit_members": "true"}
+
+
+async def test_an_unticked_switch_stops_crediting_the_members(monkeypatch):
+    app, api = client(monkeypatch,
+                      standard({("PATCH", "/api/profed/organizations/o1"): answer(200, details(credit_members=False))}))
+
+    unticked = [item for item in submitted().items() if item[0] != "credit_members"]
+    await requested(app, "POST", "/organizations/o1/edit", unticked)
+    [(method, path, kwargs)] = [call for call in api.calls if call[0] == "PATCH"]
+
+    assert kwargs["data"]["credit_members"] == "false"
+
+
+async def test_the_members_are_credited_unless_switched_off(monkeypatch):
+    switch = one(await editor(monkeypatch), "input[name='credit_members']")
+
+    assert (switch["type"], switch.has_attr("checked")) == ("checkbox", True)
+
+
+async def test_a_switched_off_organization_shows_the_switch_off(monkeypatch):
+    page = await editor(monkeypatch,
+                        {("GET", "/api/profed/organizations/o1"): answer(200, details(credit_members=False))})
+
+    assert not one(page, "input[name='credit_members']").has_attr("checked")
+
+
+async def test_the_switch_says_who_sees_the_member(monkeypatch):
+    section = one(await editor(monkeypatch), "fieldset:has(input[name='credit_members'])")
+
+    assert one(section, "legend").get_text() == "Posts"
+    assert "Only ProFed servers" in section.get_text()
 
 
 async def sent_languages(monkeypatch, form) -> str:
@@ -435,7 +468,15 @@ def test_the_form_reads_back_what_the_editor_shows():
                        for location in shown["locations"]
                        for key in ("token", *organization_editor.address_keys())],
                      *[("languages", code) for code in shown["languages"]],
-                     ("headquarters", shown["locations"][0]["token"])])
+                     ("headquarters", shown["locations"][0]["token"]),
+                     ("credit_members", "on")])
 
     assert organization_editor.editable_from(form) == values
+
+
+def test_an_organization_switched_off_reads_back_switched_off():
+    values = organization_editor.editable_of(profile(credit_members=False))
+
+    assert values["credit_members"] is False
+    assert organization_editor.editable_from(FormData([]))["credit_members"] is False
 

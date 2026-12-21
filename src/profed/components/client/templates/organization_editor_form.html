@@ -92,5 +92,14 @@
       {%- endfor %}
     </div>
   </fieldset>
+  <fieldset class="editor-section editor-switches">
+    <legend>Posts</legend>
+    <label class="field checkbox">
+      <input type="checkbox" name="credit_members"{% if values.credit_members %} checked{% endif %}>
+      <span class="field-label">Show who posted</span>
+      <span class="field-hint">Posts of the organization also name the member who wrote them. Only ProFed servers
+        show this; other servers see the organization alone.</span>
+    </label>
+  </fieldset>
   <div class="editor-actions"><button type="submit" class="editor-save">Save profile</button></div>
 </form>

@@ -230,6 +230,11 @@ carries a schema.org description as JSON-LD. With a person's token,
 
 hands out a token for the organization that ends together with the person's token.
 
+A post for an organization names the member who wrote it, but only towards other ProFed servers;
+every other server sees the organization alone (section 3.5 of `architecture_outwards.md`). The
+switch "Show who posted" in the organization's editor turns this off. Which member wrote a post is
+recorded either way.
+
 ## Keeping the profile up to date
 
 Your page is the source, so the instance has to come back to it. The job is idempotent — a run

@@ -30,6 +30,7 @@ async def test_all_projections_start_when_nothing_deactivated():
                                               "s2s_reactions",
                                               "s2s_outbox_signers",
                                               "s2s_outbox_followers",
+                                              "s2s_outbox_servers",
                                               "s2s_outbox",
                                               "s2s_instance_actor"]
 
@@ -50,6 +51,11 @@ async def test_the_followers_stop_with_the_outbox():
 
 
 @pytest.mark.asyncio
+async def test_the_servers_stop_with_the_outbox():
+    assert "s2s_outbox_servers" not in await _started_projections(["outbox"])
+
+
+@pytest.mark.asyncio
 async def test_instance_actor_starts_when_instance_actor_router_active():
     started = await _started_projections(["webfinger", "actor", "inbox", "inbox_public_keys", "outbox"])
     assert "s2s_instance_actor" in started
@@ -57,8 +63,7 @@ async def test_instance_actor_starts_when_instance_actor_router_active():
 
 @pytest.mark.asyncio
 async def test_instance_actor_starts_when_inbox_active():
-    started = await _started_projections(["webfinger", "actor", "inbox_public_keys", "outbox",
-                                          "instance_actor"])
+    started = await _started_projections(["webfinger", "actor", "inbox_public_keys", "outbox", "instance_actor"])
     assert "s2s_instance_actor" in started
 
 

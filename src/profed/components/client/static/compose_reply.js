@@ -19,6 +19,7 @@
 
     function open(form) {
         dialog().showModal();
+        form.dispatchEvent(new CustomEvent("compose:opened"));
         form.querySelector("textarea").focus();
     }
 
@@ -134,7 +135,7 @@
         form.querySelector(".compose-close").addEventListener("click", function () { dialog().close(); });
         form.querySelector(".compose-reply-clear").addEventListener("click", function () { clearTarget(form); });
         form.addEventListener("htmx:afterRequest", function (event) {
-            if ( !event.detail.successful )
+            if ( event.detail.elt !== form || !event.detail.successful )
                 return;
             var replied = form.querySelector("[name=in_reply_to_id]").value;
             if ( replied && document.querySelector(".discussion") )

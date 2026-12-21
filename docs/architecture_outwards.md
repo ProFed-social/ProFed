@@ -19,6 +19,7 @@
    - 3.2 [Actor Types](#32-actor-types)
    - 3.3 [Object Types](#33-object-types)
    - 3.4 [Relation to Mastodon and Friendica](#34-relation-to-mastodon-and-friendica)
+   - 3.5 [Who Posted for an Organization](#35-who-posted-for-an-organization)
 4. [Discussion](#4-discussion)
 - [Appendix A: JSON-LD Examples](#appendix-a-json-ld-examples)
 - [Appendix B: Microformats2 Field Mapping](#appendix-b-microformats2-field-mapping)
@@ -199,6 +200,15 @@ ProFed aims to be a drop-in peer for Mastodon and Friendica instances. Concretel
 - A Mastodon or Friendica user cannot follow a Search Actor in a meaningful way from their client — the client does not know how to display search results — but the ActivityPub protocol mechanics work correctly regardless.
 
 ProFed clients (and ProFed-aware clients) can use the Mastodon client API to interact with ProFed. Professional-specific features (CV editing, job posting creation, saved search management) require ProFed-specific API endpoints, which are outside the scope of this document.
+
+### 3.5 Who Posted for an Organization
+
+Members post in the name of an organization. ProFed names the member as a second author: `attributedTo` becomes a list of actor IRIs with the organization first, `[organization, member]`, while `actor` of the `Create` stays the organization. An organization can switch this off (`credit_members`, on by default); the server still records internally which member wrote each post, whatever the switch says.
+
+Only ProFed servers receive the list. Every other server — and any server whose software is not known yet — gets the organization alone as a single IRI. The reason is twofold. Other software reads such a list in ways nobody has agreed on: Mastodon takes the first entry, Akkoma accepts a list of IRIs only if the first one is the actor, Misskey and Iceshrimp.NET reject a pushed note whose `attributedTo` is not exactly the actor, and Friendica reads the second entry as the owner of a wall. And as long as it is unclear what other systems will do with the information, it is not given to them. The same rule holds everywhere a note leaves the server:
+
+- **Delivery:** the software of the receiving inbox's host decides, as learned from its NodeInfo. A host not checked yet is reported for a check and gets the organization alone until then.
+- **Fetching a note and reading an outbox:** the host of the verified signing key decides. An unsigned request gets the organization alone.
 
 ---
 
