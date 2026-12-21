@@ -7,13 +7,16 @@ import re
 import uuid
 from collections import namedtuple
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 from urllib.parse import urlparse
+
 from profed.core.message_bus import message_bus
 from profed.core.workers import claim_spread
 from profed.federation import pages
 from profed.http.client import HttpClient
 from profed.http.retry import backoff
 from profed.identity import is_local_url
+from profed.models.activity_pub.attribution import attributed_ids
 from profed.topics.local_delivery_topic import publish_local_delivery
 from .storage import storage
 
@@ -154,16 +157,15 @@ def _backfeed_id(object_id, version):
     return uuid.uuid5(uuid.NAMESPACE_URL, f"{object_id}#{version}")
 
 
-def _attributed_actor(obj: dict):
-    attributed = obj.get("attributedTo")
-    return next(iter(attributed), None) if isinstance(attributed, list) else attributed
+def attributed_actor(obj: dict) -> Optional[str]:
+    return next(iter(attributed_ids(obj.get("attributedTo"))), None)
 
 
 async def _backfeed(obj, version) -> None:
     await publish_local_delivery("Update",
                                  obj["id"],
                                  "",
-                                 {"actor": _attributed_actor(obj), "object": obj},
+                                 {"actor": attributed_actor(obj), "object": obj},
                                  _backfeed_id(obj["id"], version))
 
 

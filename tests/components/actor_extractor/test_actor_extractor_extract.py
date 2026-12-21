@@ -23,6 +23,23 @@ def test_actor_urls_take_attributed_to():
     assert "https://b.test/actors/bob" in extract.actor_urls(_note(attributedTo="https://b.test/actors/bob"))
 
 
+def test_actor_urls_take_every_author_of_a_list():
+    urls = extract.actor_urls(_note(attributedTo=["https://a.test/actors/amce_", "https://a.test/actors/alice"]))
+
+    assert urls == {"https://a.test/actors/alice", "https://a.test/actors/amce_"}
+
+
+def test_actor_urls_take_authors_given_as_objects():
+    urls = extract.actor_urls(_note(attributedTo=[{"type": "Organization", "id": "https://a.test/actors/amce_"},
+                                                  {"type": "Person", "id": "https://a.test/actors/bob"}]))
+
+    assert {"https://a.test/actors/amce_", "https://a.test/actors/bob"} <= urls
+
+
+def test_actor_urls_skip_addressing_that_is_no_address():
+    assert extract.actor_urls(_note(to=[{"type": "Collection"}], cc=[7])) == {"https://a.test/actors/alice"}
+
+
 def test_actor_urls_take_mention_hrefs():
     urls = extract.actor_urls(_note(tag=[{"type": "Mention",
                                           "href": "https://c.test/actors/carol",
@@ -54,9 +71,7 @@ def test_actor_urls_ignore_a_followers_collection():
 
 
 def test_actor_urls_take_the_target_of_a_follow():
-    activity = {"type": "Follow",
-                "actor": "https://a.test/actors/alice",
-                "object": "https://d.test/actors/dave"}
+    activity = {"type": "Follow", "actor": "https://a.test/actors/alice", "object": "https://d.test/actors/dave"}
 
     assert extract.actor_urls(activity) == {"https://a.test/actors/alice", "https://d.test/actors/dave"}
 
@@ -70,9 +85,7 @@ def test_actor_urls_take_the_target_of_an_undone_follow():
 
 
 def test_actor_urls_leave_the_object_of_a_delete_alone():
-    activity = {"type": "Delete",
-                "actor": "https://a.test/actors/alice",
-                "object": "https://a.test/notes/1"}
+    activity = {"type": "Delete", "actor": "https://a.test/actors/alice", "object": "https://a.test/notes/1"}
 
     assert extract.actor_urls(activity) == {"https://a.test/actors/alice"}
 
@@ -88,9 +101,7 @@ def test_actor_urls_of_an_empty_activity_are_empty():
 
 
 def test_accts_come_from_mention_names():
-    activity = _note(tag=[{"type": "Mention",
-                           "href": "https://c.test/actors/carol",
-                           "name": "@carol@c.test"}])
+    activity = _note(tag=[{"type": "Mention", "href": "https://c.test/actors/carol", "name": "@carol@c.test"}])
 
     assert extract.accts(activity) == {"carol@c.test"}
 

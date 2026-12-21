@@ -1,63 +1,57 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from typing import Any, Optional
+
+from profed.models.activity_pub.attribution import attributed_ids
 from profed.models.activity_pub.vocabulary import public_collection
 
-_ACTOR_OBJECT_VERBS = ("Follow", "Block", "Accept", "Reject", "Undo")
+
+def actor_object_verbs() -> tuple[str, ...]:
+    return ("Follow", "Block", "Accept", "Reject", "Undo")
 
 
-def _as_url(value):
-    return (value if isinstance(value, str) else
-            value.get("id") if isinstance(value, dict) else
-            None)
+def parts_of(activity: dict) -> tuple[dict, dict]:
+    return activity, activity["object"] if isinstance(activity.get("object"), dict) else {}
 
 
-def _audience(part: dict):
-    return (url
-            for key in ("to", "cc")
-            for url in (part.get(key) or [])
-            if url != public_collection() and not url.endswith("/followers"))
-
-
-def _mention_hrefs(part: dict):
-    return (tag.get("href")
-            for tag in (part.get("tag") or [])
-            if isinstance(tag, dict) and tag.get("type") == "Mention")
-
-
-def _mention_names(part: dict):
-    return (tag.get("name")
-            for tag in (part.get("tag") or [])
-            if isinstance(tag, dict) and tag.get("type") == "Mention")
-
-
-def _object_urls(activity: dict):
-    obj = activity.get("object")
-    inner = obj.get("object") if isinstance(obj, dict) else None
-
-    yield _as_url(activity.get("actor"))
-    yield obj.get("attributedTo") if isinstance(obj, dict) else None
-    yield obj if isinstance(obj, str) and activity.get("type") in _ACTOR_OBJECT_VERBS else None
-    yield inner if isinstance(inner, str) and activity.get("type") == "Undo" else None
+def mentions_in(part: dict) -> list[dict]:
+    return [tag for tag in (part.get("tag") or []) if isinstance(tag, dict) and tag.get("type") == "Mention"]
 
 
 def actor_urls(activity: dict) -> set[str]:
-    obj = activity.get("object")
-    parts = (activity, obj if isinstance(obj, dict) else {})
+    def as_url(value: Any) -> Optional[str]:
+        return (value
+                if isinstance(value, str) else
+                value.get("id")
+                if isinstance(value, dict) else
+                None)
+
+    def audience(part: dict) -> list[str]:
+        return [url
+                for key in ("to", "cc")
+                for url in (part.get(key) or [])
+                if isinstance(url, str) and url != public_collection() and not url.endswith("/followers")]
+
+    def undone(obj: Any) -> Optional[str]:
+        return obj.get("object") if isinstance(obj, dict) and activity.get("type") == "Undo" else None
+
+    def named(obj: Any) -> list[Any]:
+        return [as_url(activity.get("actor")),
+                *(attributed_ids(obj.get("attributedTo")) if isinstance(obj, dict) else []),
+                obj if isinstance(obj, str) and activity.get("type") in actor_object_verbs() else None,
+                undone(obj)]
 
     return {url
-            for url in (list(_object_urls(activity)) +
-                        [href for part in parts for href in _mention_hrefs(part)] +
-                        [url for part in parts for url in _audience(part)])
+            for url in (named(activity.get("object")) +
+                        [tag.get("href") for part in parts_of(activity) for tag in mentions_in(part)] +
+                        [url for part in parts_of(activity) for url in audience(part)])
             if isinstance(url, str) and url.startswith("https://")}
 
 
 def accts(activity: dict) -> set[str]:
-    obj = activity.get("object")
-    parts = (activity, obj if isinstance(obj, dict) else {})
-
     return {name.lstrip("@")
-            for part in parts
-            for name in _mention_names(part)
+            for part in parts_of(activity)
+            for name in (tag.get("name") for tag in mentions_in(part))
             if isinstance(name, str) and "@" in name.lstrip("@")}
 

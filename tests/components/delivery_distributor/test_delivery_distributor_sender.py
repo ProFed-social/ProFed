@@ -216,18 +216,23 @@ async def test_the_claim_waits_its_own_moment_before_it_is_written(fake_bus):
     assert seen == [0]
 
 
-ORGANIZATION_URL = "https://example.com/actors/amce_"
+def organization_url():
+    return "https://example.com/actors/amce_"
 
-MEMBER_URL = "https://example.com/actors/alice"
 
-CREDITED_HEAD = _head(activity_id="https://example.com/actors/amce_#create/1",
-                      username="amce_",
-                      activity={"id": "https://example.com/actors/amce_#create/1",
-                                "type": "Create",
-                                "actor": ORGANIZATION_URL,
-                                "object": {"id": f"{ORGANIZATION_URL}/notes/1",
-                                           "type": "Note",
-                                           "attributedTo": [ORGANIZATION_URL, MEMBER_URL]}})
+def member_url():
+    return "https://example.com/actors/alice"
+
+
+def credited_head():
+    return _head(activity_id="https://example.com/actors/amce_#create/1",
+                 username="amce_",
+                 activity={"id": "https://example.com/actors/amce_#create/1",
+                           "type": "Create",
+                           "actor": organization_url(),
+                           "object": {"id": f"{organization_url()}/notes/1",
+                                      "type": "Note",
+                                      "attributedTo": [organization_url(), member_url()]}})
 
 
 def _servers(monkeypatch, known):
@@ -237,13 +242,13 @@ def _servers(monkeypatch, known):
     monkeypatch.setattr(servers_module, "storage", stored)
 
 
-async def _sent_to(monkeypatch, inbox_url, head=CREDITED_HEAD):
+async def _sent_to(monkeypatch, inbox_url, head=None):
     storage_module._instance = Mock(get_user_key=AsyncMock(return_value=None))
     post = AsyncMock(return_value=Mock(status_code=202))
     monkeypatch.setattr(sender, "_fetch_inbox_url", AsyncMock(return_value=inbox_url))
     monkeypatch.setattr(sender, "_post_to_inbox", post)
 
-    assert await sender._deliver(head, "https://far.example/actors/bob") is True
+    assert await sender._deliver(head or credited_head(), "https://far.example/actors/bob") is True
     [(inbox, sent)] = [call.args for call in post.await_args_list]
     return sent
 
@@ -254,7 +259,7 @@ async def test_a_profed_server_learns_who_posted_for_the_organization(fake_bus, 
 
     sent = await _sent_to(monkeypatch, "https://pro.example/actors/bob/inbox")
 
-    assert sent["object"]["attributedTo"] == [ORGANIZATION_URL, MEMBER_URL]
+    assert sent["object"]["attributedTo"] == [organization_url(), member_url()]
 
 
 @pytest.mark.asyncio
@@ -263,7 +268,7 @@ async def test_any_other_server_sees_the_organization_alone(fake_bus, monkeypatc
 
     sent = await _sent_to(monkeypatch, "https://far.example/actors/bob/inbox")
 
-    assert sent["object"]["attributedTo"] == ORGANIZATION_URL
+    assert sent["object"]["attributedTo"] == organization_url()
     assert fake_bus.topic("known_servers").published == []
 
 
@@ -273,7 +278,7 @@ async def test_a_server_not_yet_checked_sees_the_organization_alone_and_is_check
 
     sent = await _sent_to(monkeypatch, "https://new.example/inbox")
 
-    assert sent["object"]["attributedTo"] == ORGANIZATION_URL
+    assert sent["object"]["attributedTo"] == organization_url()
     assert [(p["event_type"], p["object_id"]) for p in fake_bus.topic("known_servers").published] == [
         ("discovered", "new.example")]
 
@@ -284,7 +289,7 @@ async def test_the_inbox_decides_not_the_recipient(fake_bus, monkeypatch):
 
     sent = await _sent_to(monkeypatch, "https://mail.example/inbox")
 
-    assert sent["object"]["attributedTo"] == ORGANIZATION_URL
+    assert sent["object"]["attributedTo"] == organization_url()
 
 
 @pytest.mark.asyncio
@@ -310,7 +315,7 @@ async def test_a_failing_lookup_is_a_failed_delivery(fake_bus, monkeypatch):
     monkeypatch.setattr(sender, "_fetch_inbox_url", AsyncMock(return_value="https://far.example/inbox"))
     monkeypatch.setattr(sender, "_post_to_inbox", post)
 
-    assert await sender._deliver(CREDITED_HEAD, "https://far.example/actors/bob") is False
+    assert await sender._deliver(credited_head(), "https://far.example/actors/bob") is False
     post.assert_not_awaited()
 
 
@@ -323,8 +328,8 @@ async def test_a_local_member_sees_who_posted_for_the_organization(fake_bus, mon
     storage_module._instance = Mock(get_user_key=AsyncMock(return_value=("public", "private")))
     _no_http(monkeypatch)
 
-    await sender._deliver(CREDITED_HEAD, "https://example.com/actors/carol")
+    await sender._deliver(credited_head(), "https://example.com/actors/carol")
 
     assert fake_bus.topic("local_delivery").published[0]["payload"]["activity"]["object"]["attributedTo"] == [
-        ORGANIZATION_URL, MEMBER_URL]
+        organization_url(), member_url()]
 

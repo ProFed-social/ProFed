@@ -1,4 +1,4 @@
-{% from "status.html" import visibility_icon, status_actions, media, link_cards, warned, covered %}
+{% from "status.html" import visibility_icon, status_actions, media, link_cards, warned, covered, byline %}
 {% macro change_text(target, shown) %}
 {%- set text = target.content | excerpt -%}
 {%- if shown -%}
@@ -21,6 +21,7 @@
         <span class="acct">@{{ head.account.acct }}</span>
       </span>
     </a>
+    {{ byline(head) }}
     <data class="u-uid" value="{{ head.uri }}"></data>
   </header>
 {% endmacro %}
@@ -30,7 +31,8 @@
                       selected=false,
                       anchor=false,
                       media_rows_limit=3,
-                      cards_full=false) %}
+                      cards_full=false,
+                      head=None) %}
     <div class="thread-part entry{% if selected %} selected{% endif %}"
          {%- if anchor %} id="status-{{ part.id }}"{% endif %}
          {%- if href %} data-href="{{ href }}"{% endif %}>
@@ -40,6 +42,8 @@
           <time class="dt-published" datetime="{{ part.created_at }}"
                 title="{{ part.created_at | local_minutes }}">{{ part.created_at | relative_time }}</time>
         </span>
+        {%- set members = part | credited | map(attribute="url") | list %}
+        {% if members and members != (head | credited | map(attribute="url") | list) %}{{ byline(part) }}{% endif %}
       </div>
       {% call warned(part) %}
       <div class="e-content part-content">{{ part.content | sanitize | safe }}</div>
@@ -60,7 +64,7 @@
   {{ thread_head(head) }}
   <div class="thread-body not-expandable">
     {% for part in parts %}
-    {{ thread_part(part, own_acct=own_acct, href=part | focus_href) }}
+    {{ thread_part(part, own_acct=own_acct, href=part | focus_href, head=head) }}
     {% endfor %}
   </div>
   <button type="button" class="show-more">show more</button>

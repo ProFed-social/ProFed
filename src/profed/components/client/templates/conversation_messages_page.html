@@ -7,7 +7,10 @@
 </div>
 {% endif %}
 {% for message in messages %}
-{% set run_start = loop.first or loop.previtem.account.acct != message.account.acct %}
+{% set members = message | credited %}
+{% set run_start = (loop.first or
+                    loop.previtem.account.acct != message.account.acct or
+                    (loop.previtem | credited | map(attribute="url") | list) != (members | map(attribute="url") | list)) %}
 <div class="msg entry {{ 'msg--own' if message.own else 'msg--other' }} {{ 'msg--run-start' if run_start else 'msg--run-cont' }}">
   <div class="msg-avatar">
     {% if run_start %}
@@ -19,8 +22,13 @@
     {% endif %}
   </div>
   <div class="msg-stack">
-    {% if run_start and not message.own %}
-    <span class="msg-name">{{ message.account.display_name or message.account.username }}</span>
+    {% if run_start and (members or not message.own) %}
+    <span class="msg-name">
+      {%- if not message.own %}{{ message.account.display_name or message.account.username }}{% endif %}
+      {%- if members and not message.own %} · {% endif %}
+      {%- if members %}by {% for member in members %}{{ member.display_name or member.username }}
+      {%- if not loop.last %}, {% endif %}{% endfor %}{% endif -%}
+    </span>
     {% endif %}
     {% if message.reply_to %}
     <div class="msg-reply">

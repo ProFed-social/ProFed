@@ -308,6 +308,13 @@ a:hover { text-decoration: underline; }
 .status-head.meta-only { margin-bottom: .3rem; }
 .status-head.meta-only .status-side { margin-left: 0; }
 
+.byline { min-width: 0; color: var(--muted); font-size: .85rem; line-height: 1.4; }
+.byline .h-card { color: CanvasText; }
+.byline .avatar { display: inline-flex; width: 18px; height: 18px; margin-inline: .2rem .3rem; vertical-align: -.3rem; }
+.byline .avatar-fallback { font-size: .55rem; }
+.status-head > .byline { flex-basis: 100%; margin-top: -.3rem; padding-left: calc(36px + .5rem); }
+.status-head.meta-only > .byline { flex-basis: auto; margin-top: 0; padding-left: 0; }
+
 .boost-head, .reply-head { margin: 0 0 .3rem; color: var(--muted); font-size: .85rem; }
 .boost-head .boost-who, .reply-head .reply-who { color: CanvasText; font-weight: 600; }
 
@@ -922,6 +929,7 @@ details.warning[open] .warning-less { display: inline; }
 
 .msg-stack { display: flex; flex-direction: column; gap: .15rem; max-width: 72%; min-width: 0; }
 .msg-name { padding-inline: .25rem; font-size: .85rem; color: var(--muted); }
+.msg--own .msg-name { text-align: end; }
 
 .msg-bubble {
   padding: .45rem .7rem;

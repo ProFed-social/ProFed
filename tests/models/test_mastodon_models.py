@@ -290,6 +290,28 @@ def test_from_activity_uses_placeholder_account_when_missing():
     assert status.account.username == "alice"
 
 
+def credited_activity(attributed) -> dict:
+    return {"actor": "https://pro.example/actors/amce_",
+            "id": "https://pro.example/actors/amce_/notes/1",
+            "object": {"id": "https://pro.example/actors/amce_/notes/1",
+                       "attributedTo": attributed,
+                       "content": "We ship today"}}
+
+
+def test_from_activity_keeps_who_posted_for_an_organization():
+    status = Status.from_activity(credited_activity(["https://pro.example/actors/amce_",
+                                                     "https://pro.example/actors/alice"]),
+                                  status_id="42")
+
+    assert status.profed == {"attributed_to": ["https://pro.example/actors/alice"]}
+
+
+@pytest.mark.parametrize("attributed", ["https://pro.example/actors/amce_",
+                                        ["https://pro.example/actors/amce_", "https://far.example/actors/eve"]])
+def test_from_activity_credits_no_one_else_otherwise(attributed):
+    assert Status.from_activity(credited_activity(attributed), status_id="42").profed == {}
+
+
 def test_from_activity_carries_in_reply_to_as_the_parent_url():
     activity = {"actor": "https://local/actors/alice",
                 "object": {"content": "a reply", "inReplyTo": "https://r.example/notes/7"}}

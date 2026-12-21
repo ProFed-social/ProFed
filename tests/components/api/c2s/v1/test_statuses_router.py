@@ -10,6 +10,7 @@ from profed.components.api.c2s.v1.statuses import router as statuses_module
 from profed.components.api.c2s.shared.statuses import hidden
 from profed.components.api.c2s.shared.auth import current_user, current_user_optional
 from profed.models.mastodon import Account
+from profed.models.organization_facts import OrganizationFacts
 from profed.identity import account_id, actor_url_from_username, heuristic_acct
 from profed.components.api.config import cfg
 
@@ -121,20 +122,50 @@ def test_create_status_publishes_activity(client, fake_bus):
     assert published[0]["payload"]["activity"]["object"]["content"] == "Hello Fediverse!"
 
 
-ORGANIZATION_CLAIMS = {"preferred_username": "amce_", "sub": "amce_", "person": "alice", "organization": "o1"}
+def organization_account():
+    return Account(id="2",
+                   username="amce_",
+                   acct="amce_@example.com",
+                   display_name="AMCE",
+                   url="https://example.com/actors/amce_",
+                   organization=OrganizationFacts())
 
 
-def posted_for_the_organization(fake_bus, fake_media_storage, **profile):
+def organization_claims():
+    return {"preferred_username": "amce_", "sub": "amce_", "person": "alice", "organization": "o1"}
+
+
+def answered_for_the_organization(fake_bus, fake_media_storage, **profile):
     statuses_module.init({"status_max_characters": "5000"})
     app = FastAPI()
     app.include_router(statuses_module.router)
-    app.dependency_overrides[current_user] = lambda: ORGANIZATION_CLAIMS
+    app.dependency_overrides[current_user] = lambda: organization_claims()
     with (patch("profed.components.api.c2s.shared.organizations.storage.storage",
                 AsyncMock(return_value=FakeOrganizations([organization_row(**profile)]))),
-          patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT))):
-        assert TestClient(app).post("/statuses", json={"status": "We ship today"}).status_code == 200
+          patch("profed.components.api.c2s.v1.statuses.router.resolve_actor",
+                AsyncMock(side_effect=lambda name: LOCAL_ACCOUNT if name == "alice" else organization_account()))):
+        response = TestClient(app).post("/statuses", json={"status": "We ship today"})
+
+    assert response.status_code == 200
+    return response.json()
+
+
+def posted_for_the_organization(fake_bus, fake_media_storage, **profile):
+    answered_for_the_organization(fake_bus, fake_media_storage, **profile)
 
     return fake_bus.topic("raw_activities").published[0]["payload"]
+
+
+def test_the_answer_names_the_member_who_posted_for_the_organization(fake_bus, fake_media_storage):
+    answer = answered_for_the_organization(fake_bus, fake_media_storage)
+
+    assert (answer["account"]["username"], [member["username"] for member in answer["profed"]["attributed_to"]]) == (
+        "amce_", ["alice"])
+
+
+def test_the_answer_names_no_member_when_the_organization_does_not_credit_them(fake_bus, fake_media_storage):
+    assert "attributed_to" not in answered_for_the_organization(fake_bus, fake_media_storage,
+                                                                credit_members=False)["profed"]
 
 
 def test_a_post_for_an_organization_names_the_organization_and_then_the_member(fake_bus, fake_media_storage):

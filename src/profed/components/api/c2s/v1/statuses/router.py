@@ -83,6 +83,10 @@ def recorded_person(claims: dict) -> dict:
     return {"person": claims["person"]} if claims.get("organization") else {}
 
 
+async def credited_in(note: Note, claims: dict) -> dict:
+    return {"attributed_to": [await resolve_actor(claims["person"])]} if isinstance(note.attributedTo, list) else {}
+
+
 class StatusCreate(BaseModel):
     status: str
     visibility: str = "public"
@@ -169,7 +173,7 @@ async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(curr
                                                   if entry not in addressed.get(key, [])]
                    for key, value in reply.items()}}
 
-    async def note(actor_url, in_reply_to, mentioned, content):
+    async def built_note(actor_url, in_reply_to, mentioned, content) -> Note:
         return Note(id=f"{actor_url}/notes/{uuid.uuid4()}",
                     attributedTo=await attributed(claims),
                     content=content,
@@ -181,48 +185,63 @@ async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(curr
                     **merged(await addressing(actor_url, in_reply_to, mentioned),
                              await replied_to(in_reply_to)))
 
-    async def activity(actor_url, note):
-        return (note,
-                CreateActivity(id=f"{actor_url}#create/{uuid.uuid4()}",
-                               actor=actor_url,
-                               to=note.to,
-                               object=note.model_dump(by_alias=True, exclude_none=True)))
+    def creation(actor_url: str, created: Note) -> CreateActivity:
+        return CreateActivity(id=f"{actor_url}#create/{uuid.uuid4()}",
+                              actor=actor_url,
+                              to=created.to,
+                              object=created.model_dump(by_alias=True, exclude_none=True))
 
-    content = sanitize_html(body.status)
-    linked = links.linkified(content)
-    resolved = await mentions.resolve_all(linked, _preliminary_resolver)
-    note, activity = \
-        await activity(actor_url_from_username(username),
-                       await note(actor_url_from_username(username),
-                                  (_readable(await (await as_objects.storage()).get(body.in_reply_to_id,
-                                                                                    actor_url_from_username(username)))
-                                   if body.in_reply_to_id else
-                                   None),
-                                  [url for _, _, _, url in resolved if url is not None],
-                                  content))
+    async def published(create: CreateActivity) -> None:
+        async with message_bus().topic("raw_activities").publish() as publish:
+            await publish(event_type="Create",
+                          object_id=create.id,
+                          payload={"username": username,
+                                   **recorded_person(claims),
+                                   "activity": {key: value
+                                                for key, value in create.model_dump(by_alias=True,
+                                                                                    exclude_none=True).items()
+                                                if key not in ("id", "type")}})
 
-    async with message_bus().topic("raw_activities").publish() as publish:
-        await publish(event_type="Create",
-                      object_id=activity.id,
-                      payload={"username": username,
-                               **recorded_person(claims),
-                               "activity": {k: v
-                                            for k, v in activity.model_dump(by_alias=True,
-                                                                            exclude_none=True).items()
-                                            if k not in ("id", "type")}})
+    async def answer(created: Note, linked: str, resolved: list) -> Status:
+        return Status(id=created.id,
+                      created_at=created.published,
+                      visibility=body.visibility,
+                      sensitive=body.sensitive,
+                      spoiler_text=created.summary or "",
+                      language=body.language,
+                      uri=created.id,
+                      url=created.id,
+                      content=mentions.linkify_resolved(linked, resolved),
+                      mentions=mentions_from_tag(mentions.tag_cc(resolved)[0]),
+                      media_attachments=media_attachments_from_attachment(created.attachment or []),
+                      profed=await credited_in(created, claims),
+                      account=await resolve_actor(username))
 
-    return Status(id=note.id,
-                  created_at=note.published,
-                  visibility=body.visibility,
-                  sensitive=body.sensitive,
-                  spoiler_text=note.summary or "",
-                  language=body.language,
-                  uri=note.id,
-                  url=note.id,
-                  content=mentions.linkify_resolved(linked, resolved),
-                  mentions=mentions_from_tag(mentions.tag_cc(resolved)[0]),
-                  media_attachments=media_attachments_from_attachment(note.attachment or []),
-                  account=await resolve_actor(username))
+    async def posted(actor_url: str, content: str, linked: str, resolved: list) -> Status:
+        async def parent() -> Optional[dict]:
+            return (_readable(await (await as_objects.storage()).get(body.in_reply_to_id, actor_url))
+                    if body.in_reply_to_id else
+                    None)
+
+        async def sent(created: Note) -> Status:
+            await published(creation(actor_url, created))
+            return await answer(created, linked, resolved)
+
+        return await sent(await built_note(actor_url,
+                                           await parent(),
+                                           [url for _, _, _, url in resolved if url is not None],
+                                           content))
+
+    async def with_content(content: str) -> Status:
+        async def with_links(linked: str) -> Status:
+            return await posted(actor_url_from_username(username),
+                                content,
+                                linked,
+                                await mentions.resolve_all(linked, _preliminary_resolver))
+
+        return await with_links(links.linkified(content))
+
+    return await with_content(sanitize_html(body.status))
 
 
 @router.get("/statuses/{status_id}")

@@ -114,6 +114,29 @@ def test_status_event_builds_an_account_less_status():
     assert event["status"]["content"] == "hi"
 
 
+def organization_post() -> dict:
+    return {"username": "",
+            "activity": {"actor": "https://pro.example/actors/amce_",
+                         "object": {"id": "https://pro.example/actors/amce_/notes/1",
+                                    "type": "Note",
+                                    "attributedTo": ["https://pro.example/actors/amce_",
+                                                     "https://pro.example/actors/alice"],
+                                    "content": "We ship today"}}}
+
+
+def test_status_event_keeps_the_member_who_posted_for_an_organization():
+    event = status_event("Create",
+                         "https://pro.example/actors/amce_#create/1",
+                         organization_post(),
+                         EMITTED_AT,
+                         7,
+                         own=False)
+
+    assert event is not None
+    assert (event["actor_url"], event["status"]["profed"]) == ("https://pro.example/actors/amce_",
+                                                               {"attributed_to": ["https://pro.example/actors/alice"]})
+
+
 def test_status_event_marks_the_origin_in_the_status_id():
     own = status_event("Create", "https://remote/activities/1", PAYLOAD, EMITTED_AT, 7, own=True)
     incoming = status_event("Create", "https://remote/activities/1", PAYLOAD, EMITTED_AT, 7, own=False)
@@ -144,8 +167,12 @@ def test_delete_event_without_an_object_is_none():
 
 
 def _event(event_type, activity):
-    return status_event(event_type, activity.get("id", "https://remote/oid"),
-                        {"username": "alice", "activity": activity}, EMITTED_AT, 1, own=False)
+    return status_event(event_type,
+                        activity.get("id", "https://remote/oid"),
+                        {"username": "alice", "activity": activity},
+                        EMITTED_AT,
+                        1,
+                        own=False)
 
 
 BOOST = {"actor": "https://remote/bob",
@@ -284,9 +311,7 @@ def test_reaction_event_points_at_the_reacted_object():
 
     assert event["status_id"] == "https://remote/bob#react/3"
     assert event["actor_url"] == "https://remote/bob"
-    assert event["reference"] == {"kind": "like",
-                                  "url": "https://local/actors/alice/notes/1",
-                                  "emoji": "🎉"}
+    assert event["reference"] == {"kind": "like", "url": "https://local/actors/alice/notes/1", "emoji": "🎉"}
 
 
 def test_reaction_event_carries_a_minimal_status_with_the_generated_id():
@@ -297,9 +322,12 @@ def test_reaction_event_carries_a_minimal_status_with_the_generated_id():
 
 
 def test_reaction_event_ignores_a_reaction_without_an_object():
-    assert reaction_event("Like", "https://remote/bob#like/3",
+    assert reaction_event("Like",
+                          "https://remote/bob#like/3",
                           {"username": "alice", "activity": {"actor": "https://remote/bob"}},
-                          EMITTED_AT, 7, False) is None
+                          EMITTED_AT,
+                          7,
+                          False) is None
 
 
 def test_reaction_event_ignores_a_reaction_to_an_actor():
@@ -337,38 +365,48 @@ def _addressed(**addressing):
 
 
 def test_status_event_carries_the_visibility_of_a_public_note():
-    event = status_event("Create", "https://remote/activities/1",
+    event = status_event("Create",
+                         "https://remote/activities/1",
                          _addressed(to=[PUBLIC], cc=["https://remote/bob/followers"]),
-                         EMITTED_AT, 7, own=False)
+                         EMITTED_AT,
+                         7,
+                         own=False)
 
     assert event["visibility"] == "public"
     assert event["recipients"] == []
 
 
 def test_status_event_carries_the_visibility_of_a_followers_only_note():
-    event = status_event("Create", "https://remote/activities/1",
+    event = status_event("Create",
+                         "https://remote/activities/1",
                          _addressed(to=["https://remote/bob/followers"]),
-                         EMITTED_AT, 7, own=False)
+                         EMITTED_AT,
+                         7,
+                         own=False)
 
     assert event["visibility"] == "followers"
 
 
 def test_status_event_names_the_recipients_of_a_directed_note():
-    event = status_event("Create", "https://remote/activities/1",
+    event = status_event("Create",
+                         "https://remote/activities/1",
                          _addressed(to=["https://remote/carol"], cc=["https://other/dave"]),
-                         EMITTED_AT, 7, own=False)
+                         EMITTED_AT,
+                         7,
+                         own=False)
 
     assert event["visibility"] == "direct"
     assert event["recipients"] == ["https://other/dave", "https://remote/carol"]
 
 
 def test_status_event_takes_the_recipients_from_the_addressing_not_from_the_mentions():
-    event = status_event("Create", "https://remote/activities/1",
+    event = status_event("Create",
+                         "https://remote/activities/1",
                          _addressed(to=["https://remote/carol"],
-                                    tag=[{"type": "Mention",
-                                          "href": "https://remote/eve",
-                                          "name": "@eve@remote"}]),
-                         EMITTED_AT, 7, own=False)
+                                    tag=[{"type": "Mention", "href": "https://remote/eve", "name": "@eve@remote"}]),
+                         EMITTED_AT,
+                         7,
+                         own=False)
 
     assert event["recipients"] == ["https://remote/carol"]
 

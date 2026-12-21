@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from .attribution import attributed_ids
 from .vocabulary import public_collection
 
 
@@ -16,16 +17,20 @@ def audience_of(activity: dict) -> set[str]:
 
 
 def visibility_of(activity: dict) -> str:
-    def author() -> str:
-        inner = activity.get("object")
-        return (activity.get("actor") or (inner.get("attributedTo") if isinstance(inner, dict) else None) or "")
+    def written() -> dict:
+        return activity["object"] if isinstance(activity.get("object"), dict) else activity
 
-    audience = audience_of(activity)
-    return ("public"
-            if public_collection() in audience else
-            "followers"
-            if f"{author()}/followers" in audience else
-            "direct")
+    def author() -> str:
+        return activity.get("actor") or next(iter(attributed_ids(written().get("attributedTo"))), "")
+
+    def seen_by(audience: set[str]) -> str:
+        return ("public"
+                if public_collection() in audience else
+                "followers"
+                if f"{author()}/followers" in audience else
+                "direct")
+
+    return seen_by(audience_of(activity))
 
 
 def recipients_of(activity: dict) -> list[str]:

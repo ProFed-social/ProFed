@@ -13,11 +13,12 @@ from profed.components.delivery_distributor import storage as storage_module
 from profed.federation import server_software
 
 
-AT = datetime(2026, 12, 21, tzinfo=timezone.utc)
+def at():
+    return datetime(2026, 12, 21, tzinfo=timezone.utc)
 
 
 def checked(software):
-    return {"checked_at": AT.isoformat(), "stable_since": AT.isoformat(), "software": software}
+    return {"checked_at": at().isoformat(), "stable_since": at().isoformat(), "software": software}
 
 
 async def test_the_distributor_learns_what_software_each_server_runs(fake_bus, monkeypatch):
@@ -25,9 +26,9 @@ async def test_the_distributor_learns_what_software_each_server_runs(fake_bus, m
     pool = MagicMock(acquire=MagicMock(return_value=MagicMock(__aenter__=AsyncMock(return_value=conn),
                                                               __aexit__=AsyncMock(return_value=False))))
     monkeypatch.setattr(server_software, "init_pool", AsyncMock(return_value=pool))
-    fake_bus.topic("known_servers").messages = [(1, "discovered", "pro.example", AT, {}),
-                                                (2, "updated", "pro.example", AT, checked("profed")),
-                                                (3, "lost", "gone.example", AT, {})]
+    fake_bus.topic("known_servers").messages = [(1, "discovered", "pro.example", at(), {}),
+                                                (2, "updated", "pro.example", at(), checked("profed")),
+                                                (3, "lost", "gone.example", at(), {})]
 
     await servers.init({})
     await servers.rebuild()

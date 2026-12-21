@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock, patch
 from datetime import datetime, timezone
 from _fakes import configured
 from profed.components.api.c2s.shared.statuses import hidden, service
+from profed.models.mastodon import Account
+from profed.models.organization_facts import OrganizationFacts
 
 
 def _row(status, actor="https://x/actors/alice", url="https://x/notes/5"):
@@ -265,25 +267,25 @@ def _counted(emoji, count, reacted=False):
 
 
 def test_emoji_reactions_are_sorted_by_count_then_by_emoji(fake_bus):
-    result = service._emoji_reactions([_counted("🐶", 1), _counted("🎉", 3), _counted("🍀", 1)], "❤️")
+    result = service.emoji_reactions([_counted("🐶", 1), _counted("🎉", 3), _counted("🍀", 1)], "❤️")
 
     assert [entry["name"] for entry in result] == ["🎉", "🍀", "🐶"]
 
 
 def test_an_emojiless_reaction_is_counted_as_the_default_emoji(fake_bus):
-    result = service._emoji_reactions([_counted("", 2)], "❤️")
+    result = service.emoji_reactions([_counted("", 2)], "❤️")
 
     assert result == [{"name": "❤️", "count": 2, "me": False}]
 
 
 def test_an_emojiless_reaction_is_merged_into_an_explicit_default(fake_bus):
-    result = service._emoji_reactions([_counted("", 2), _counted("❤️", 3, reacted=True)], "❤️")
+    result = service.emoji_reactions([_counted("", 2), _counted("❤️", 3, reacted=True)], "❤️")
 
     assert result == [{"name": "❤️", "count": 5, "me": True}]
 
 
 def test_the_own_flag_survives_the_merge_from_either_side(fake_bus):
-    result = service._emoji_reactions([_counted("", 1, reacted=True), _counted("❤️", 1)], "❤️")
+    result = service.emoji_reactions([_counted("", 1, reacted=True), _counted("❤️", 1)], "❤️")
 
     assert result[0]["me"] is True
 
@@ -508,4 +510,97 @@ async def test_make_statuses_dates_a_placeholder_from_the_stored_timestamp(fake_
 
     assert result[0].created_at == "2026-10-01T12:00:00+00:00"
     assert result[0].content == hidden.HIDDEN_CONTENT
+
+
+def present(value):
+    assert value is not None
+    return value
+
+
+def organization_account(url="https://x/actors/amce_"):
+    return Account(id="7", username="amce_", acct="amce_", display_name="AMCE", url=url,
+                   organization=OrganizationFacts())
+
+
+def person_account(url="https://x/actors/alice", name="Alice Example"):
+    return Account(id="8", username=url.rsplit("/", 1)[-1], acct=url.rsplit("/", 1)[-1], display_name=name, url=url)
+
+
+def credited_row(members=("https://x/actors/alice",)):
+    return _row({"id": "5", "profed": {"attributed_to": list(members)}}, actor="https://x/actors/amce_")
+
+
+async def made(rows, accounts, store=None):
+    lookup = AsyncMock(return_value=accounts)
+    with (patch("profed.components.api.c2s.shared.statuses.service.cached_multiple", lookup),
+          patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
+                AsyncMock(return_value=store or _store(mastodon_ids_for=AsyncMock(return_value={}))))):
+        return await service.make_statuses(rows), lookup
+
+
+@pytest.mark.asyncio
+async def test_a_post_for_an_organization_names_the_member_who_wrote_it(fake_bus):
+    [status], _ = await made([credited_row()], {"https://x/actors/amce_": organization_account(),
+                                                "https://x/actors/alice": person_account()})
+
+    assert [account.display_name for account in status.profed["attributed_to"]] == ["Alice Example"]
+
+
+@pytest.mark.asyncio
+async def test_the_member_is_looked_up_with_the_authors(fake_bus):
+    _, lookup = await made([credited_row()], {})
+
+    [(urls,)] = [call.args for call in lookup.await_args_list]
+
+    assert "https://x/actors/alice" in urls
+
+
+@pytest.mark.asyncio
+async def test_a_member_not_known_yet_is_named_from_the_address(fake_bus):
+    [status], _ = await made([credited_row()], {"https://x/actors/amce_": organization_account()})
+
+    assert [account.username for account in status.profed["attributed_to"]] == ["alice"]
+
+
+@pytest.mark.parametrize("author", [person_account("https://x/actors/amce_", "Not an organization"), None])
+@pytest.mark.asyncio
+async def test_only_an_organization_names_who_wrote_for_it(fake_bus, author):
+    [status], _ = await made([credited_row()], {"https://x/actors/alice": person_account(),
+                                                **({"https://x/actors/amce_": author} if author else {})})
+
+    assert "attributed_to" not in status.profed
+
+
+@pytest.mark.asyncio
+async def test_a_post_without_members_has_none_to_name(fake_bus):
+    [status], _ = await made([_row({"id": "5"}, actor="https://x/actors/amce_")],
+                             {"https://x/actors/amce_": organization_account()})
+
+    assert status.profed == {}
+
+
+@pytest.mark.asyncio
+async def test_the_member_and_the_link_cards_go_together(fake_bus):
+    card = {"version": "1.0", "type": "link", "url": "https://news.test/a", "title": "A"}
+    store = _store(mastodon_ids_for=AsyncMock(return_value={}),
+                   cards_for=AsyncMock(return_value={"https://x/notes/5": [card]}))
+
+    [status], _ = await made([credited_row()],
+                             {"https://x/actors/amce_": organization_account(),
+                              "https://x/actors/alice": person_account()},
+                             store)
+
+    assert (sorted(status.profed), present(status.card)["title"]) == (["attributed_to", "cards"], "A")
+
+
+@pytest.mark.asyncio
+async def test_a_boosted_post_keeps_its_member_inside(fake_bus):
+    inner = credited_row()
+    row = {**inner, "kind": "announce", "actor_url": "https://y/actors/bob", "mastodon_id": "6", "status": {"id": "6"}}
+
+    [status], _ = await made([row], {"https://x/actors/amce_": organization_account(),
+                                     "https://x/actors/alice": person_account()})
+
+    assert ([account.display_name for account in present(status.reblog).profed["attributed_to"]], status.profed) == (
+        ["Alice Example"], {})
 

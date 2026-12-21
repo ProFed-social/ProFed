@@ -48,6 +48,19 @@ def test_an_activity_without_an_inner_object_is_read_as_well():
     assert visibility_of({"type": "Follow", "actor": ALICE, "to": [BOB], "object": BOB}) == "direct"
 
 
+def test_without_an_actor_the_first_author_of_a_list_owns_the_followers():
+    note = {"attributedTo": [ALICE, "https://example.com/actors/carol"], "to": [f"{ALICE}/followers"]}
+
+    assert visibility_of({"type": "Create", "object": note}) == "followers"
+
+
+def test_a_bare_note_names_its_author_itself():
+    assert visibility_of({"id": f"{ALICE}/notes/1",
+                          "type": "Note",
+                          "attributedTo": [{"type": "Organization", "id": ALICE}],
+                          "to": [f"{ALICE}/followers"]}) == "followers"
+
+
 def test_the_recipients_are_the_named_actors():
     assert recipients_of(created(to=[BOB], cc=[f"{ALICE}/followers", public_collection()])) == [BOB]
 

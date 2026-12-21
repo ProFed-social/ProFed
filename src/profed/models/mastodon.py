@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, field_serializer
 from typing import Any
 
 from .media_object import MediaKind
+from .activity_pub.attribution import credited
 from .activity_pub.vocabulary import public_collection
 from .organization_facts import OrganizationFacts, facts_of
 from .resume import Resume
@@ -282,22 +283,27 @@ class Status(BaseModel):
             summary = obj.get("summary")
             return strip_tags(summary).strip() if isinstance(summary, str) else ""
 
+        def attribution(members: list[str]) -> dict:
+            return {"attributed_to": members} if members else {}
+
         def create_status(cls, status_id, account, activity, obj):
-            tag = obj.get("tag", [])
-            mentions = mentions_from_tag(tag)
-            return cls(id=status_id,
-                       account=account,
-                       created_at=obj.get("published", "1970-01-01T00:00:00.000Z"),
-                       in_reply_to_id=_href(obj.get("inReplyTo")),
-                       sensitive=obj.get("sensitive") is True,
-                       spoiler_text=warning(obj),
-                       visibility=_visibility(obj, activity, mentions),
-                       uri=activity.get("id", ""),
-                       url=_href(obj.get("url")) or activity.get("id", ""),
-                       content=obj.get("content", ""),
-                       mentions=mentions,
-                       tags=tags_from_tag(tag),
-                       media_attachments=media_attachments_from_attachment(obj.get("attachment", [])))
+            def built(mentions: list[dict]):
+                return cls(id=status_id,
+                           account=account,
+                           created_at=obj.get("published", "1970-01-01T00:00:00.000Z"),
+                           in_reply_to_id=_href(obj.get("inReplyTo")),
+                           sensitive=obj.get("sensitive") is True,
+                           spoiler_text=warning(obj),
+                           visibility=_visibility(obj, activity, mentions),
+                           uri=activity.get("id", ""),
+                           url=_href(obj.get("url")) or activity.get("id", ""),
+                           content=obj.get("content", ""),
+                           mentions=mentions,
+                           tags=tags_from_tag(obj.get("tag", [])),
+                           media_attachments=media_attachments_from_attachment(obj.get("attachment", [])),
+                           profed=attribution(credited(activity.get("actor", ""), obj.get("attributedTo"))))
+
+            return built(mentions_from_tag(obj.get("tag", [])))
 
         return create_status(cls=cls,
                              status_id=status_id,

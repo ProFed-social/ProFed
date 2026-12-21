@@ -13,7 +13,8 @@
                    selected=part.id == selected,
                    anchor=part.id != selected,
                    media_rows_limit=None if full else 2,
-                   cards_full=full) }}
+                   cards_full=full,
+                   head=parts[0]) }}
     {% endfor %}
   </div>
 </article>

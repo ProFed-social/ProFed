@@ -105,6 +105,10 @@ def focus_href(status) -> str:
     return f"{status_href(status)}#status-{status_id}" if status_id else status_href(status)
 
 
+def credited(status) -> list[dict]:
+    return ((status or {}).get("profed") or {}).get("attributed_to") or []
+
+
 def contact(value: str, name: str) -> Contact:
     return classified(name, value)
 
@@ -148,6 +152,7 @@ def build_environment(standard_dir, theme_dir):
                          profile_href=profile_href,
                          status_href=status_href,
                          focus_href=focus_href,
+                         credited=credited,
                          rfc822=rfc822,
                          relative_time=relative_time,
                          local_minutes=local_minutes)

@@ -297,6 +297,15 @@ async def test_backfeed_takes_the_first_of_several_attributions(fake_bus):
     assert fake_bus.topic("local_delivery").published[0]["payload"]["activity"]["actor"] == "https://r/bob"
 
 
+async def test_backfeed_reads_attributions_given_as_objects(fake_bus):
+    obj = {"id": "https://r/1",
+           "type": "Note",
+           "attributedTo": [{"type": "Organization", "id": "https://r/amce_"},
+                            {"type": "Person", "id": "https://r/bob"}]}
+    await _backfeed(obj, "2026-02-01T00:00:00Z")
+    assert fake_bus.topic("local_delivery").published[0]["payload"]["activity"]["actor"] == "https://r/amce_"
+
+
 async def test_backfeed_goes_through_the_local_delivery_not_around_it(fake_bus):
     obj = {"id": "https://r/1", "type": "Note", "attributedTo": "https://r/bob"}
     await _backfeed(obj, "2026-02-01T00:00:00Z")

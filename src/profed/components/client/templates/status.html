@@ -11,6 +11,18 @@
   {%- endif -%}
 </span>
 {% endmacro %}
+{% macro byline(s, authored=true) %}
+{%- set members = s | credited -%}
+{%- if members %}
+<span class="byline">by
+  {%- for member in members %} <a class="{% if authored %}p-author {% endif %}h-card" rel="author" href="{{ member | profile_href }}">
+    {%- if member.avatar is picture %}<img class="u-photo avatar" src="{{ member.avatar }}" alt="">
+    {%- else %}<span class="avatar avatar-fallback">{{ (member.display_name or member.username)[:2] | upper }}</span>
+    {%- endif %}<span class="p-name">{{ member.display_name or member.username }}</span></a>
+    {%- if not loop.last %},{% endif %}
+  {%- endfor %}</span>
+{%- endif %}
+{% endmacro %}
 {% macro status_actions(s, uid=true, own_acct=None) %}
 <footer class="actions">
   <button type="button" class="action respond reply-trigger" title="Reply" aria-label="Reply"
@@ -206,6 +218,7 @@
       <time class="dt-published" datetime="{{ s.created_at }}"
             title="{{ s.created_at | local_minutes }}">{{ s.created_at | relative_time }}</time>
     </span>
+    {{ byline(s, authored=show_author) }}
   </header>
   {% if quote %}<p class="part-quote">{{ quote.content | excerpt }}</p>{% endif %}
   {% call warned(s) %}

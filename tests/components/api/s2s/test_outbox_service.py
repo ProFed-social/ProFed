@@ -289,15 +289,24 @@ async def test_a_note_that_does_not_exist_is_not_refused_but_missing(fake_storag
     assert await resolve_note("alice", "abc") is None
 
 
-ORGANIZATION = "https://example.com/actors/amce_"
+def organization():
+    return "https://example.com/actors/amce_"
 
-MEMBER = "https://example.com/actors/alice"
 
-CREDITED_NOTE = {"id": f"{ORGANIZATION}/notes/abc", "type": "Note", "attributedTo": [ORGANIZATION, MEMBER]}
+def member():
+    return "https://example.com/actors/alice"
 
-PROFED_SIGNER = {"actor_url": "https://pro.example/actors/bob", "actor_type": "Person"}
 
-MASTODON_SIGNER = {"actor_url": "https://far.example/users/bob", "actor_type": "Person"}
+def credited_document():
+    return {"id": f"{organization()}/notes/abc", "type": "Note", "attributedTo": [organization(), member()]}
+
+
+def profed_signer():
+    return {"actor_url": "https://pro.example/actors/bob", "actor_type": "Person"}
+
+
+def mastodon_signer():
+    return {"actor_url": "https://far.example/users/bob", "actor_type": "Person"}
 
 
 def checked_servers() -> dict:
@@ -315,7 +324,7 @@ def known_servers(monkeypatch):
 @pytest.fixture
 def credited_note(fake_storage, known_servers):
     fake_storage.latest_for_object.return_value = {"type": "Create",
-                                                   "object": CREDITED_NOTE,
+                                                   "object": credited_document(),
                                                    "created_at": DELETED_AT,
                                                    "visibility": "public",
                                                    "recipients": []}
@@ -329,31 +338,33 @@ async def attributed_note(signer):
 
 @pytest.mark.asyncio
 async def test_a_profed_server_fetching_a_note_learns_who_posted_it(credited_note):
-    assert await attributed_note(PROFED_SIGNER) == [ORGANIZATION, MEMBER]
+    assert await attributed_note(profed_signer()) == [organization(), member()]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("signer", [MASTODON_SIGNER, None])
+@pytest.mark.parametrize("signer", [mastodon_signer(), None])
 async def test_anyone_else_fetching_a_note_sees_the_organization_alone(credited_note, signer):
-    assert await attributed_note(signer) == ORGANIZATION
+    assert await attributed_note(signer) == organization()
 
 
 @pytest.mark.asyncio
 async def test_a_signer_from_a_server_not_yet_checked_sees_the_organization_alone(credited_note, fake_bus):
-    assert await attributed_note({"actor_url": "https://new.example/users/bob", "actor_type": "Person"}) == ORGANIZATION
+    signer = {"actor_url": "https://new.example/users/bob", "actor_type": "Person"}
+
+    assert await attributed_note(signer) == organization()
     assert [p["object_id"] for p in fake_bus.topic("known_servers").published] == ["new.example"]
 
 
 @pytest.fixture
 def credited_outbox(outbox_and_followers, known_servers):
     outbox, _ = outbox_and_followers
-    outbox.fetch.return_value = [{"id": f"{ORGANIZATION}#create/1",
+    outbox.fetch.return_value = [{"id": f"{organization()}#create/1",
                                   "type": "Create",
-                                  "actor": ORGANIZATION,
-                                  "object": CREDITED_NOTE},
-                                 {"id": f"{ORGANIZATION}#announce/2",
+                                  "actor": organization(),
+                                  "object": credited_document()},
+                                 {"id": f"{organization()}#announce/2",
                                   "type": "Announce",
-                                  "actor": ORGANIZATION,
+                                  "actor": organization(),
                                   "object": "https://far.example/notes/1"}]
 
 
@@ -364,14 +375,14 @@ def _authors(collection):
 
 @pytest.mark.asyncio
 async def test_a_profed_server_reading_an_outbox_learns_who_posted(credited_outbox):
-    assert _authors(await resolve_outbox("amce_", PROFED_SIGNER)) == [[ORGANIZATION, MEMBER],
-                                                                      "https://far.example/notes/1"]
+    assert _authors(await resolve_outbox("amce_", profed_signer())) == [[organization(), member()],
+                                                                        "https://far.example/notes/1"]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("signer", [MASTODON_SIGNER, None])
+@pytest.mark.parametrize("signer", [mastodon_signer(), None])
 async def test_anyone_else_reading_an_outbox_sees_the_organization_alone(credited_outbox, signer):
-    assert _authors(await resolve_outbox("amce_", signer)) == [ORGANIZATION, "https://far.example/notes/1"]
+    assert _authors(await resolve_outbox("amce_", signer)) == [organization(), "https://far.example/notes/1"]
 
 
 @pytest.mark.asyncio
@@ -381,5 +392,5 @@ async def test_an_outbox_without_lists_needs_no_lookup(outbox_and_followers, mon
 
     monkeypatch.setattr(servers, "storage", unused)
 
-    assert (await resolve_outbox("alice", PROFED_SIGNER)).orderedItems == []
+    assert (await resolve_outbox("alice", profed_signer())).orderedItems == []
 
