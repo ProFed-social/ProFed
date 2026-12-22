@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-from typing import NoReturn
+from typing import NoReturn, Optional
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -11,8 +11,9 @@ from fastapi.responses import HTMLResponse
 
 from profed.models.organization import credits_members
 
+from . import pictures
 from .api_client import api_client
-from .auth import page_context, requires_login
+from .auth import page_context, requires_login, save_session
 from .errors import ClientError, ClientRoute, described
 from .profile_editor import field_shown, grouped
 from .templating import environment
@@ -79,6 +80,7 @@ def editable_of(profile: dict) -> dict:
             "locations": [{**{key: location.get(key) or "" for key in address_keys()},
                            "headquarters": bool(location.get("headquarters"))}
                           for location in profile.get("locations") or []],
+            **{kind: profile.get(kind) for kind in pictures.kinds()},
             "credit_members": credits_members(profile)}
 
 
@@ -98,6 +100,7 @@ def editable_from(form) -> dict:
                            "headquarters": group.get("token") == text("headquarters")}
                           for group in grouped(form, "location")
                           if filled(group, address_keys())],
+            **{kind: text(f"shown_{kind}") or None for kind in pictures.kinds()},
             "credit_members": bool(text("credit_members"))}
 
 
@@ -171,12 +174,13 @@ def rendered(name: str, **context) -> str:
     return environment().get_template(name).render(sizes=sizes(), kinds=kinds(), **context)
 
 
-def problem(status_code: int) -> str:
-    return ("Some entries could not be read. Please check them and save again."
-            if status_code == 422 else
-            "You can no longer edit this organization."
-            if status_code in (403, 404) else
-            "Could not save the profile. Please try again.")
+def problem(response) -> str:
+    return (pictures.problem(response) or
+            ("Some entries could not be read. Please check them and save again."
+             if response.status_code == 422 else
+             "You can no longer edit this organization."
+             if response.status_code in (403, 404) else
+             "Could not save the profile. Please try again."))
 
 
 def editor_context(details: dict, values: dict, offered: dict[str, list[dict]]) -> dict:
@@ -194,6 +198,7 @@ async def edit(request: Request, organization_id: str, session):
     async def page(details: dict, offered: dict[str, list[dict]]) -> HTMLResponse:
         return HTMLResponse(rendered("organization_edit.html",
                                      **editor_context(details, shown(editable_of(details["profile"])), offered),
+                                     picture_limit=await pictures.size_limit(api_client()),
                                      **(await page_context(request, session))))
 
     async def opened(details: dict, offered: dict[str, list[dict]]) -> HTMLResponse:
@@ -205,30 +210,50 @@ async def edit(request: Request, organization_id: str, session):
 @router.post("/organizations/{organization_id}/edit", response_class=HTMLResponse)
 @requires_login
 async def save(request: Request, organization_id: str, session):
-    def form(details: dict, values: dict, offered: dict, status_code: int = 200, **flags) -> HTMLResponse:
+    def rendered_form(details: dict, values: dict, offered: dict, status_code: int = 200, **flags) -> HTMLResponse:
         return HTMLResponse(rendered("organization_editor_form.html",
                                      **editor_context(details, values, offered),
                                      **flags),
                             status_code=status_code)
 
-    def answered(submitted: dict, response, offered: dict) -> HTMLResponse:
-        return (form(response.json(), shown(editable_of(response.json()["profile"])), offered, saved=True)
+    async def acting_identity(details: dict, form) -> Optional[dict]:
+        async def remembered(following: dict) -> dict:
+            await save_session(request, following)
+            return following
+
+        def account() -> dict:
+            return {**details["profile"], "display_name": details["profile"]["name"] or details["handle"]}
+
+        return (await remembered(pictures.after_saving(session, form, account()))
+                if session.get("acting") == organization_id else
+                None)
+
+    async def finished(details: dict, form, offered: dict) -> HTMLResponse:
+        return rendered_form(details,
+                             shown(editable_of(details["profile"])),
+                             offered,
+                             saved=True,
+                             picture_limit=await pictures.size_limit(api_client()),
+                             identity=await acting_identity(details, form))
+
+    async def answered(form, response, offered: dict) -> HTMLResponse:
+        return (await finished(response.json(), form, offered)
                 if response.status_code == 200 else
-                form({"id": organization_id},
-                     shown(submitted),
-                     offered,
-                     response.status_code,
-                     error=problem(response.status_code)))
+                rendered_form({"id": organization_id},
+                              shown(editable_from(form)),
+                              offered,
+                              response.status_code,
+                              error=problem(response)))
 
-    async def sent(submitted: dict) -> HTMLResponse:
-        return answered(submitted,
-                        *await asyncio.gather(api_client().patch(f"/api/profed/organizations/"
-                                                                 f"{quote(organization_id, safe='')}",
-                                                                 token=session["token"],
-                                                                 data=payload(submitted)),
-                                              choices()))
+    async def patched(form):
+        return await api_client().patch(f"/api/profed/organizations/{quote(organization_id, safe='')}",
+                                        token=session["token"],
+                                        **await pictures.with_pictures(form, payload(editable_from(form))))
 
-    return await sent(editable_from(await request.form()))
+    async def sent(form) -> HTMLResponse:
+        return await answered(form, *await asyncio.gather(patched(form), choices()))
+
+    return await sent(await pictures.received(request))
 
 
 @router.get("/organizations/editor/entry/{section}", response_class=HTMLResponse)

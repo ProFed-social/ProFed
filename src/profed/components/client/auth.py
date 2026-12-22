@@ -17,6 +17,7 @@ from profed.identity import domain
 
 from .api_client import api_client
 from .errors import ClientError, ClientRoute
+from .pictures import after_scaling, is_scaling
 from .reactions import from_history
 
 
@@ -63,6 +64,22 @@ def posting_defaults(source: dict) -> dict:
     return {"visibility": source.get("privacy") or "public", "language": source.get("language") or ""}
 
 
+async def with_scaled_avatar(request: Request, session: dict) -> dict:
+    async def saved(following: dict) -> dict:
+        if following is not session:
+            await save_session(request, following)
+        return following
+
+    async def looked_up(response) -> dict:
+        return (await saved(after_scaling(session, response.json().get("avatar")))
+                if response.status_code == 200 else
+                session)
+
+    return (await looked_up(await api_client().get("/api/v1/accounts/verify_credentials", token=session["token"]))
+            if is_scaling(session) else
+            session)
+
+
 async def page_context(request, session=None):
     def context(known: dict) -> dict:
         return {"current_username": known.get("username"),
@@ -74,7 +91,10 @@ async def page_context(request, session=None):
                 "profile_pending": bool(known.get("profile_pending")),
                 "posting": known.get("posting") or posting_defaults({}),
                 "login_url": login_url(request)}
-    return context((session if session is not None else await current_user_optional(request)) or {})
+    return context(await with_scaled_avatar(request,
+                                            (session
+                                             if session is not None else
+                                             await current_user_optional(request)) or {}))
 
 
 def redirected(request: Request, target: str, status: int) -> Response:

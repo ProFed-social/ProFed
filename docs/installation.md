@@ -205,9 +205,12 @@ GIF (its first frame) are accepted up to `image_size_limit`. These form fields g
 
 | Field | Meaning |
 |---|---|
-| `profed_avatar_crop`, `profed_header_crop` | The part to keep as `x,y,width` in pixels of the upright picture. The avatar is square, the header three times as wide as high. |
+| `profed_avatar_crop`, `profed_header_crop` | The part to keep as `x,y,width` in pixels of the upright picture. The avatar is square, the header three times as wide as high. An app that shows the picture adds the size it saw, `x,y,width,picture width,picture height`; the server then notices when the app did not turn the picture upright. |
 | `profed_avatar_keep_private`, `profed_header_keep_private` | `true` keeps the GPS position and the serial numbers of camera and lens. |
 | `profed_remove_avatar`, `profed_remove_header` | `true` takes the picture off the profile. `DELETE /api/v1/profile/avatar` and `/header` do the same. |
+
+In the web client the section *Pictures* of the profile editor does all this: choose a file, drag and
+zoom it until the frame shows the right part, and save.
 
 Only the chosen part is stored. Without a crop the server cuts the largest square from the middle
 of an avatar and leaves a header as it is. Everything else in the metadata, such as copyright,

@@ -1,15 +1,17 @@
 {% extends "base.html" %}
-{% from "identity.html" import face %}
+{% from "organization_editor_entries.html" import organization_face %}
 {% block title %}Edit organization — ProFed{% endblock %}
 {% block head_extra %}<script src="/static/industry_filter.js" defer></script>
-<script src="/static/choice_filter.js" defer></script>{% endblock %}
+<script src="/static/choice_filter.js" defer></script>
+<script src="/static/picture_crop.js" defer></script>{% endblock %}
 {% block content %}
 <section class="profile-edit">
   <header class="profile-edit-head">
     <h1>Edit organization</h1>
     <a class="profile-edit-view" href="/@{{ organization.handle }}">View profile</a>
   </header>
-  <p class="organization-edit-who">{{ face(organization.profile.name or organization.handle, organization.handle, organization.avatar) }}</p>
+  {{ organization_face(organization) }}
   {% include "organization_editor_form.html" %}
+  {% include "crop_dialog.html" %}
 </section>
 {% endblock %}

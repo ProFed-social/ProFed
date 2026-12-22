@@ -1,0 +1,18 @@
+<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" data-picture-picker hidden>
+<dialog class="crop-dialog" data-crop-dialog aria-labelledby="crop-heading">
+  <h2 class="crop-heading" id="crop-heading">Choose the part to show</h2>
+  <div class="crop-stage" data-crop-stage tabindex="0" role="group" aria-label="Picture" aria-describedby="crop-help">
+    <img class="crop-image" data-crop-image alt="" draggable="false">
+    <div class="crop-frame" data-crop-frame aria-hidden="true"></div>
+  </div>
+  <label class="crop-zoom">
+    <span>Zoom</span>
+    <input type="range" min="0" max="100" step="1" value="0" data-crop-zoom autocomplete="off">
+  </label>
+  <p class="field-hint" id="crop-help">Drag the picture, or move it with the arrow keys. Zoom with the slider, the mouse wheel,
+    two fingers, or plus and minus.</p>
+  <div class="crop-actions">
+    <button type="button" class="editor-remove" data-crop-cancel>Cancel</button>
+    <button type="button" class="editor-save" data-crop-accept>Use this part</button>
+  </div>
+</dialog>

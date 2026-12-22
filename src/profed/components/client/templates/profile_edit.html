@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{% if profile_pending %}Create your profile{% else %}Edit profile{% endif %} — ProFed{% endblock %}
+{% block head_extra %}<script src="/static/picture_crop.js" defer></script>{% endblock %}
 {% block content %}
 <section class="profile-edit">
   <header class="profile-edit-head">
@@ -11,5 +12,6 @@
     Fill in as much or as little as you like, you can change everything later.</p>
   {% endif %}
   {% include "profile_editor_form.html" %}
+  {% include "crop_dialog.html" %}
 </section>
 {% endblock %}

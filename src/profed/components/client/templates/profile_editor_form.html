@@ -1,7 +1,9 @@
 {% from "profile_editor_entries.html" import entry, field_entry %}
-<form id="profile-editor" class="profile-editor" data-profile-editor hx-post="/profile/edit" hx-swap="outerHTML">
-  {% if saved %}<p class="form-status saved" role="status">Profile saved.</p>{% endif %}
-  {% if error %}<p class="form-status error" role="alert">{{ error }}</p>{% endif %}
+{% from "editor_pictures.html" import pictures %}
+{% from "identity.html" import identity_saved %}
+<form id="profile-editor" class="profile-editor" data-profile-editor hx-post="/profile/edit" hx-swap="outerHTML"
+      hx-encoding="multipart/form-data" hx-disabled-elt="find .editor-save">
+  {{ pictures(values, picture_limit, preserved=error) }}
   <fieldset class="editor-section">
     <legend>About you</legend>
     <label class="field">
@@ -54,5 +56,10 @@
     {% endfor %}
   </fieldset>
   <input type="hidden" name="references" value="{{ values.references }}">
-  <div class="editor-actions"><button type="submit" class="editor-save">Save profile</button></div>
+  <div class="editor-actions">
+    <button type="submit" class="editor-save"><span class="spinner" aria-hidden="true"></span>Save profile</button>
+    {% if saved %}<p class="form-status saved" role="status">Profile saved.</p>{% endif %}
+    {% if error %}<p class="form-status error" role="alert">{{ error }}</p>{% endif %}
+  </div>
 </form>
+{% if identity %}{{ identity_saved(identity) }}{% endif %}

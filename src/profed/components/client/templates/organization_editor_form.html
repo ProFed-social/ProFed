@@ -1,9 +1,11 @@
 {% from "profile_editor_entries.html" import field_entry %}
-{% from "organization_editor_entries.html" import industry_nodes, location_entry %}
+{% from "organization_editor_entries.html" import industry_nodes, location_entry, organization_face %}
+{% from "editor_pictures.html" import pictures %}
+{% from "identity.html" import identity_saved %}
 <form id="organization-editor" class="profile-editor organization-editor" data-profile-editor
-      hx-post="/organizations/{{ organization.id }}/edit" hx-swap="outerHTML">
-  {% if saved %}<p class="form-status saved" role="status">Profile saved.</p>{% endif %}
-  {% if error %}<p class="form-status error" role="alert">{{ error }}</p>{% endif %}
+      hx-post="/organizations/{{ organization.id }}/edit" hx-swap="outerHTML"
+      hx-encoding="multipart/form-data" hx-disabled-elt="find .editor-save">
+  {{ pictures(values, picture_limit, preserved=error) }}
   <fieldset class="editor-section">
     <legend>About the organization</legend>
     <label class="field">
@@ -101,5 +103,11 @@
         show this; other servers see the organization alone.</span>
     </label>
   </fieldset>
-  <div class="editor-actions"><button type="submit" class="editor-save">Save profile</button></div>
+  <div class="editor-actions">
+    <button type="submit" class="editor-save"><span class="spinner" aria-hidden="true"></span>Save profile</button>
+    {% if saved %}<p class="form-status saved" role="status">Profile saved.</p>{% endif %}
+    {% if error %}<p class="form-status error" role="alert">{{ error }}</p>{% endif %}
+  </div>
 </form>
+{% if saved %}{{ organization_face(organization, swapped=true) }}{% endif %}
+{% if identity %}{{ identity_saved(identity) }}{% endif %}

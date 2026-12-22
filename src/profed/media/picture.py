@@ -21,6 +21,7 @@ class Crop(NamedTuple):
     left: int
     top: int
     width: int
+    seen: Optional[tuple[int, int]] = None
 
 
 class Unusable(ValueError):
@@ -81,7 +82,7 @@ def region(size: tuple[int, int], ratio: int, crop: Optional[Crop], centered: bo
                 if left >= 0 and top >= 0 and width > 0 and left + width <= size[0] and top + height <= size[1] + 1 else
                 unusable("invalid_crop"))
 
-    return (chosen(*crop)
+    return (chosen(crop.left, crop.top, crop.width)
             if crop is not None else
             fitting(min(size[0], size[1] * ratio))
             if centered else
@@ -140,8 +141,15 @@ def prepared(data: bytes,
 
         return within(region(image.size, ratio, crop, centered))
 
-    def upright(image: Image.Image, still: bool) -> Picture:
-        return finished(ImageOps.exif_transpose(image), still, image.format or "")
+    def oriented(image: Image.Image, still: bool) -> Picture:
+        def as_seen(upright: Image.Image) -> Picture:
+            return (finished(upright, still, image.format or "")
+                    if crop is None or crop.seen in (None, upright.size) else
+                    finished(image, False, image.format or "")
+                    if crop.seen == image.size else
+                    unusable("invalid_crop"))
 
-    return upright(*decoded(data))
+        return as_seen(ImageOps.exif_transpose(image))
+
+    return oriented(*decoded(data))
 

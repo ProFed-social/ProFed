@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en">
-  {%- from "identity.html" import avatar, face %}
+  {%- from "identity.html" import identity_button, identity_current %}
   {%- set shown_name = current_display_name | default(current_username, true) %}
   {%- set shown_avatar = current_avatar | default(none) %}
   {%- set acting_for = acting | default(none) %}
@@ -57,12 +57,9 @@
           {% endif %}
         </nav>
         {% if current_username %}
-        <button type="button" class="identity-button{% if acting_for %} acting{% endif %}" popovertarget="identity-menu"
-                title="Signed in as {{ shown_name }}" aria-label="Signed in as {{ shown_name }}">
-          {{ avatar(shown_name, shown_avatar) }}
-        </button>
+        {{ identity_button(shown_name, shown_avatar, acting_for) }}
         <div popover id="identity-menu" class="identity-menu">
-          <div class="identity-current">{{ face(shown_name, current_username, shown_avatar) }}</div>
+          {{ identity_current(shown_name, current_username, shown_avatar) }}
           <div class="identity-others" hx-get="/identities" hx-trigger="toggle from:#identity-menu once"></div>
           <div class="identity-links"><a href="/organizations">Organizations</a></div>
         </div>

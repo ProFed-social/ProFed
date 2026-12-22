@@ -10,6 +10,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
+from . import pictures
 from .api_client import api_client
 from .auth import page_context, posting_defaults, redirected, requires_session, save_session, signed_in_account
 from .errors import ClientRoute
@@ -54,10 +55,12 @@ def parsed(text: str, kind: type):
 def editable_of(account: dict) -> dict:
     def source() -> dict:
         return account.get("source") or {}
+
     return {"display_name": account.get("display_name") or "",
             "note": source().get("note") or "",
             "fields": [{"name": field.get("name", ""), "value": field.get("value", "")}
                        for field in source().get("fields") or []],
+            **{kind: account.get(kind) for kind in pictures.kinds()},
             **{switch: bool(account.get(switch)) for switch in switches()},
             "shown": {switch: bool(account.get(switch)) for switch in switches()},
             "resume": source().get("profed_resume") or {}}
@@ -92,6 +95,7 @@ def editable_from(form) -> dict:
             "fields": [{"name": group.get("name", "").strip(), "value": group.get("value", "").strip()}
                        for group in groups("field")
                        if group.get("name", "").strip() or group.get("value", "").strip()],
+            **{kind: text(f"shown_{kind}") or None for kind in pictures.kinds()},
             **{switch: form.get(switch) is not None for switch in switches()},
             "shown": {switch: form.get(f"shown_{switch}") == "true" for switch in switches()},
             "resume": {**{section: [found for found in (entry(section, group) for group in groups(section)) if found]
@@ -129,6 +133,7 @@ def shown(profile: dict) -> dict:
     return {"display_name": profile["display_name"],
             "note": profile["note"],
             "fields": [field_shown(field) for field in profile["fields"]],
+            **{kind: profile[kind] for kind in pictures.kinds()},
             "switches": {switch: profile[switch] for switch in switches()},
             "shown": profile["shown"],
             **{section: [entry_shown(section, item) for item in profile["resume"].get(section) or []]
@@ -142,10 +147,13 @@ def rendered(name: str, **context) -> str:
 
 
 def settled(session: dict, account: dict) -> dict:
-    return {**{key: content for key, content in session.items() if key != "profile_pending"},
-            "username": account["username"],
-            "acct": account["acct"],
-            "posting": posting_defaults(account.get("source") or {})}
+    return pictures.after_creating({**{key: content for key, content in session.items() if key != "profile_pending"},
+                                    "username": account["username"],
+                                    "acct": account["acct"],
+                                    "display_name": account.get("display_name") or account["username"],
+                                    "avatar": account.get("avatar"),
+                                    "posting": posting_defaults(account.get("source") or {})},
+                                   account)
 
 
 async def remembered(request: Request, session: dict) -> dict:
@@ -176,7 +184,8 @@ def as_person(f):
 async def edit(request: Request, session):
     async def page(account: Optional[dict], current: dict) -> HTMLResponse:
         return HTMLResponse(rendered("profile_edit.html",
-                                     values=shown(editable_of(account or {})),
+                                     values=shown(editable_of(pictures.current(current, account or {}))),
+                                     picture_limit=await pictures.size_limit(api_client()),
                                      **(await page_context(request, current))))
 
     async def opened(account: Optional[dict]) -> HTMLResponse:
@@ -192,28 +201,37 @@ async def edit(request: Request, session):
 @requires_session
 @as_person
 async def save(request: Request, session):
-    def form(values: dict, status_code: int = 200, **flags) -> HTMLResponse:
+    def rendered_form(values: dict, status_code: int = 200, **flags) -> HTMLResponse:
         return HTMLResponse(rendered("profile_editor_form.html", values=values, **flags), status_code=status_code)
 
-    def problem(status_code: int) -> str:
-        return ("Some entries could not be read. Please check them and save again."
-                if status_code == 422 else
-                "Could not save your profile. Please try again.")
+    def problem(response) -> str:
+        return (pictures.problem(response) or
+                ("Some entries could not be read. Please check them and save again."
+                 if response.status_code == 422 else
+                 "Could not save your profile. Please try again."))
 
-    def answered(response, submitted: dict) -> HTMLResponse:
-        return (form(shown(editable_of(response.json())), saved=True)
+    async def finished(account: dict, following: dict) -> HTMLResponse:
+        return rendered_form(shown(editable_of(pictures.current(following, account))),
+                             saved=True,
+                             picture_limit=await pictures.size_limit(api_client()),
+                             identity=following if following.get("username") else None)
+
+    async def answered(response, form) -> HTMLResponse:
+        return (await finished(response.json(),
+                               await remembered(request, pictures.after_saving(session, form, response.json())))
                 if response.status_code == 200 else
                 waiting(0)
                 if response.status_code == 202 else
-                form(shown(submitted), response.status_code, error=problem(response.status_code)))
+                rendered_form(shown(editable_from(form)), response.status_code, error=problem(response)))
 
-    async def sent(submitted: dict) -> HTMLResponse:
-        return answered(await api_client().patch("/api/v1/accounts/update_credentials",
-                                                 token=session["token"],
-                                                 data=payload(submitted)),
-                        submitted)
+    async def sent(form) -> HTMLResponse:
+        return await answered(await api_client().patch("/api/v1/accounts/update_credentials",
+                                                       token=session["token"],
+                                                       **await pictures.with_pictures(form,
+                                                                                      payload(editable_from(form)))),
+                              form)
 
-    return await sent(editable_from(await request.form()))
+    return await sent(await pictures.received(request))
 
 
 @router.get("/profile/edit/entry/{section}", response_class=HTMLResponse)

@@ -1,6 +1,19 @@
 {% macro avatar(name, picture) -%}
 {% if picture is picture %}<img class="avatar" src="{{ picture }}" alt="">{% else %}<span class="avatar avatar-fallback">{{ name[:2] | upper }}</span>{% endif %}
 {%- endmacro %}
+{% macro identity_button(name, picture, acting, swapped=false) -%}
+<button type="button" id="identity-button" class="identity-button{% if acting %} acting{% endif %}" popovertarget="identity-menu"
+        title="Signed in as {{ name }}" aria-label="Signed in as {{ name }}"{% if swapped %} hx-swap-oob="true"{% endif %}>
+  {{ avatar(name, picture) }}
+</button>
+{%- endmacro %}
+{% macro identity_current(name, handle, picture, swapped=false) -%}
+<div class="identity-current" id="identity-current"{% if swapped %} hx-swap-oob="true"{% endif %}>{{ face(name, handle, picture) }}</div>
+{%- endmacro %}
+{% macro identity_saved(identity) -%}
+{{ identity_button(identity.display_name, identity.avatar, identity.acting, swapped=true) }}
+{{ identity_current(identity.display_name, identity.username, identity.avatar, swapped=true) }}
+{%- endmacro %}
 {% macro face(name, handle, picture) -%}
 {{ avatar(name, picture) }}
 <span class="identity-text">

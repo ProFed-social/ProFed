@@ -173,8 +173,10 @@ def test_the_first_save_puts_the_picture_into_the_account(served, fake_bus):
     ({"avatar": picture()}, {"profed_avatar_crop": "300,0,301"}, "invalid_crop"),
     ({"avatar": picture()}, {"profed_avatar_crop": "a,b,c"}, "invalid_crop"),
     ({"avatar": picture()}, {"profed_avatar_crop": "1,2"}, "invalid_crop"),
+    ({"avatar": picture()}, {"profed_avatar_crop": "0,0,100,600"}, "invalid_crop"),
+    ({"avatar": picture()}, {"profed_avatar_crop": "0,0,100,300,600"}, "invalid_crop"),
     ({"avatar": picture(), "header": ("a.txt", b"text", "image/jpeg")}, {}, "unsupported_media_type")],
-    ids=("text", "size", "outside", "letters", "short", "second"))
+    ids=("text", "size", "outside", "letters", "short", "half a size", "another size", "second"))
 @pytest.mark.parametrize("claims", [as_alice(), bob_for_amce()])
 def test_an_unusable_picture_writes_nothing(served, fake_bus, fake_media_storage, claims, files, data, detail):
     response = served(claims, alice()).patch("/accounts/update_credentials",
@@ -238,7 +240,7 @@ def test_taking_off_without_an_account_is_not_found(served, fake_bus):
                                                    None)])
 def test_an_organization_gets_its_pictures(served, fake_bus, claims, path, person):
     with served(claims, alice()) as client:
-        response = client.patch(path, files={"header": picture()}, data={"profed_header_crop": "0,0,600"})
+        response = client.patch(path, files={"header": picture()}, data={"profed_header_crop": "0,0,600,600,300"})
         events = awaited(fake_bus, "organizations", 2)
 
     [(_, media_id, stored)] = [event for event in published(fake_bus, "media") if event[0] == "uploaded"]

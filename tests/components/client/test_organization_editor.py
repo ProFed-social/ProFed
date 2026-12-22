@@ -5,6 +5,7 @@ from functools import cache
 from urllib.parse import urlencode
 
 import httpx
+import pytest
 from bs4 import BeautifulSoup
 from fastapi import FastAPI
 from starlette.datastructures import FormData
@@ -104,12 +105,20 @@ def standard(responses=None) -> dict:
             **(responses or {})}
 
 
-def client(monkeypatch, responses: dict):
+def acting(organization: str = "o1") -> dict:
+    return {"username": "amce_", "acct": "amce_", "token": "t-amce", "acting": organization}
+
+
+def client(monkeypatch, responses: dict, session=None, saved=None):
     api = Api(responses)
 
     async def signed_in(request):
-        return {"username": "amce_", "acct": "amce_", "token": "t-amce", "acting": "o1"}
+        return session or acting()
 
+    async def save_session(request, following):
+        (saved if saved is not None else []).append(following)
+
+    monkeypatch.setattr(organization_editor, "save_session", save_session)
     monkeypatch.setattr(organization_editor, "api_client", lambda: api)
     monkeypatch.setattr(organization_editor, "environment", rendering)
     monkeypatch.setattr(errors, "environment", rendering)
@@ -479,4 +488,77 @@ def test_an_organization_switched_off_reads_back_switched_off():
 
     assert values["credit_members"] is False
     assert organization_editor.editable_from(FormData([]))["credit_members"] is False
+
+
+def kept(**pictures) -> httpx.Response:
+    return answer(200, {"id": "o1", "handle": "amce_", "profile": profile(**pictures)})
+
+
+async def with_file(app: FastAPI, **fields) -> httpx.Response:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test.local") as http:
+        return await http.post("/organizations/o1/edit",
+                               data=fields,
+                               files={"header": ("banner.png", b"data", "image/png")})
+
+
+async def test_the_editor_shows_the_pictures_of_the_organization(monkeypatch):
+    known = answer(200, details(avatar="https://example.com/m1"))
+    page = await editor(monkeypatch, {("GET", "/api/profed/organizations/o1"): known})
+
+    assert [one(page, f"[data-picture-choice={kind}]")["data-stored"] for kind in ("avatar", "header")] == [
+        "https://example.com/m1", ""]
+    assert one(page, "#organization-edit-who img")["src"] == "https://example.com/m1"
+    assert page.select('script[src="/static/picture_crop.js"]') != []
+    assert page.select("form [data-crop-dialog]") == []
+
+
+async def test_a_picture_of_the_organization_goes_to_the_server(monkeypatch):
+    app, api = client(monkeypatch,
+                      standard({("PATCH", "/api/profed/organizations/o1"): kept(header="https://example.com/m2")}))
+
+    page = BeautifulSoup((await with_file(app, display_name="AMCE", profed_header_crop="0,0,9")).text, "html.parser")
+    [request] = [kwargs for method, _, kwargs in api.calls if method == "PATCH"]
+
+    assert request["files"] == {"header": ("banner.png", b"data", "image/png")}
+    assert (request["data"]["profed_header_crop"], request["data"]["display_name"]) == ("0,0,9", "AMCE")
+    assert one(page, "[data-picture-choice=header]")["data-stored"] == "https://example.com/m2"
+
+
+@pytest.mark.parametrize("session, changed, ids", [
+    (acting(), ["https://example.com/m1"], ["organization-edit-who", "identity-button", "identity-current"]),
+    (acting("o2"), [], ["organization-edit-who"]),
+    ({"username": "alice", "acct": "alice", "token": "t"}, [], ["organization-edit-who"])],
+    ids=("acting", "acting for another", "person"))
+async def test_the_menu_follows_only_when_acting_for_this_organization(monkeypatch, session, changed, ids):
+    saved = []
+    app, api = client(monkeypatch,
+                      standard({("PATCH", "/api/profed/organizations/o1"): kept(avatar="https://example.com/m1")}),
+                      session,
+                      saved)
+
+    page = BeautifulSoup((await with_file(app)).text, "html.parser")
+
+    assert [following["avatar"] for following in saved] == changed
+    assert [element["id"] for element in page.select("[hx-swap-oob]")] == ids
+    assert all(one(element, "img")["src"] == "https://example.com/m1" for element in page.select("[hx-swap-oob]"))
+
+
+async def test_a_nameless_organization_is_shown_by_its_handle_in_the_menu(monkeypatch):
+    saved = []
+    app, api = client(monkeypatch, standard({("PATCH", "/api/profed/organizations/o1"): kept(name=None)}), saved=saved)
+
+    await with_file(app)
+
+    assert saved[0]["display_name"] == "amce_"
+
+
+async def test_a_refused_picture_of_the_organization_stays_in_the_page(monkeypatch):
+    app, api = client(monkeypatch,
+                      standard({("PATCH", "/api/profed/organizations/o1"): answer(422, {"detail": "file_too_large"})}))
+
+    page = BeautifulSoup((await with_file(app)).text, "html.parser")
+
+    assert "too large" in one(page, ".editor-actions .error").get_text()
+    assert one(page, "#editor-pictures")["hx-preserve"] == "true"
+    assert page.select("[hx-swap-oob]") == []
 

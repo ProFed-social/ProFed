@@ -1,3 +1,7 @@
+{% from "identity.html" import face %}
+{% macro organization_face(organization, swapped=false) %}
+<p class="organization-edit-who" id="organization-edit-who"{% if swapped %} hx-swap-oob="true"{% endif %}>{{ face(organization.profile.name or organization.handle, organization.handle, organization.profile.avatar) }}</p>
+{% endmacro %}
 {% macro location_entry(item, countries) %}
 <div class="editor-entry">
   <div class="editor-entry-fields">

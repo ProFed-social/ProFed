@@ -1,0 +1,38 @@
+{% macro picture_choice(kind, label, ratio, minimum, picture, limit) %}
+{% set stored = picture if picture is picture else "" %}
+<div class="picture-choice picture-{{ kind }}" data-picture-choice="{{ kind }}" data-state="{{ "stored" if stored else "empty" }}"
+     data-stored="{{ stored }}" data-ratio="{{ ratio }}" data-minimum="{{ minimum }}" data-limit="{{ limit or "" }}">
+  <div class="picture-frame">
+    <img class="picture-shown" data-picture-shown alt=""{% if stored %} src="{{ stored }}"{% endif %}>
+    <span class="picture-none">No {{ label | lower }}</span>
+  </div>
+  <div class="picture-side">
+    <span class="field-label">{{ label }}</span>
+    <div class="picture-tools">
+      <button type="button" class="editor-add" data-picture-choose aria-label="Choose {{ label | lower }}">Choose file</button>
+      <button type="button" class="editor-add picture-recrop" data-picture-recrop aria-label="Change the part of the {{ label | lower }}">Change part</button>
+      <button type="button" class="editor-remove picture-remove" data-picture-remove aria-label="Remove {{ label | lower }}">Remove</button>
+      <button type="button" class="editor-remove picture-undo" data-picture-undo aria-label="Undo the change of the {{ label | lower }}">Undo</button>
+    </div>
+    <p class="field-hint picture-news" role="status" data-picture-news></p>
+    <label class="field checkbox picture-private">
+      <input type="checkbox" name="profed_{{ kind }}_keep_private" value="true" autocomplete="off">
+      <span class="field-label">Keep GPS position and serial numbers</span>
+      <span class="field-hint">Otherwise they are taken out of the file. Copyright, author and description always stay.</span>
+    </label>
+  </div>
+  <input type="file" name="{{ kind }}" data-picture-file autocomplete="off" hidden>
+  <input type="hidden" name="profed_{{ kind }}_crop" data-picture-area autocomplete="off">
+  <input type="hidden" name="profed_remove_{{ kind }}" data-picture-removed autocomplete="off">
+  <input type="hidden" name="shown_{{ kind }}" value="{{ picture or "" }}" autocomplete="off">
+</div>
+{% endmacro %}
+
+{% macro pictures(values, limit, preserved) %}
+<fieldset class="editor-section editor-pictures" id="editor-pictures"{% if preserved %} hx-preserve="true"{% endif %}>
+  <legend>Pictures</legend>
+  <p class="field-hint">JPEG, PNG, WebP or GIF (its first image). You choose the part that is shown.</p>
+  {{ picture_choice("header", "Banner", 3, 375, values.header, limit) }}
+  {{ picture_choice("avatar", "Avatar", 1, 100, values.avatar, limit) }}
+</fieldset>
+{% endmacro %}

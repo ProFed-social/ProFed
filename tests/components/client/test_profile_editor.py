@@ -8,8 +8,12 @@ from urllib.parse import urlencode
 import httpx
 from bs4 import BeautifulSoup
 from fastapi import FastAPI
+from starlette.datastructures import FormData
 
-from profed.components.client import auth, profile_editor, templating
+from profed.components.client import auth, pictures, profile_editor, templating
+from profed.models.mastodon import placeholder_header
+
+from _fakes.uploads import uploaded
 
 
 def answer(status_code, **kwargs):
@@ -47,6 +51,7 @@ def editor(monkeypatch, responses, session):
     monkeypatch.setattr(profile_editor, "api_client", lambda: api)
     monkeypatch.setattr(auth, "api_client", lambda: api)
     monkeypatch.setattr(profile_editor, "save_session", save)
+    monkeypatch.setattr(auth, "save_session", save)
     monkeypatch.setattr(profile_editor,
                         "environment",
                         lambda: templating.build_environment(templating.standard_templates(), None))
@@ -54,6 +59,11 @@ def editor(monkeypatch, responses, session):
     app = FastAPI()
     app.include_router(profile_editor.router)
     return app, api, saved
+
+
+async def posted(app, files, **fields):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test.local") as client:
+        return await client.post("/profile/edit", data=fields, files=files)
 
 
 async def fetched(app, method, path, form=None):
@@ -160,7 +170,7 @@ async def test_the_switches_show_their_state_and_remember_it(monkeypatch):
 
     assert [soup.select(f'input[name="{switch}"]')[0].has_attr("checked")
             for switch in ("locked", "bot", "discoverable")] == [True, False, False]
-    assert value(soup, r"^shown_") == ["true", "false", "false"]
+    assert value(soup, r"^shown_(locked|bot|discoverable)$") == ["true", "false", "false"]
     assert "not act on" in soup.select("fieldset.editor-switches")[0].get_text()
 
 
@@ -205,6 +215,8 @@ async def test_a_pending_session_whose_account_appeared_is_settled(monkeypatch):
     assert saved == [{"token": "tok",
                       "username": "alice",
                       "acct": "alice",
+                      "display_name": "Alice Example",
+                      "avatar": None,
                       "posting": {"visibility": "unlisted", "language": "de"}}]
     assert "Edit profile" in soup.select("h1")[0].get_text()
 
@@ -339,7 +351,7 @@ async def test_a_saved_profile_is_shown_from_the_answer(monkeypatch):
     assert soup.select("form")[0]["id"] == "profile-editor"
     assert soup.select(".saved")[0].get_text() == "Profile saved."
     assert value(soup, r"^display_name$") == ["Alice Answered"]
-    assert saved == []
+    assert saved == [{**member(), "display_name": "Alice Answered", "avatar": None}]
 
 
 async def test_the_first_save_waits_for_the_account(monkeypatch):
@@ -428,6 +440,8 @@ async def test_a_created_account_settles_the_session_and_opens_the_profile(monke
     assert saved == [{"token": "tok",
                       "username": "alice",
                       "acct": "alice",
+                      "display_name": "Alice Example",
+                      "avatar": None,
                       "posting": {"visibility": "unlisted", "language": "de"}}]
 
 
@@ -469,4 +483,117 @@ async def test_acting_for_an_organization_saves_no_personal_profile(monkeypatch)
 
     assert (response.status_code, response.headers["hx-redirect"]) == (403, "/organizations/o1/edit")
     assert api.calls == []
+
+
+def pictured(**changes):
+    return account(**{"avatar": "https://example.com/m1", "header": placeholder_header(), **changes})
+
+
+def instance():
+    return answer(200, json={"configuration": {"media_attachments": {"image_size_limit": 5000}}})
+
+
+def choice(soup, kind):
+    [found] = soup.select(f'[data-picture-choice="{kind}"]')
+    return found
+
+
+async def test_the_editor_shows_the_pictures(monkeypatch):
+    app, api, saved = editor(monkeypatch,
+                             {"verify_credentials": answer(200, json=pictured()), "instance": instance()},
+                             member())
+
+    soup = page(await fetched(app, "GET", "/profile/edit"))
+
+    assert [(choice(soup, kind)["data-state"], choice(soup, kind)["data-stored"], choice(soup, kind)["data-limit"])
+            for kind in ("avatar", "header")] == [("stored", "https://example.com/m1", "5000"), ("empty", "", "5000")]
+    assert choice(soup, "avatar").select("img")[0]["src"] == "https://example.com/m1"
+    assert not choice(soup, "header").select("img")[0].has_attr("src")
+    assert value(soup, r"^shown_(avatar|header)$") == [placeholder_header(), "https://example.com/m1"]
+    assert not soup.select("#editor-pictures")[0].has_attr("hx-preserve")
+    assert soup.select("form#profile-editor")[0]["hx-encoding"] == "multipart/form-data"
+    assert soup.select('script[src="/static/picture_crop.js"]') != []
+
+
+async def test_the_dialog_stands_outside_the_form(monkeypatch):
+    app, api, saved = editor(monkeypatch, {"verify_credentials": answer(200, json=pictured())}, member())
+
+    soup = page(await fetched(app, "GET", "/profile/edit"))
+
+    assert len(soup.select("[data-crop-dialog]")) == len(soup.select("[data-picture-picker]")) == 1
+    assert soup.select("form [data-crop-dialog], form [data-picture-picker]") == []
+
+
+async def test_a_chosen_picture_goes_to_the_server(monkeypatch):
+    app, api, saved = editor(monkeypatch, {"update_credentials": answer(200, json=pictured())}, member())
+
+    await posted(app, {"avatar": ("me.jpg", b"data", "image/jpeg")}, display_name="Alice", profed_avatar_crop="1,2,3")
+
+    [request] = [kwargs for method, _, kwargs in api.calls if method == "PATCH"]
+    assert request["files"] == {"avatar": ("me.jpg", b"data", "image/jpeg")}
+    assert (request["data"]["display_name"], request["data"]["profed_avatar_crop"]) == ("Alice", "1,2,3")
+
+
+async def test_a_long_profile_with_a_picture_is_read(monkeypatch):
+    app, api, saved = editor(monkeypatch, {"update_credentials": answer(200, json=pictured())}, member())
+
+    response = await posted(app,
+                            {"avatar": ("me.jpg", b"data", "image/jpeg")},
+                            **{f"projects[t{index}][name]": f"Project {index}" for index in range(1500)})
+
+    assert response.status_code == 200
+    assert len(json.loads(sent(api)["profed_resume"])["projects"]) == 1500
+
+
+async def test_a_saved_picture_reaches_the_menu(monkeypatch):
+    app, api, saved = editor(monkeypatch, {"update_credentials": answer(200, json=pictured())}, member())
+
+    soup = page(await posted(app, {"avatar": ("me.jpg", b"data", "image/jpeg")}, shown_avatar=""))
+
+    assert [(element["id"], element.select("img")[0]["src"]) for element in soup.select("[hx-swap-oob]")] == [
+        ("identity-button", "https://example.com/m1"),
+        ("identity-current", "https://example.com/m1")]
+    assert "@alice" in soup.select("#identity-current")[0].get_text()
+    assert (saved[0]["avatar"], pictures.is_scaling(saved[0])) == ("https://example.com/m1", True)
+
+
+async def test_the_editor_does_not_go_back_to_the_older_picture(monkeypatch):
+    session = pictures.after_saving({**member(), "avatar": "https://example.com/m0"},
+                                    FormData([("avatar", uploaded(b"x"))]),
+                                    pictured())
+    app, api, saved = editor(monkeypatch,
+                             {"credentials": answer(200, json=pictured(avatar="https://example.com/m0"))},
+                             session)
+
+    shown = [page(await fetched(app, "GET", "/profile/edit")), page(await posted(app, None, display_name="Alice"))]
+
+    assert {str(choice(soup, "avatar")["data-stored"]) for soup in shown} == {"https://example.com/m1"}
+    assert {str(soup.select("#identity-button img")[0]["src"]) for soup in shown} == {"https://example.com/m1"}
+
+
+async def test_a_refused_picture_is_explained_and_stays_in_the_page(monkeypatch):
+    app, api, saved = editor(monkeypatch,
+                             {"update_credentials": answer(422, json={"detail": "file_too_large"})},
+                             member())
+
+    response = await posted(app,
+                            {"avatar": ("me.jpg", b"data", "image/jpeg")},
+                            shown_avatar="https://example.com/m1",
+                            note="Hello")
+    soup = page(response)
+
+    assert (response.status_code, response.text.lstrip().startswith("<form")) == (422, True)
+    assert "too large" in soup.select(".editor-actions .error")[0].get_text()
+    assert soup.select("#editor-pictures")[0]["hx-preserve"] == "true"
+    assert choice(soup, "avatar")["data-stored"] == "https://example.com/m1"
+    assert (saved, soup.select("[hx-swap-oob]")) == ([], [])
+
+
+async def test_the_first_save_may_bring_a_picture(monkeypatch):
+    app, api, saved = editor(monkeypatch, {"update_credentials": answer(202)}, pending())
+
+    await posted(app, {"avatar": ("me.jpg", b"data", "image/jpeg")}, display_name="Alice")
+
+    assert [kwargs["files"]["avatar"][1] for method, _, kwargs in api.calls if method == "PATCH"] == [b"data"]
+    assert saved == []
 

@@ -39,11 +39,14 @@ async def submitted(form) -> dict[str, Optional[Picture]]:
         return str(form.get(name, "")).strip().lower() in ("true", "1", "on", "yes")
 
     def crop(kind: str) -> Optional[Crop]:
+        def measured(left: int, top: int, width: int, *seen: int) -> Crop:
+            return Crop(left, top, width, (seen[0], seen[1]) if seen else None)
+
         def parsed(text: str) -> Optional[Crop]:
             return (None
                     if not text else
-                    Crop(*map(int, text.split(",")))
-                    if re.fullmatch(r"\d{1,6},\d{1,6},\d{1,6}", text) else
+                    measured(*map(int, text.split(",")))
+                    if re.fullmatch(r"\d{1,6}(,\d{1,6}){2}((,\d{1,6}){2})?", text) else
                     refused("invalid_crop"))
 
         return parsed(str(form.get(f"profed_{kind}_crop", "")).replace(" ", ""))

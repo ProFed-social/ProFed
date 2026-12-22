@@ -3,10 +3,12 @@
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
+import pytest
 from fastapi import FastAPI, Request
 from starlette.testclient import TestClient
 
-from profed.components.client import auth, errors
+from profed.components.client import auth, errors, pictures
 
 
 CLIENT_CFG = {"client": {"client_id": "cid",
@@ -444,6 +446,45 @@ async def test_page_context_names_an_older_session_by_its_username():
         ctx = await auth.page_context(request)
 
     assert (ctx["current_display_name"], ctx["current_avatar"], ctx["acting"]) == ("christof", None, None)
+
+
+def waiting_for_its_avatar():
+    return pictures.after_creating({"username": "alice", "token": "t", "avatar": "https://example.com/m1"},
+                                   {"avatar": "https://example.com/m1"})
+
+
+async def context_of(session, status_code, avatar):
+    request = MagicMock()
+    request.cookies = {"session": "sid1"}
+    request.url.path = "/"
+    request.url.query = ""
+    kv = MagicMock(set=AsyncMock())
+    api = MagicMock(get=AsyncMock(return_value=httpx.Response(status_code, json={"avatar": avatar})))
+
+    with (patch("profed.components.client.auth.key_value_store", return_value=kv),
+          patch("profed.components.client.auth.api_client", return_value=api),
+          patch("profed.components.client.auth.config", return_value={"client": {"session_ttl": 60}})):
+        return ((await auth.page_context(request, session))["current_avatar"],
+                kv.set.await_args_list,
+                api.get.await_count)
+
+
+async def test_page_context_takes_the_scaled_avatar_once_it_is_there():
+    avatar, saved, asked = await context_of(waiting_for_its_avatar(), 200, "https://example.com/m1_large")
+
+    assert (avatar, asked) == ("https://example.com/m1_large", 1)
+    assert [call.args[1]["avatar"] for call in saved] == ["https://example.com/m1_large"]
+    assert not pictures.is_scaling(saved[0].args[1])
+
+
+@pytest.mark.parametrize("status_code, stated", [(200, "https://example.com/m1"),
+                                                 (503, "https://example.com/m1_large")])
+async def test_page_context_keeps_the_original_until_then(status_code, stated):
+    assert await context_of(waiting_for_its_avatar(), status_code, stated) == ("https://example.com/m1", [], 1)
+
+
+async def test_page_context_does_not_ask_without_a_reason():
+    assert await context_of({"username": "alice", "token": "t", "avatar": "a"}, 200, "b") == ("a", [], 0)
 
 
 async def test_page_context_reports_logged_in_username():

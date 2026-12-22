@@ -66,6 +66,33 @@ def test_a_choice_outside_the_picture_is_refused(crop):
         prepared(encoded(halves()), ratio=1, crop=crop)
 
 
+@needs_exiftool()
+@pytest.mark.parametrize("crop, color", [(Crop(0, 300, 300, (300, 600)), "blue"),
+                                         (Crop(300, 0, 300, (600, 300)), "blue"),
+                                         (Crop(0, 0, 300, (600, 300)), "red")])
+def test_the_part_is_taken_from_the_picture_as_it_was_seen(crop, color):
+    result = prepared(tagged(encoded(halves()), "-n", "-Orientation=6"), ratio=1, crop=crop)
+
+    assert opened(result.data).size == (300, 300)
+    assert {looks(result.data, (5, 5)), looks(result.data, (294, 294))} == {color}
+    assert tag(result.data, "Orientation") == ""
+
+
+@needs_exiftool()
+def test_a_whole_picture_that_was_seen_unturned_loses_its_orientation():
+    turned = tagged(encoded(halves(600, 200), "WEBP"), "-n", "-Orientation=6", "-Artist=Ann")
+    result = prepared(turned, ratio=3, crop=Crop(0, 0, 600, (600, 200)), keep_private=True)
+
+    assert (opened(result.data).size, tag(result.data, "Orientation"), tag(result.data, "Artist")) == ((600, 200),
+                                                                                                       "",
+                                                                                                       "Ann")
+
+
+def test_a_part_of_another_picture_is_refused():
+    with pytest.raises(Unusable, match="invalid_crop"):
+        prepared(encoded(halves()), ratio=1, crop=Crop(0, 0, 100, (600, 301)))
+
+
 def test_a_banner_may_miss_the_edge_by_rounding():
     assert opened(prepared(encoded(halves(500, 166)), ratio=3, crop=Crop(0, 0, 500)).data).size == (500, 166)
 
