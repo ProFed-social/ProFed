@@ -4,7 +4,7 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from typing import Optional
+from typing import Callable, Optional
 
 from profed.core.message_bus import message_bus, CatchUp
 from profed.models import UserProfile
@@ -30,19 +30,14 @@ def _apply_profile_edited(state, username, validated):
             state["value"][key] = value
 
 
-def _apply_avatar_changed(state, username, validated):
-    if validated:
-        state["value"]["avatar"] = validated
-    else:
-        state["value"].pop("avatar", None)
+def image_changed(kind: str) -> Callable[[dict, str, dict], None]:
+    def applied(state: dict, username: str, validated: dict) -> None:
+        if validated:
+            state["value"][kind] = validated
+        else:
+            state["value"].pop(kind, None)
 
-
-def _apply_header_changed(state, username, validated):
-    url = validated.get("url")
-    if url:
-        state["value"]["header_url"] = url
-    else:
-        state["value"].pop("header_url", None)
+    return applied
 
 
 def _apply_cv_changed(state, username, validated):
@@ -65,13 +60,10 @@ def _apply_event(state, username, event_type, validated):
     {"created": _apply_created,
      "deleted": _apply_deleted,
      "profile_edited": _apply_profile_edited,
-     "avatar_changed": _apply_avatar_changed,
-     "header_changed": _apply_header_changed,
+     "avatar_changed": image_changed("avatar"),
+     "header_changed": image_changed("header"),
      "cv_changed": _apply_cv_changed,
-     "keys_generated": _apply_keys_generated}.get(event_type,
-                                                  lambda s, u, v: None)(state,
-                                                                        username,
-                                                                        validated)
+     "keys_generated": _apply_keys_generated}.get(event_type, lambda s, u, v: None)(state, username, validated)
 
 
 @asynccontextmanager

@@ -1,440 +1,175 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import pytest
 from datetime import datetime, timezone
+from typing import Optional
+
+import pytest
+
 from profed.components.profile_importer import state_reader
-from profed.models import MediaReference
+from profed.models import MediaReference, UserProfile
 
 
-TS = datetime(2026, 1, 1, tzinfo=timezone.utc)
+def message(seq: int, event_type: str, object_id: str, payload: dict):
+    return (seq, event_type, object_id, datetime(2026, 1, 1, tzinfo=timezone.utc), payload)
 
 
-def _users(fake_bus):
-    return fake_bus.topic("users")
+def after(fake_bus, *events: tuple[str, dict], username: str = "alice") -> None:
+    fake_bus.topic("users").messages = [message(seq, event_type, username, payload)
+                                        for seq, (event_type, payload) in enumerate(events, start=6)]
 
 
-def _msg(seq: int, event_type: str, object_id: str, payload: dict):
-    return (seq, event_type, object_id, TS, payload)
+async def state() -> Optional[UserProfile]:
+    async with state_reader.reading_state("alice") as (get_state, caught_up):
+        await caught_up.wait()
+
+        return get_state()
+
+
+async def known_state() -> UserProfile:
+    profile = await state()
+    assert profile is not None
+    return profile
 
 
 @pytest.mark.asyncio
 async def test_no_state_returns_none(fake_bus):
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        assert get_state() is None
+    assert await state() is None
 
 
 @pytest.mark.asyncio
 async def test_created_event_sets_state(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"})]
+    after(fake_bus, ("created", {"name": "Alice"}))
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
+    profile = await known_state()
 
-        profile = get_state()
-    assert profile is not None
-    assert profile.username == "alice"
-    assert profile.name == "Alice"
+    assert (profile.username, profile.name) == ("alice", "Alice")
 
 
 @pytest.mark.asyncio
 async def test_profile_edited_merges_into_state(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice", "summary": "X"}),
-                                 _msg(2, "profile_edited", "alice", {"name": "Alice Updated"})]
+    after(fake_bus, ("created", {"name": "Alice", "summary": "X"}), ("profile_edited", {"name": "Alice Updated"}))
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
+    profile = await known_state()
 
-        profile = get_state()
-    assert profile.name == "Alice Updated"
-    assert profile.summary == "X"
+    assert (profile.name, profile.summary) == ("Alice Updated", "X")
 
 
 @pytest.mark.asyncio
 async def test_profile_edited_with_null_clears_field(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice", "summary": "X"}),
-                                 _msg(2, "profile_edited", "alice", {"summary": None})]
+    after(fake_bus, ("created", {"name": "Alice", "summary": "X"}), ("profile_edited", {"summary": None}))
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
+    profile = await known_state()
 
-        profile = get_state()
-    assert profile.name == "Alice"
-    assert profile.summary is None
+    assert (profile.name, profile.summary) == ("Alice", None)
 
 
 @pytest.mark.asyncio
-async def test_avatar_changed_sets_reference(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"}),
-                                 _msg(2,
-                                      "avatar_changed",
-                                      "alice",
-                                      {"media_id": "m1", "variants": ["large", "small"]})]
+@pytest.mark.parametrize("kind", ("avatar", "header"))
+@pytest.mark.parametrize("before", ({}, {"media_id": "m0", "variants": ["old"]}), ids=("none", "another"))
+async def test_a_changed_picture_sets_its_reference(fake_bus, kind, before):
+    after(fake_bus,
+          ("created", {"name": "Alice", **({kind: before} if before else {})}),
+          (f"{kind}_changed", {"media_id": "m1", "variants": ["large", "small"]}))
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
+    profile = await known_state()
 
-        profile = get_state()
-    assert profile.avatar == MediaReference(media_id="m1", variants={"large", "small"})
+    assert getattr(profile, kind) == MediaReference(media_id="m1", variants={"large", "small"})
 
 
 @pytest.mark.asyncio
-async def test_avatar_changed_empty_clears_avatar(fake_bus):
-    _users(fake_bus).messages = [_msg(1,
-                                      "created",
-                                      "alice",
-                                      {"name": "Alice",
-                                       "avatar": {"media_id": "m1", "variants": ["large"]}}),
-                                 _msg(2, "avatar_changed", "alice", {})]
+@pytest.mark.parametrize("kind, other", (("avatar", "header"), ("header", "avatar")))
+async def test_an_empty_change_clears_only_that_picture(fake_bus, kind, other):
+    after(fake_bus,
+          ("created", {"name": "Alice", "avatar": {"media_id": "m1"}, "header": {"media_id": "m1"}}),
+          (f"{kind}_changed", {}))
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
+    profile = await known_state()
 
-        profile = get_state()
-    assert profile.avatar is None
+    assert (getattr(profile, kind), getattr(profile, other)) == (None, MediaReference(media_id="m1"))
 
 
 @pytest.mark.asyncio
-async def test_avatar_changed_without_created_is_ignored(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "avatar_changed", "alice", {})]
+@pytest.mark.parametrize("kind", ("avatar", "header"))
+async def test_a_changed_picture_without_created_is_ignored(fake_bus, kind):
+    after(fake_bus, (f"{kind}_changed", {}))
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        assert get_state() is None
+    assert await state() is None
 
 
 @pytest.mark.asyncio
 async def test_cv_changed_sets_and_clears_resume(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"}),
-                                 _msg(2, "cv_changed", "alice", {"resume": {"experience": []}}),
-                                 _msg(3, "cv_changed", "alice", {})]
+    after(fake_bus, ("created", {"name": "Alice"}), ("cv_changed", {"resume": {"experience": []}}), ("cv_changed", {}))
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.resume is None
+    assert (await known_state()).resume is None
 
 
 @pytest.mark.asyncio
 async def test_keys_generated_sets_keys(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"}),
-                                 _msg(2,
-                                      "keys_generated",
-                                      "alice",
-                                      {"public_key_pem": "PUB", "private_key_pem": "PRIV"})]
+    after(fake_bus,
+          ("created", {"name": "Alice"}),
+          ("keys_generated", {"public_key_pem": "PUB", "private_key_pem": "PRIV"}))
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
+    profile = await known_state()
 
-        profile = get_state()
-    assert profile.public_key_pem == "PUB"
-    assert profile.private_key_pem == "PRIV"
+    assert (profile.public_key_pem, profile.private_key_pem) == ("PUB", "PRIV")
 
 
 @pytest.mark.asyncio
 async def test_deleted_event_clears_state(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"}),
-                                 _msg(2, "deleted", "alice", {})]
+    after(fake_bus, ("created", {"name": "Alice"}), ("deleted", {}))
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile is None
+    assert await state() is None
 
 
 @pytest.mark.asyncio
 async def test_events_for_other_users_are_ignored(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "bob", {"name": "Bob"})]
+    after(fake_bus, ("created", {"name": "Bob"}), username="bob")
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile is None
+    assert await state() is None
 
 
 @pytest.mark.asyncio
 async def test_malformed_event_is_ignored(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"}),
-                                 _msg(2, "profile_edited", "alice", {"name": 42}),
-                                 _msg(3, "profile_edited", "alice", {"name": "Alice Still"})]
+    after(fake_bus,
+          ("created", {"name": "Alice"}),
+          ("profile_edited", {"name": 42}),
+          ("profile_edited", {"name": "Alice Still"}))
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.name == "Alice Still"
+    assert (await known_state()).name == "Alice Still"
 
 
 @pytest.mark.asyncio
 async def test_snapshot_state_is_applied(fake_bus):
-    _users(fake_bus).snapshots = [(5, [{"username": "alice",
-                                        "name": "Alice From Snapshot"}])]
+    fake_bus.topic("users").snapshots = [(5, [{"username": "alice", "name": "Alice From Snapshot"}])]
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.name == "Alice From Snapshot"
+    assert (await known_state()).name == "Alice From Snapshot"
 
 
 @pytest.mark.asyncio
 async def test_events_after_snapshot_override_snapshot(fake_bus):
-    _users(fake_bus).snapshots = [(5, [{"username": "alice",
-                                        "name": "Alice From Snapshot"}])]
-    _users(fake_bus).messages  = [_msg(6,
-                                       "profile_edited",
-                                       "alice",
-                                       {"name": "Alice Updated"})]
+    fake_bus.topic("users").snapshots = [(5, [{"username": "alice", "name": "Alice From Snapshot"}])]
+    after(fake_bus, ("profile_edited", {"name": "Alice Updated"}))
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.name == "Alice Updated"
+    assert (await known_state()).name == "Alice Updated"
 
 
 @pytest.mark.asyncio
 async def test_snapshot_for_other_user_is_ignored(fake_bus):
-    _users(fake_bus).snapshots = [(5, [{"username": "bob", "name": "Bob"}])]
+    fake_bus.topic("users").snapshots = [(5, [{"username": "bob", "name": "Bob"}])]
 
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile is None
+    assert await state() is None
 
 
 @pytest.mark.asyncio
 async def test_get_state_is_usable_after_context_exit(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"})]
+    after(fake_bus, ("created", {"name": "Alice"}))
 
     async with state_reader.reading_state("alice") as (get_state, caught_up):
         await caught_up.wait()
 
-    assert get_state().name == "Alice"# Copyright (C) 2026 Christof Donat
-# SPDX-License-Identifier: AGPL-3.0-or-later
+    profile = get_state()
 
-import pytest
-from datetime import datetime, timezone
-from profed.components.profile_importer import state_reader
-from profed.models import MediaReference
-
-
-TS = datetime(2026, 1, 1, tzinfo=timezone.utc)
-
-
-def _users(fake_bus):
-    return fake_bus.topic("users")
-
-
-def _msg(seq: int, event_type: str, object_id: str, payload: dict):
-    return (seq, event_type, object_id, TS, payload)
-
-
-@pytest.mark.asyncio
-async def test_no_state_returns_none(fake_bus):
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        assert get_state() is None
-
-
-@pytest.mark.asyncio
-async def test_created_event_sets_state(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
     assert profile is not None
-    assert profile.username == "alice"
     assert profile.name == "Alice"
-
-
-@pytest.mark.asyncio
-async def test_profile_edited_merges_into_state(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice", "summary": "X"}),
-                                 _msg(2, "profile_edited", "alice", {"name": "Alice Updated"})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.name == "Alice Updated"
-    assert profile.summary == "X"
-
-
-@pytest.mark.asyncio
-async def test_profile_edited_with_null_clears_field(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice", "summary": "X"}),
-                                 _msg(2, "profile_edited", "alice", {"summary": None})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.name == "Alice"
-    assert profile.summary is None
-
-
-@pytest.mark.asyncio
-async def test_avatar_changed_sets_reference(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"}),
-                                 _msg(2,
-                                      "avatar_changed",
-                                      "alice",
-                                      {"media_id": "m1", "variants": ["large", "small"]})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.avatar == MediaReference(media_id="m1", variants={"large", "small"})
-
-
-@pytest.mark.asyncio
-async def test_avatar_changed_empty_clears_avatar(fake_bus):
-    _users(fake_bus).messages = [_msg(1,
-                                      "created",
-                                      "alice",
-                                      {"name": "Alice",
-                                       "avatar": {"media_id": "m1", "variants": ["large"]}}),
-                                 _msg(2, "avatar_changed", "alice", {})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.avatar is None
-
-
-@pytest.mark.asyncio
-async def test_avatar_changed_without_created_is_ignored(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "avatar_changed", "alice", {})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        assert get_state() is None
-
-
-@pytest.mark.asyncio
-async def test_cv_changed_sets_and_clears_resume(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"}),
-                                 _msg(2, "cv_changed", "alice", {"resume": {"experience": []}}),
-                                 _msg(3, "cv_changed", "alice", {})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.resume is None
-
-
-@pytest.mark.asyncio
-async def test_keys_generated_sets_keys(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"}),
-                                 _msg(2,
-                                      "keys_generated",
-                                      "alice",
-                                      {"public_key_pem": "PUB", "private_key_pem": "PRIV"})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.public_key_pem == "PUB"
-    assert profile.private_key_pem == "PRIV"
-
-
-@pytest.mark.asyncio
-async def test_deleted_event_clears_state(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"}),
-                                 _msg(2, "deleted", "alice", {})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile is None
-
-
-@pytest.mark.asyncio
-async def test_events_for_other_users_are_ignored(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "bob", {"name": "Bob"})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile is None
-
-
-@pytest.mark.asyncio
-async def test_malformed_event_is_ignored(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"}),
-                                 _msg(2, "profile_edited", "alice", {"name": 42}),
-                                 _msg(3, "profile_edited", "alice", {"name": "Alice Still"})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.name == "Alice Still"
-
-
-@pytest.mark.asyncio
-async def test_snapshot_state_is_applied(fake_bus):
-    _users(fake_bus).snapshots = [(5, [{"username": "alice",
-                                        "name": "Alice From Snapshot"}])]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.name == "Alice From Snapshot"
-
-
-@pytest.mark.asyncio
-async def test_events_after_snapshot_override_snapshot(fake_bus):
-    _users(fake_bus).snapshots = [(5, [{"username": "alice",
-                                        "name": "Alice From Snapshot"}])]
-    _users(fake_bus).messages  = [_msg(6,
-                                       "profile_edited",
-                                       "alice",
-                                       {"name": "Alice Updated"})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile.name == "Alice Updated"
-
-
-@pytest.mark.asyncio
-async def test_snapshot_for_other_user_is_ignored(fake_bus):
-    _users(fake_bus).snapshots = [(5, [{"username": "bob", "name": "Bob"}])]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-        profile = get_state()
-    assert profile is None
-
-
-@pytest.mark.asyncio
-async def test_get_state_is_usable_after_context_exit(fake_bus):
-    _users(fake_bus).messages = [_msg(1, "created", "alice", {"name": "Alice"})]
-
-    async with state_reader.reading_state("alice") as (get_state, caught_up):
-        await caught_up.wait()
-
-    assert get_state().name == "Alice"
 
