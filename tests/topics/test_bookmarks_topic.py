@@ -81,3 +81,10 @@ async def test_removing_publishes_the_same_subject(fake_bus):
 
     assert fake_bus.topic("bookmarks").published[0]["object_id"] == bookmark_id(ALICE, NOTE)
 
+
+@pytest.mark.asyncio
+async def test_a_bookmark_set_for_an_organization_names_the_person(fake_bus):
+    await publish_bookmark("added", ALICE, NOTE, person="bob")
+
+    assert fake_bus.topic("bookmarks").published[0]["payload"] == {**MARK, "person": "bob"}
+

@@ -66,6 +66,7 @@ class MediaObject(BaseModel):
     content_type: str
     size: StrictInt
     uploader: str | None = None
+    person: str | None = None
     source_url: str | None = None
     content_hash: str | None = None
     last_modified: str | None = None

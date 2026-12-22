@@ -8,7 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 
 from profed.components.api.c2s.profed.organizations.editing import mastodon_keys, revised, validated
-from profed.components.api.c2s.shared.auth import current_user, current_user_optional, refused
+from profed.components.api.c2s.shared.activities import publish_activity, publish_raw_activity
+from profed.components.api.c2s.shared.auth import (acting_url,
+                                                   claimed_username,
+                                                   current_user,
+                                                   current_user_optional,
+                                                   recorded_person,
+                                                   refused)
 from profed.components.api.c2s.shared.follows.storage import storage as follows_storage
 from profed.components.api.c2s.shared.known_accounts.service import (lookup_by_id,
                                                                      lookup_by_acct,
@@ -26,10 +32,10 @@ from profed.components.api.http import MastodonJSONResponse, not_found_if_none
 from profed.core.message_bus import message_bus
 from profed.identity import actor_url_from_username, acct_from_username, domain as instance_domain
 from profed.languages import is_supported
-from profed.models.activity_pub import AcceptActivity, RejectActivity
+from profed.models.activity_pub import AcceptActivity, Activity, RejectActivity
 from profed.models.mastodon import Relationship, Account
 from profed.sanitize import skip_source
-from profed.topics.preferences_topic import PRIVACY_VALUES
+from profed.topics.preferences_topic import privacy_values
 
 
 router = APIRouter()
@@ -101,30 +107,29 @@ async def _with_counts(account: Account) -> Account:
                                       await (await follows_storage()).count_following(account.acct)})
 
 
+async def publish_follower_edge(event_type: str, edge: str, claims: dict, **details: str) -> None:
+    async with message_bus().topic("followers").publish() as publish:
+        await publish(event_type=event_type, object_id=edge, payload={**details, **recorded_person(claims)})
+
+
 @router.post("/accounts/{account_id}/follow")
 async def follow(account_id: str, claims: Annotated[dict, Depends(current_user)]):
-    username = claims.get("preferred_username") or claims.get("sub")
-    if not username:
-        raise HTTPException(status_code=401, detail="invalid_token")
+    async def requested(actor_url: str, account: Account, follow_id: str) -> dict:
+        await publish_raw_activity("Follow",
+                                   follow_id,
+                                   claims,
+                                   {"actor": actor_url, "object": account.uri or account.url})
+        await publish_follower_edge("requested",
+                                    f"{actor_url}|{account.uri or account.url}",
+                                    claims,
+                                    follow_activity_id=follow_id)
+        return {"id": account.id, "following": False, "requested": True}
 
-    account = not_found_if_none(await _resolve_account(account_id, {}), "account_not_found")
+    async def towards(actor_url: str, account: Account) -> dict:
+        return await requested(actor_url, account, f"{actor_url}#follows/{uuid.uuid4()}")
 
-    actor_url = account.uri or account.url
-    follow_id = f"{actor_url_from_username(username)}#follows/{uuid.uuid4()}"
-
-    async with message_bus().topic("raw_activities").publish() as publish:
-        await publish(event_type="Follow",
-                      object_id=follow_id,
-                      payload={"username": username,
-                               "activity": {"actor": actor_url_from_username(username),
-                                            "object": actor_url}})
-
-    async with message_bus().topic("followers").publish() as publish:
-        await publish(event_type="requested",
-                      object_id=f"{actor_url_from_username(username)}|{actor_url}",
-                      payload={"follow_activity_id": follow_id})
-
-    return {"id": account.id, "following": False, "requested": True}
+    return await towards(acting_url(claims),
+                         not_found_if_none(await _resolve_account(account_id, {}), "account_not_found"))
 
 
 @router.get("/accounts/familiar_followers")
@@ -163,32 +168,29 @@ async def account_statuses(account_id: str,
 
 @router.post("/accounts/{account_id}/unfollow")
 async def unfollow(account_id: str, claims: Annotated[dict, Depends(current_user)]):
-    username = claims.get("preferred_username") or claims.get("sub")
-    if not username:
-        raise HTTPException(status_code=401, detail="invalid_token")
+    async def undone(actor_url: str, target_url: str, follow_id: str) -> None:
+        await publish_raw_activity("Undo",
+                                   f"{actor_url}#unfollows/{uuid.uuid4()}",
+                                   claims,
+                                   {"actor": actor_url,
+                                    "object": {"id": follow_id,
+                                               "type": "Follow",
+                                               "actor": actor_url,
+                                               "object": target_url}})
+        await publish_follower_edge("deleted", f"{actor_url}|{target_url}", claims)
 
-    account = not_found_if_none(await _resolve_account(account_id, {}), "account_not_found")
+    async def followed_id(actor_url: str, account: Account) -> str:
+        async def stored() -> Optional[dict]:
+            return await (await follows_storage()).get(acct_from_username(claimed_username(claims)), account.acct)
 
-    edge = await (await follows_storage()).get(acct_from_username(username), account.acct)
-    follow_id = ((edge or {}).get("follow_activity_id") or f"{actor_url_from_username(username)}#follows/{account.id}")
-    actor_url = actor_url_from_username(username)
-    target_url = account.uri or account.url
-    undo_id = f"{actor_url}#unfollows/{uuid.uuid4()}"
+        return (await stored() or {}).get("follow_activity_id") or f"{actor_url}#follows/{account.id}"
 
-    async with message_bus().topic("raw_activities").publish() as publish:
-        await publish(event_type="Undo",
-                      object_id=undo_id,
-                      payload={"username": username,
-                               "activity": {"actor": actor_url,
-                                            "object": {"id": follow_id,
-                                                       "type": "Follow",
-                                                       "actor": actor_url,
-                                                       "object": target_url}}})
+    async def stopped(actor_url: str, account: Account) -> dict:
+        await undone(actor_url, account.uri or account.url, await followed_id(actor_url, account))
+        return {"id": account.id, "following": False, "requested": False}
 
-    async with message_bus().topic("followers").publish() as publish:
-        await publish(event_type="deleted", object_id=f"{actor_url_from_username(username)}|{target_url}", payload={})
-
-    return {"id": account.id, "following": False, "requested": False}
+    return await stopped(acting_url(claims),
+                         not_found_if_none(await _resolve_account(account_id, {}), "account_not_found"))
 
 
 async def detailed(account: Optional[Account]):
@@ -268,48 +270,46 @@ async def get_follow_requests(claims: Annotated[dict, Depends(current_user)],
             if account is not None]
 
 
-async def _federate_follow_response(username: str, requester: Account, edge: dict | None, decision: str) -> None:
-    if requester.acct.endswith("@" + instance_domain()):
-        return
+async def decided_follow_request(account_id: str, claims: dict, decision: str) -> Relationship:
+    def response(actor_url: str, requester_url: str, follow_id: str) -> Activity:
+        def answered(kind: type[AcceptActivity] | type[RejectActivity]) -> Activity:
+            return kind(id=f"{follow_id}#{decision}/",
+                        actor=actor_url,
+                        object={"id": follow_id, "type": "Follow", "actor": requester_url, "object": actor_url})
 
-    requester_url = requester.uri or requester.url
-    follow_id = (edge or {}).get("follow_activity_id") or f"{requester_url}#follows/unknown"
-    follow = {"id": follow_id, "type": "Follow", "actor": requester_url, "object": actor_url_from_username(username)}
-    activity = AcceptActivity if decision == "accepted" else RejectActivity
-    response = activity(id=f"{follow_id}#{decision}/", actor=actor_url_from_username(username), object=follow)
+        return answered(AcceptActivity if decision == "accepted" else RejectActivity)
 
-    async with message_bus().topic("raw_activities").publish() as publish:
-        await publish(event_type=response.type,
-                      object_id=response.id,
-                      payload={"username": username,
-                               "activity": response.as_event_payload()})
+    async def federated(actor_url: str, requester: Account, edge: Optional[dict]) -> None:
+        if not requester.acct.endswith("@" + instance_domain()):
+            await publish_activity(claims,
+                                   response(actor_url,
+                                            requester.uri or requester.url,
+                                            (edge or {}).get("follow_activity_id") or
+                                            f"{requester.uri or requester.url}#follows/unknown"))
 
+    async def answered_to(actor_url: str, requester: Account, edge: Optional[dict]) -> Relationship:
+        await publish_follower_edge(decision, f"{requester.url}|{actor_url}", claims)
+        await federated(actor_url, requester, edge)
+        return Relationship(id=account_id, followed_by=decision == "accepted")
 
-async def _resolve_follow_request(account_id: str, claims: dict, decision: str) -> Relationship:
-    username = claims.get("preferred_username") or claims.get("sub")
-    if not username:
-        raise HTTPException(status_code=401, detail="invalid_token")
+    async def asked_by(actor_url: str, requester: Account) -> Relationship:
+        return await answered_to(actor_url,
+                                 requester,
+                                 await (await follows_storage()).get(requester.acct,
+                                                                     acct_from_username(claimed_username(claims))))
 
-    requester = not_found_if_none(await lookup_by_id(int(account_id), {}), "account_not_found")
-
-    edge = await (await follows_storage()).get(requester.acct, acct_from_username(username))
-
-    async with message_bus().topic("followers").publish() as publish:
-        await publish(event_type=decision, object_id=f"{requester.url}|{actor_url_from_username(username)}", payload={})
-
-    await _federate_follow_response(username, requester, edge, decision)
-
-    return Relationship(id=account_id, followed_by=decision == "accepted")
+    return await asked_by(acting_url(claims),
+                          not_found_if_none(await lookup_by_id(int(account_id), {}), "account_not_found"))
 
 
 @router.post("/follow_requests/{account_id}/authorize")
 async def authorize_follow_request(account_id: str, claims: Annotated[dict, Depends(current_user)]):
-    return await _resolve_follow_request(account_id, claims, "accepted")
+    return await decided_follow_request(account_id, claims, "accepted")
 
 
 @router.post("/follow_requests/{account_id}/reject")
 async def reject_follow_request(account_id: str, claims: Annotated[dict, Depends(current_user)]):
-    return await _resolve_follow_request(account_id, claims, "rejected")
+    return await decided_follow_request(account_id, claims, "rejected")
 
 
 @router.get("/preferences")
@@ -328,7 +328,7 @@ def preferences_delta(form) -> dict:
         raise HTTPException(status_code=422, detail=detail)
 
     def privacy(value: str) -> str:
-        return value if value in PRIVACY_VALUES else refused("invalid_privacy")
+        return value if value in privacy_values() else refused("invalid_privacy")
 
     def language(value: str) -> str:
         return value if is_supported(value) else refused("invalid_language")
@@ -340,10 +340,10 @@ def preferences_delta(form) -> dict:
             **({"language": language(form["source[language]"])} if form.get("source[language]") else {})}
 
 
-async def kept_preferences(username: str, preferences: dict) -> None:
+async def kept_preferences(username: str, preferences: dict, **recorded: str) -> None:
     if preferences:
         async with message_bus().topic("preferences").publish() as publish:
-            await publish(event_type="updated", object_id=username, payload=preferences)
+            await publish(event_type="updated", object_id=username, payload={**preferences, **recorded})
 
 
 def organization_keys() -> tuple[str, ...]:
@@ -358,7 +358,7 @@ async def organizational_credentials(form, claims: dict):
     row = await (await organizations_storage.storage()).organization(claims["organization"])
 
     await revised(row if row is not None else refused(), claims["person"], validated(form, mastodon_keys()))
-    await kept_preferences(handle, preferences)
+    await kept_preferences(handle, preferences, **recorded_person(claims))
 
     return Response(status_code=202) if account is None else profile.answered(account, edited, preferences)
 

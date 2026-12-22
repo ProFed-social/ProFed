@@ -1,8 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.topics.media_topic import (validate_media_event,
-                                       validate_media_snapshot_item)
+from profed.topics.media_topic import (validate_media_event, validate_media_snapshot_item)
 
 
 UPLOADED = {"url": "https://example.com/media/ab/abc123",
@@ -78,10 +77,8 @@ def test_snapshot_item_without_file_id_returns_none():
     assert validate_media_snapshot_item({"url": "x"}) is None
 
 
-
 def test_uploaded_c2s_shape_with_metadata_passes():
-    c2s = {**UPLOADED,
-           "metadata": {"kind": "image", "width": 1200, "height": 800}}
+    c2s = {**UPLOADED, "metadata": {"kind": "image", "width": 1200, "height": 800}}
 
     result = validate_media_event("uploaded", c2s)
 
@@ -93,4 +90,12 @@ def test_uploaded_c2s_shape_with_metadata_passes():
 def test_uploaded_rejects_unknown_extra_fields():
     bad = {**UPLOADED, "preview_url": "https://example.com/media/ab/abc123_small"}
     assert validate_media_event("uploaded", bad) is None
+
+
+def test_an_upload_for_an_organization_keeps_the_person():
+    assert validate_media_event("uploaded", {**UPLOADED, "person": "alice"}) == {**UPLOADED, "person": "alice"}
+
+
+def test_an_upload_names_its_person_by_name():
+    assert validate_media_event("uploaded", {**UPLOADED, "person": 7}) is None
 

@@ -22,9 +22,7 @@ class FakeStore:
     async def upsert(self, username, privacy, sensitive, language):
         if language is not None and language not in self.known:
             raise ForeignKeyViolationError("unknown language")
-        row = self.rows.setdefault(username, {"privacy": "public",
-                                             "sensitive": False,
-                                             "language": "en"})
+        row = self.rows.setdefault(username, {"privacy": "public", "sensitive": False, "language": "en"})
         if privacy is not None:
             row["privacy"] = privacy
         if sensitive is not None:
@@ -56,9 +54,7 @@ async def test_updated_sets_fields(fake_bus, fake_store):
 
     await projection.rebuild()
 
-    assert fake_store.rows["alice"] == {"privacy": "private",
-                                        "sensitive": True,
-                                        "language": "de"}
+    assert fake_store.rows["alice"] == {"privacy": "private", "sensitive": True, "language": "de"}
 
 
 @pytest.mark.asyncio
@@ -82,4 +78,13 @@ async def test_snapshot_item_is_applied(fake_bus, fake_store):
 
     assert fake_store.rows["alice"]["privacy"] == "unlisted"
     assert fake_store.rows["alice"]["language"] == "fr"
+
+
+@pytest.mark.asyncio
+async def test_preferences_set_for_an_organization_apply_without_the_person(fake_bus, fake_store):
+    fake_bus.topic("preferences").messages = [_msg(1, "updated", "amce_", {"privacy": "unlisted", "person": "alice"})]
+
+    await projection.rebuild()
+
+    assert fake_store.rows["amce_"] == {"privacy": "unlisted", "sensitive": False, "language": "en"}
 

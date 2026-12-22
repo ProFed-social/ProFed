@@ -2,13 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import logging
+from typing import Optional
 
 from profed.core.config import config as app_config
 from profed.core.persistence.base_storage import BaseStorage, init_pool
 from profed.languages import supported, is_supported
-from profed.topics.preferences_topic import PRIVACY_VALUES
+from profed.topics.preferences_topic import privacy_values
 
 logger = logging.getLogger(__name__)
+
 
 class _Storage(BaseStorage):
     DEFAULT_PRIVACY = "public"
@@ -96,29 +98,36 @@ class _Storage(BaseStorage):
 _instance: _Storage | None = None
 
 
-def _configured_defaults():
-    prefs = app_config().get("preferences", {})
+def configured_defaults() -> tuple[Optional[str], Optional[bool], Optional[str]]:
+    def configured(key: str):
+        return app_config().get("preferences", {}).get(key)
 
-    privacy = prefs.get("default_privacy")
-    if privacy is not None and privacy not in PRIVACY_VALUES:
-        logger.warning("Configured default privacy %r is invalid", privacy)
-        privacy = None
+    def rejected(message: str, value) -> None:
+        logger.warning(message, value)
 
-    sensitive = prefs.get("default_sensitive")
-    if sensitive is not None and not isinstance(sensitive, bool):
-        sensitive = str(sensitive).lower() in ("true", "1", "yes", "on")
+    def privacy(value) -> Optional[str]:
+        return (rejected("Configured default privacy %r is invalid", value)
+                if value is not None and value not in privacy_values() else
+                value)
 
-    language = prefs.get("default_language")
-    if language is not None and not is_supported(language):
-        logger.warning("Configured default language %r is not supported", language)
-        language = None
+    def sensitive(value) -> Optional[bool]:
+        return (str(value).lower() in ("true", "1", "yes", "on")
+                if value is not None and not isinstance(value, bool) else
+                value)
 
-    return privacy, sensitive, language
+    def language(value) -> Optional[str]:
+        return (rejected("Configured default language %r is not supported", value)
+                if value is not None and not is_supported(value) else
+                value)
+
+    return (privacy(configured("default_privacy")),
+            sensitive(configured("default_sensitive")),
+            language(configured("default_language")))
 
 
 async def init(config: dict) -> None:
     global _instance
-    _instance = _Storage(await init_pool(config), *_configured_defaults())
+    _instance = _Storage(await init_pool(config), *configured_defaults())
 
 
 async def storage() -> _Storage:

@@ -1466,3 +1466,123 @@ def test_the_note_declares_the_sensitive_term_in_its_context(client, fake_bus):
 
     assert terms["sensitive"] == "https://www.w3.org/ns/activitystreams#sensitive"
 
+
+@pytest.fixture
+def acting_client(fake_bus, fake_media_storage):
+    statuses_module.init({"status_max_characters": "5000"})
+    app = FastAPI()
+    app.include_router(statuses_module.router)
+    app.dependency_overrides[current_user] = organization_claims
+    app.dependency_overrides[current_user_optional] = organization_claims
+    return TestClient(app)
+
+
+def raw_payloads(fake_bus):
+    return [message["payload"] for message in fake_bus.topic("raw_activities").published]
+
+
+def recorded(fake_bus):
+    return [(payload["username"], payload.get("person")) for payload in raw_payloads(fake_bus)]
+
+
+def bookmarked(client, path):
+    with _store_with_reacted(), _patched_accounts({}):
+        return client.post(f"/statuses/424242/{path}")
+
+
+def test_deleting_for_an_organization_records_the_person(acting_client, fake_bus):
+    with _store_resolving_author(NOTE_URL):
+        acting_client.delete("/statuses/424242")
+
+    assert recorded(fake_bus) == [("amce_", "alice")]
+
+
+def test_deleting_for_oneself_records_nobody_else(client, fake_bus):
+    with _store_resolving_author(NOTE_URL):
+        client.delete("/statuses/424242")
+
+    assert "person" not in raw_payloads(fake_bus)[0]
+
+
+def test_a_favourite_for_an_organization_records_the_person(acting_client, fake_bus):
+    _favourite(acting_client)
+
+    assert recorded(fake_bus) == [("amce_", "alice")]
+
+
+def test_an_unfavourite_for_an_organization_records_the_person(acting_client, fake_bus):
+    _unfavourite(acting_client, _like_url())
+
+    assert recorded(fake_bus) == [("amce_", "alice")]
+
+
+def test_a_reblog_for_an_organization_records_the_person(acting_client, fake_bus):
+    _reblog(acting_client)
+
+    assert recorded(fake_bus) == [("amce_", "alice")]
+
+
+def test_an_unreblog_for_an_organization_records_the_person(acting_client, fake_bus):
+    _unreblog(acting_client, _announce_url())
+
+    assert recorded(fake_bus) == [("amce_", "alice")]
+
+
+def test_a_favourite_for_oneself_records_nobody_else(client, fake_bus):
+    _favourite(client)
+
+    assert "person" not in raw_payloads(fake_bus)[0]
+
+
+@pytest.mark.parametrize("path", ["bookmark", "unbookmark"])
+def test_a_bookmark_for_an_organization_records_the_person(acting_client, fake_bus, path):
+    bookmarked(acting_client, path)
+
+    [mark] = fake_bus.topic("bookmarks").published
+    assert (mark["payload"]["actor_url"], mark["payload"]["person"]) == ("https://example.com/actors/amce_", "alice")
+
+
+def test_a_bookmark_for_oneself_records_nobody_else(client, fake_bus):
+    bookmarked(client, "bookmark")
+
+    assert "person" not in fake_bus.topic("bookmarks").published[0]["payload"]
+
+
+def boost_store():
+    return patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
+                 AsyncMock(return_value=Mock(get=AsyncMock(return_value=_boost_row()),
+                                             reaction_of=AsyncMock(return_value=None),
+                                             boost_of=AsyncMock(return_value=None),
+                                             mastodon_ids_for=AsyncMock(return_value={}),
+                                             reply_counts=AsyncMock(return_value={}),
+                                             visible_among=AsyncMock(return_value=set()),
+                                             boost_stats=AsyncMock(return_value={}),
+                                             reaction_stats=AsyncMock(return_value={}),
+                                             reaction_breakdown=AsyncMock(return_value={}),
+                                             cards_for=AsyncMock(return_value={}))))
+
+
+def through_a_boost(client, path):
+    with boost_store(), _patched_accounts({BOB_URL: BOB, CAROL_URL: CAROL}):
+        return client.post(f"/statuses/500/{path}").json()
+
+
+def shown_on_both(answer, *keys):
+    return [(answer[key], answer["reblog"][key]) for key in keys]
+
+
+def test_a_favourite_through_a_boost_shows_on_both(client, fake_bus):
+    answer = through_a_boost(client, "favourite")
+
+    assert shown_on_both(answer, "favourited", "favourites_count") == [(True, True), (1, 1)]
+
+
+def test_a_reblog_through_a_boost_shows_on_both(client, fake_bus):
+    answer = through_a_boost(client, "reblog")
+
+    assert shown_on_both(answer, "reblogged", "reblogs_count") == [(True, True), (1, 1)]
+
+
+def test_a_bookmark_through_a_boost_shows_on_both(client, fake_bus):
+    assert shown_on_both(through_a_boost(client, "bookmark"), "bookmarked") == [(True, True)]
+

@@ -6,6 +6,7 @@ from typing import Annotated, NoReturn, Optional
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from profed.identity import actor_url_from_username
 from profed.components.api.c2s.oauth import projection
 from profed.components.api.c2s.shared.organizations.acting import acting
 
@@ -66,4 +67,20 @@ async def current_token(credentials: Annotated[HTTPAuthorizationCredentials, Dep
 
 def person_of(claims: dict) -> str:
     return claims.get("person") or claims["preferred_username"]
+
+
+def recorded_person(claims: dict) -> dict:
+    return {"person": claims["person"]} if claims.get("organization") else {}
+
+
+def claimed_username(claims: dict) -> str:
+    return claims.get("preferred_username") or claims.get("sub") or refused()
+
+
+def acting_url(claims: dict) -> str:
+    return actor_url_from_username(claimed_username(claims))
+
+
+def viewer_of(claims: Optional[dict]) -> Optional[str]:
+    return acting_url(claims) if claims else None
 

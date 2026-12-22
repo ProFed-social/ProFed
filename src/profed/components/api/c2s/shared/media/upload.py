@@ -4,22 +4,24 @@
 import asyncio
 import io
 from pathlib import Path
+from typing import NoReturn, Optional
+
 from PIL import Image
 from fastapi import HTTPException, UploadFile
+
 from profed.components.api.config import cfg
 from profed.core.media_storage import media_storage
 from profed.core.message_bus import message_bus
 from profed.identity import acct_from_username
 from profed.models import ImageMeta, MediaKind, MediaObject
 from profed.sanitize import strip_tags
-from profed.models.mastodon import (MediaAttachment,
-                                    MediaAttachmentMeta,
-                                    MediaAttachmentMetadata)
+from profed.models.mastodon import MediaAttachment, MediaAttachmentMeta, MediaAttachmentMetadata
 from .probe import measured
 from .storage import storage
 
 
-ACCEPTED = {"image/jpeg",
+def supported_types() -> set[str]:
+    return {"image/jpeg",
             "image/png",
             "image/gif",
             "image/webp",
@@ -38,11 +40,9 @@ ACCEPTED = {"image/jpeg",
             "application/ogg",
             "application/pdf"}
 
-VISIBILITY_POLL = 0.01
 
-
-def supported_types() -> set[str]:
-    return set(ACCEPTED)
+def visibility_poll() -> float:
+    return 0.01
 
 
 def size_limit(kind: MediaKind) -> int:
@@ -50,58 +50,59 @@ def size_limit(kind: MediaKind) -> int:
 
 
 def as_type(content_type: str) -> str:
-    kind = MediaKind.of(content_type)
-
-    return kind.as_type if kind else MediaKind.document.as_type
+    return (MediaKind.of(content_type) or MediaKind.document).as_type
 
 
-async def process_upload(username: str, file: UploadFile, description: str | None) -> MediaAttachment:
+def refused(status_code: int, detail: str) -> NoReturn:
+    raise HTTPException(status_code=status_code, detail=detail)
+
+
+async def process_upload(username: str,
+                         file: UploadFile,
+                         description: Optional[str],
+                         person: Optional[str] = None) -> MediaAttachment:
     def accepted() -> MediaKind:
-        kind = MediaKind.of(file.content_type) if file.content_type in ACCEPTED else None
-        if kind is None:
-            raise HTTPException(status_code=422, detail="unsupported_media_type")
-
-        return kind
+        return ((MediaKind.of(file.content_type) if file.content_type in supported_types() else None) or
+                refused(422, "unsupported_media_type"))
 
     def within_limit(data: bytes, kind: MediaKind) -> bytes:
-        if len(data) > size_limit(kind):
-            raise HTTPException(status_code=422, detail="file_too_large")
-
-        return data
+        return data if len(data) <= size_limit(kind) else refused(422, "file_too_large")
 
     def described(width=None, height=None, duration=None) -> MediaAttachmentMetadata:
-        def fitted():
-            edge = cfg["preview_dimension"]
-
-            return (MediaAttachmentMeta(width=edge, height=round(height * edge / width))
-                    if width >= height else
-                    MediaAttachmentMeta(width=round(width * edge / height), height=edge))
+        def fitted(wide: int, high: int, edge: int) -> MediaAttachmentMeta:
+            return (MediaAttachmentMeta(width=edge, height=round(high * edge / wide))
+                    if wide >= high else
+                    MediaAttachmentMeta(width=round(wide * edge / high), height=edge))
 
         return MediaAttachmentMetadata(original=MediaAttachmentMeta(width=width,
                                                                     height=height,
                                                                     duration=duration),
-                                       small=fitted() if width and height else None)
+                                       small=(fitted(width, height, cfg["preview_dimension"])
+                                              if width and height else
+                                              None))
 
     async def picture(file_id: str, data: bytes):
-        width, height = Image.open(io.BytesIO(data)).size
+        def measured_image(size: tuple[int, int]) -> ImageMeta:
+            return ImageMeta(width=size[0], height=size[1])
 
-        return ImageMeta(width=width, height=height), media_storage().url_for(file_id)
+        return measured_image(Image.open(io.BytesIO(data)).size), media_storage().url_for(file_id)
 
     async def probed(file_id: str, data: bytes, kind: MediaKind):
-        metadata, poster = await measured(data, kind, Path(file.filename or "").suffix or ".bin")
-        if poster is None:
-            return metadata, None
+        async def with_poster(metadata, poster: Optional[bytes]):
+            if poster is not None:
+                await media_storage().add_variant(file_id, "small", poster, "image/jpeg")
 
-        await media_storage().add_variant(file_id, "small", poster, "image/jpeg")
+            return metadata, None if poster is None else media_storage().url_for(file_id, "small")
 
-        return metadata, media_storage().url_for(file_id, "small")
+        return await with_poster(*(await measured(data, kind, Path(file.filename or "").suffix or ".bin")))
 
-    def shaped(metadata) -> MediaAttachmentMetadata | None:
-        measures = metadata.model_dump()
+    def shaped(metadata) -> Optional[MediaAttachmentMetadata]:
+        def from_measures(measures: dict) -> Optional[MediaAttachmentMetadata]:
+            return (described(measures.get("width"), measures.get("height"), measures.get("duration"))
+                    if measures.get("width") or measures.get("duration") else
+                    None)
 
-        return (described(measures.get("width"), measures.get("height"), measures.get("duration"))
-                if measures.get("width") or measures.get("duration") else
-                None)
+        return from_measures(metadata.model_dump())
 
     def mastodon_type(kind: MediaKind) -> str:
         return "gifv" if kind is MediaKind.image and "gif" in file.content_type else kind.mastodon_type
@@ -109,12 +110,12 @@ async def process_upload(username: str, file: UploadFile, description: str | Non
     async def visible(file_id: str) -> None:
         async def readable() -> None:
             while not await (await storage()).owned_by([file_id], acct_from_username(username)):
-                await asyncio.sleep(VISIBILITY_POLL)
+                await asyncio.sleep(visibility_poll())
 
         try:
             await asyncio.wait_for(readable(), cfg["media_visible_timeout"])
         except TimeoutError:
-            raise HTTPException(status_code=503, detail="attachment_not_ready")
+            refused(503, "attachment_not_ready")
 
     async def publish_and_return(kind):
         async def with_data(kind, data):
@@ -127,6 +128,7 @@ async def process_upload(username: str, file: UploadFile, description: str | Non
                                                           content_type=file.content_type,
                                                           size=stored.size,
                                                           uploader=acct_from_username(username),
+                                                          person=person,
                                                           filename=file.filename or None,
                                                           description=strip_tags(description),
                                                           metadata=metadata).model_dump(exclude_none=True))

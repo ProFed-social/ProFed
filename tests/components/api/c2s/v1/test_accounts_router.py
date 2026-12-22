@@ -1004,3 +1004,92 @@ def test_a_single_account_names_the_software_behind_its_fields(anon_client, path
 
     assert (response.json()["fields"][0]["software"], response.json()["organization"]["slogan"]) == ("gitea", "News")
 
+
+def acting_claims():
+    return {"preferred_username": "amce_", "sub": "amce_", "person": "alice", "organization": "o1"}
+
+
+@pytest.fixture
+def acting_client():
+    accounts_module.init({})
+    app = FastAPI()
+    app.include_router(accounts_module.router)
+    app.dependency_overrides[current_user] = acting_claims
+    return TestClient(app)
+
+
+def bob() -> Account:
+    return Account.from_actor(ROW["actor_data"], acct=ROW["acct"], uri=ROW["actor_url"], url=ROW["actor_url"])
+
+
+def carol() -> Account:
+    return Account.from_actor({"type": "Person", "name": "Carol"},
+                              acct="carol@example.com",
+                              uri="https://example.com/actors/carol",
+                              url="https://example.com/actors/carol")
+
+
+def recorded(fake_bus, topic):
+    return [(message["event_type"], message["payload"].get("person")) for message in fake_bus.topic(topic).published]
+
+
+def followed(client, path):
+    with patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=bob())), \
+         patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
+               _mock_storage_with(FOLLOWING_WITH_ACTIVITY_ID)):
+        return client.post(f"/accounts/123456/{path}")
+
+
+def decided(client, requester, decision):
+    with patch("profed.components.api.c2s.v1.accounts.router.lookup_by_id", AsyncMock(return_value=requester)), \
+         patch("profed.components.api.c2s.v1.accounts.router.follows_storage",
+               _mock_storage_with({"follow_activity_id": "https://remote.example/follows/1"})):
+        return client.post(f"/follow_requests/123456/{decision}")
+
+
+def test_following_for_an_organization_records_the_person(acting_client, fake_bus):
+    followed(acting_client, "follow")
+
+    assert recorded(fake_bus, "raw_activities") == [("Follow", "alice")]
+    assert recorded(fake_bus, "followers") == [("requested", "alice")]
+
+
+def test_unfollowing_for_an_organization_records_the_person(acting_client, fake_bus):
+    followed(acting_client, "unfollow")
+
+    assert recorded(fake_bus, "raw_activities") == [("Undo", "alice")]
+    assert recorded(fake_bus, "followers") == [("deleted", "alice")]
+
+
+def test_following_for_oneself_records_nobody_else(client, fake_bus):
+    followed(client, "follow")
+
+    assert recorded(fake_bus, "raw_activities") == [("Follow", None)]
+    assert recorded(fake_bus, "followers") == [("requested", None)]
+
+
+def decisions() -> list[tuple[str, str, str]]:
+    return [("authorize", "accepted", "Accept"), ("reject", "rejected", "Reject")]
+
+
+@pytest.mark.parametrize("decision, edge, verb", decisions())
+def test_a_remote_answer_for_an_organization_records_the_person(acting_client, fake_bus, decision, edge, verb):
+    decided(acting_client, bob(), decision)
+
+    assert recorded(fake_bus, "followers") == [(edge, "alice")]
+    assert recorded(fake_bus, "raw_activities") == [(verb, "alice")]
+
+
+def test_a_local_answer_for_an_organization_records_the_person(acting_client, fake_bus):
+    decided(acting_client, carol(), "authorize")
+
+    assert recorded(fake_bus, "followers") == [("accepted", "alice")]
+    assert recorded(fake_bus, "raw_activities") == []
+
+
+def test_an_answer_for_oneself_records_nobody_else(client, fake_bus):
+    decided(client, bob(), "authorize")
+
+    assert recorded(fake_bus, "followers") == [("accepted", None)]
+    assert recorded(fake_bus, "raw_activities") == [("Accept", None)]
+

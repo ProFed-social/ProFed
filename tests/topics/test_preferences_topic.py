@@ -1,12 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.topics.preferences_topic import (validate_preferences_event,
-                                             validate_preferences_snapshot_item)
+import pytest
 
-PAYLOAD = {"privacy": "private",
-           "sensitive": True,
-           "language": "de"}
+from profed.topics.preferences_topic import (validate_preferences_event, validate_preferences_snapshot_item)
+
+PAYLOAD = {"privacy": "private", "sensitive": True, "language": "de"}
 
 
 def test_valid_updated_returns_payload():
@@ -54,10 +53,11 @@ def test_unknown_field_returns_none():
     assert validate_preferences_event("updated", {"theme": "dark"}) is None
 
 
-SNAPSHOT = {"username": "alice",
-            "privacy": "private",
-            "sensitive": True,
-            "language": "de"}
+def test_an_unknown_field_next_to_a_preference_returns_none():
+    assert validate_preferences_event("updated", {"privacy": "public", "theme": "dark"}) is None
+
+
+SNAPSHOT = {"username": "alice", "privacy": "private", "sensitive": True, "language": "de"}
 
 
 def test_valid_snapshot_item_returns_item():
@@ -73,10 +73,26 @@ def test_snapshot_item_missing_username_returns_none():
 
 
 def test_snapshot_item_with_invalid_pref_returns_none():
-    assert validate_preferences_snapshot_item({"username": "alice",
-                                               "privacy": "secret"}) is None
+    assert validate_preferences_snapshot_item({"username": "alice", "privacy": "secret"}) is None
 
 
 def test_empty_snapshot_item_returns_none():
     assert validate_preferences_snapshot_item({}) is None
+
+
+def set_for_an_organization() -> dict:
+    return {"privacy": "public", "person": "alice"}
+
+
+def test_the_person_who_acted_for_an_organization_is_kept():
+    assert validate_preferences_event("updated", set_for_an_organization()) == set_for_an_organization()
+
+
+@pytest.mark.parametrize("person", [7, "", None])
+def test_a_person_without_a_name_is_refused(person):
+    assert validate_preferences_event("updated", {"privacy": "public", "person": person}) is None
+
+
+def test_a_person_alone_is_no_preference():
+    assert validate_preferences_event("updated", {"person": "alice"}) is None
 

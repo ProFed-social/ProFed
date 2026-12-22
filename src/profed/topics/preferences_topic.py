@@ -2,69 +2,70 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import logging
-from typing import Optional, Dict
+from typing import Callable, Dict, Optional
 
 
 logger = logging.getLogger(__name__)
 
-PRIVACY_VALUES = {"public", "unlisted", "private", "direct"}
+
+def privacy_values() -> set[str]:
+    return {"public", "unlisted", "private", "direct"}
 
 
-def _ignore_msg(msg):
-    return f"Ignoring malformed preferences event: {msg}"
+def preference_keys() -> tuple[str, ...]:
+    return ("privacy", "sensitive", "language")
 
 
-def _ignore_snp(msg):
-    return f"Ignoring malformed preferences snapshot item: {msg}"
+def ignored_event(reason: str) -> None:
+    logger.warning(f"Ignoring malformed preferences event: {reason}")
 
 
-def _validate_fields(payload, context) -> Optional[Dict]:
-    if not isinstance(payload, dict):
-        logger.warning(context(f"payload is not a JSON object: {payload!r}"))
-        return None
+def ignored_snapshot_item(reason: str) -> None:
+    logger.warning(f"Ignoring malformed preferences snapshot item: {reason}")
 
-    if not payload:
-        logger.warning(context("payload must not be empty"))
-        return None
 
-    def _is_valid(key, value):
-        if key == "privacy":
-            return (value in PRIVACY_VALUES or
-                    logger.warning(context(f"invalid privacy: {value!r}")))
-        if key == "sensitive":
-            return (isinstance(value, bool) or
-                    logger.warning(context(f"sensitive must be a bool: {value!r}")))
-        if key == "language":
-            return (value is None or isinstance(value, str) or
-                    logger.warning(context(f"language must be a string or null: {value!r}")))
-        logger.warning(context(f"unknown field: {key}"))
+def validated_fields(payload, ignored: Callable[[str], None]) -> Optional[Dict]:
+    def valid(key: str, value) -> bool:
+        def or_ignored(fine: bool, reason: str) -> bool:
+            return fine or bool(ignored(f"{reason}: {value!r}"))
 
-    return (dict(payload)
-            if all(_is_valid(key, value) for key, value in payload.items()) else
+        return (or_ignored(value in privacy_values(), "invalid privacy")
+                if key == "privacy" else
+                or_ignored(isinstance(value, bool), "sensitive must be a bool")
+                if key == "sensitive" else
+                or_ignored(value is None or isinstance(value, str), "language must be a string or null")
+                if key == "language" else
+                or_ignored(isinstance(value, str) and value != "", "person must be a name")
+                if key == "person" else
+                or_ignored(False, f"unknown field {key}"))
+
+    return (ignored(f"payload is not a JSON object: {payload!r}")
+            if not isinstance(payload, dict) else
+            ignored(f"payload names no preference: {payload!r}")
+            if not payload.keys() & set(preference_keys()) else
+            dict(payload)
+            if all(valid(key, value) for key, value in payload.items()) else
             None)
 
 
 def validate_preferences_event(event_type: str, payload) -> Optional[Dict]:
-    if event_type != "updated":
-        logger.warning(_ignore_msg(f"unknown event type {event_type!r}"))
-        return None
-
-    return _validate_fields(payload, _ignore_msg)
+    return (ignored_event(f"unknown event type {event_type!r}")
+            if event_type != "updated" else
+            validated_fields(payload, ignored_event))
 
 
 def validate_preferences_snapshot_item(item) -> Optional[Dict]:
-    if not isinstance(item, dict):
-        logger.warning(_ignore_snp(f"snapshot item is not a JSON object: {item!r}"))
-        return None
+    def fields() -> dict:
+        return {key: value for key, value in item.items() if key != "username"}
 
-    if not isinstance(item.get("username"), str):
-        logger.warning(_ignore_snp(f"snapshot item missing username: {item!r}"))
-        return None
-
-    fields = {key: value for key, value in item.items() if key != "username"}
-    return (item
-            if not fields or _validate_fields(fields, _ignore_snp) is not None else
+    return (ignored_snapshot_item(f"snapshot item is not a JSON object: {item!r}")
+            if not isinstance(item, dict) else
+            ignored_snapshot_item(f"snapshot item missing username: {item!r}")
+            if not isinstance(item.get("username"), str) else
+            item
+            if not fields() or validated_fields(fields(), ignored_snapshot_item) is not None else
             None)
+
 
 topic = {"name": "preferences",
          "validate": validate_preferences_event,

@@ -268,3 +268,91 @@ def test_choosing_another_emoji_replaces_it_in_the_breakdown(client, fake_bus):
 
     assert reactions == [{"name": "🐶", "count": 1, "me": True}]
 
+
+def organization_claims():
+    return {"preferred_username": "amce_", "sub": "amce_", "person": "alice", "organization": "o1"}
+
+
+@pytest.fixture
+def acting_client(fake_bus):
+    app = FastAPI()
+    app.include_router(pleroma_module.router)
+    app.dependency_overrides[current_user] = organization_claims
+    return TestClient(app)
+
+
+def recorded(fake_bus):
+    return [(message["event_type"], message["payload"]["username"], message["payload"].get("person"))
+            for message in fake_bus.topic("raw_activities").published]
+
+
+def test_a_reaction_for_an_organization_records_the_person(acting_client, fake_bus):
+    _react(acting_client, "🎉", supported=True)
+
+    assert recorded(fake_bus) == [("EmojiReact", "amce_", "alice")]
+
+
+def test_a_degraded_reaction_for_an_organization_records_the_person(acting_client, fake_bus):
+    _react(acting_client, "🎉")
+
+    assert recorded(fake_bus) == [("Like", "amce_", "alice")]
+
+
+def test_changing_the_reaction_for_an_organization_records_the_person_twice(acting_client, fake_bus):
+    _react(acting_client, "🐶", reaction_of=_own("🎉"))
+
+    assert recorded(fake_bus) == [("Undo", "amce_", "alice"), ("Like", "amce_", "alice")]
+
+
+def test_taking_a_reaction_back_for_an_organization_records_the_person(acting_client, fake_bus):
+    _unreact(acting_client, "🎉", reaction_of=_own("🎉"))
+
+    assert recorded(fake_bus) == [("Undo", "amce_", "alice")]
+
+
+def test_a_reaction_for_oneself_records_nobody_else(client, fake_bus):
+    _react(client, "🎉")
+
+    assert recorded(fake_bus) == [("Like", "alice", None)]
+
+
+def boost_of_bob() -> dict:
+    return {"visible": True,
+            "mastodon_id": 500,
+            "url": "https://remote.example/users/carol/announce/1",
+            "actor_url": "https://remote.example/users/carol",
+            "kind": "announce",
+            "status": {"id": "500",
+                       "created_at": "2026-01-02T00:00:00+00:00",
+                       "uri": "https://remote.example/users/carol/announce/1",
+                       "url": "https://remote.example/users/carol/announce/1",
+                       "content": "",
+                       "reblog": None,
+                       "mentions": [],
+                       "tags": []},
+            "content": BOOSTED["content"]}
+
+
+def reacted_through_a_boost(client):
+    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
+               AsyncMock(return_value=Mock(get=AsyncMock(return_value=boost_of_bob()),
+                                           mastodon_ids_for=AsyncMock(return_value={}),
+                                           own_reaction=AsyncMock(return_value=None),
+                                           reply_counts=AsyncMock(return_value={}),
+                                           visible_among=AsyncMock(return_value=set()),
+                                           boost_stats=AsyncMock(return_value={}),
+                                           reaction_stats=AsyncMock(return_value={}),
+                                           reaction_breakdown=AsyncMock(return_value={}),
+                                           cards_for=AsyncMock(return_value={})))), \
+         _understanding(), \
+         _formats(), \
+         patch("profed.components.api.c2s.shared.statuses.service.cached_multiple", AsyncMock(return_value={})):
+        return client.put("/pleroma/statuses/500/reactions/🎉").json()
+
+
+def test_a_reaction_through_a_boost_lands_on_the_boosted_post(client, fake_bus):
+    answer = reacted_through_a_boost(client)
+
+    assert answer["reblog"]["pleroma"]["emoji_reactions"] == [{"name": "🎉", "count": 1, "me": True}]
+    assert (answer["favourited"], answer["reblog"]["favourited"]) == (True, True)
+

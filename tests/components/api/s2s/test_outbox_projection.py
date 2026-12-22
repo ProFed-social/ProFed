@@ -126,9 +126,7 @@ async def test_rebuild_multiple_items_some_malformed(fake_storage, fake_bus):
     assert fake_storage.add.await_count == 2
 
 
-CREATE_PAYLOAD = {"username": "alice",
-                  "activity": {"actor":  ALICE_URL,
-                               "object": {"id": f"{ALICE_URL}/notes/1"}}}
+CREATE_PAYLOAD = {"username": "alice", "activity": {"actor":  ALICE_URL, "object": {"id": f"{ALICE_URL}/notes/1"}}}
 
 
 @pytest.mark.asyncio
@@ -154,9 +152,7 @@ async def test_handle_user_events_ignores_unknown_verb(fake_storage, fake_bus):
 
 
 @pytest.mark.asyncio
-@with_activities([("Create",
-                   CREATE_ID,
-                   {"activity": {"actor": ALICE_URL}})])
+@with_activities([("Create", CREATE_ID, {"activity": {"actor": ALICE_URL}})])
 async def test_handle_user_events_ignores_malformed_event(fake_storage, fake_bus):
     await projection.handle_user_events()
 
@@ -164,8 +160,7 @@ async def test_handle_user_events_ignores_malformed_event(fake_storage, fake_bus
 
 
 @pytest.mark.asyncio
-@with_activities([("Create", CREATE_ID, {"activity": {"actor": ALICE_URL}}),
-                  ("Create", CREATE_ID, CREATE_PAYLOAD)])
+@with_activities([("Create", CREATE_ID, {"activity": {"actor": ALICE_URL}}), ("Create", CREATE_ID, CREATE_PAYLOAD)])
 async def test_handle_user_events_continues_after_malformed_event(fake_storage, fake_bus):
     await projection.handle_user_events()
 
@@ -176,4 +171,25 @@ async def test_handle_user_events_continues_after_malformed_event(fake_storage, 
                                                "object": {"id": f"{ALICE_URL}/notes/1"}},
                                               "direct",
                                               [])
+
+
+def amce_like() -> dict:
+    return {"actor": "https://example.com/actors/amce_", "object": "https://r.example/notes/7"}
+
+
+def amce_like_id() -> str:
+    return "https://example.com/actors/amce_#like/1"
+
+
+def liked_by_alice_for_amce() -> dict:
+    return {"username": "amce_", "person": "alice", "activity": amce_like()}
+
+
+@pytest.mark.asyncio
+async def test_the_person_behind_an_organization_stays_out_of_the_outbox(fake_storage, fake_bus):
+    fake_bus.topic("deliverable_activities").messages = [(1, "Like", amce_like_id(), TS, liked_by_alice_for_amce())]
+
+    await projection.handle_user_events()
+
+    assert fake_storage.add.await_args.args[:2] == ("amce_", {"id": amce_like_id(), "type": "Like", **amce_like()})
 

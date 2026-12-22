@@ -234,8 +234,7 @@ async def test_an_upload_without_a_filename_carries_none(uploading):
 @pytest.mark.asyncio
 async def test_an_animated_gif_keeps_the_mastodon_name_for_it(uploading):
     frames = io.BytesIO()
-    Image.new("P", (10, 10)).save(frames, format="GIF", save_all=True,
-                                  append_images=[Image.new("P", (10, 10))])
+    Image.new("P", (10, 10)).save(frames, format="GIF", save_all=True, append_images=[Image.new("P", (10, 10))])
 
     attachment = await process_upload("alice", _file(frames.getvalue(), "image/gif", "loop.gif"), None)
 
@@ -243,12 +242,26 @@ async def test_an_animated_gif_keeps_the_mastodon_name_for_it(uploading):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("content_type, filename", [("application/ogg", "tone.ogg"),
-                                                    ("audio/x-m4a", "tone.m4a")])
+@pytest.mark.parametrize("content_type, filename", [("application/ogg", "tone.ogg"), ("audio/x-m4a", "tone.m4a")])
 async def test_the_names_browsers_really_send_for_audio_are_accepted(uploading, content_type, filename):
     with _measured(AUDIO_META):
         attachment = await process_upload("alice", _file(b"tone", content_type, filename), None)
 
     assert attachment.type == "audio"
     assert attachment.mime_type == content_type
+
+
+@pytest.mark.asyncio
+async def test_an_upload_for_an_organization_records_the_person(uploading):
+    await process_upload("amce_", _file(), None, person="alice")
+
+    payload = uploading.topic("media").published[0]["payload"]
+    assert (payload["uploader"], payload["person"]) == ("amce_@example.com", "alice")
+
+
+@pytest.mark.asyncio
+async def test_an_upload_for_oneself_records_nobody_else(uploading):
+    await process_upload("alice", _file(), None)
+
+    assert "person" not in uploading.topic("media").published[0]["payload"]
 

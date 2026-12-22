@@ -212,6 +212,8 @@ Only ProFed servers receive the list. Every other server — and any server whos
 
 Reading such a list, ProFed accepts the entries as IRIs or as objects with an `id`. It credits a member only if the list starts with the activity's `actor` and the member lives on the same origin (scheme and host) as that actor; any other list names no member. The member is kept with the post, resolved like any other account, and shown only if the author is an organization. The client API carries the members as Mastodon accounts in `profed.attributed_to`; the web client shows them as "by Alice Example" under the organization's name.
 
+Which member acted is recorded for everything done in the organization's name, not only for posts: deleting, liking, sharing and reacting, following and answering follow requests, bookmarks, the default settings for posting, and uploaded media. Each of these events carries the member next to the organization, so that it can be traced afterwards who did what. The record stays on the server and is never sent to another one. What members do to the organization itself (its profile, roles, transfer and deletion) is recorded with the organization's own events.
+
 ---
 
 ## 4. Discussion

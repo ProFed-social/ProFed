@@ -84,12 +84,18 @@ def test_an_unchanged_name_writes_nothing(client, fake_bus):
     assert published(fake_bus, "organizations") == []
 
 
-def test_the_preferences_belong_to_the_organization(client, fake_bus):
+def test_the_preferences_belong_to_the_organization_and_record_the_person(client, fake_bus):
     client.patch("/accounts/update_credentials", data={"source[privacy]": "unlisted"})
 
     assert published(fake_bus, "preferences") == [{"event_type": "updated",
                                                    "object_id": "amce_",
-                                                   "payload": {"privacy": "unlisted"}}]
+                                                   "payload": {"privacy": "unlisted", "person": "bob"}}]
+
+
+def test_a_profile_edit_alone_writes_no_preferences(client, fake_bus):
+    client.patch("/accounts/update_credentials", data={"display_name": "AMCE Group"})
+
+    assert published(fake_bus, "preferences") == []
 
 
 def test_an_organization_gone_meanwhile_ends_the_token(client, fake_bus, organizations):

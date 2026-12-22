@@ -484,3 +484,22 @@ async def test_a_like_from_the_activities_topic_is_delivered(fake_bus, fake_stor
     published = fake_bus.topic("deliveries").published
     assert {message["object_id"].split("|")[1] for message in published} == {"https://r.example/bob"}
 
+
+def liked_for_amce() -> dict:
+    return {"actor": "https://example.com/actors/amce_",
+            "object": "https://r.example/notes/7",
+            "to": ["https://r.example/bob"]}
+
+
+async def test_the_person_behind_an_organization_is_not_delivered(fake_bus, fake_storage):
+    await translator._reaction("Like",
+                               "https://example.com/actors/amce_#like/1",
+                               {"username": "amce_", "person": "alice", "activity": liked_for_amce()},
+                               AT)
+
+    [queued] = fake_bus.topic("deliveries").published
+    assert queued["payload"] == {"username": "amce_",
+                                 "activity": {"id": "https://example.com/actors/amce_#like/1",
+                                              "type": "Like",
+                                              **liked_for_amce()}}
+

@@ -142,3 +142,26 @@ def test_the_person_behind_an_organization_is_named():
 def test_a_person_names_itself():
     assert auth.person_of({"preferred_username": "alice", "sub": "alice"}) == "alice"
 
+
+def test_acting_for_an_organization_records_the_person():
+    assert auth.recorded_person(alice_for_amce()) == {"person": "alice"}
+
+
+def test_acting_for_oneself_records_nobody_else():
+    assert auth.recorded_person({"preferred_username": "alice", "sub": "alice"}) == {}
+
+
+def test_an_organization_acts_under_its_own_actor_url():
+    assert auth.acting_url(alice_for_amce()) == "https://example.com/actors/amce_"
+
+
+def test_claims_without_a_name_are_refused():
+    with pytest.raises(HTTPException) as refused:
+        auth.claimed_username({"person": "alice"})
+
+    assert refused.value.status_code == 401
+
+
+def test_nobody_logged_in_views_as_nobody():
+    assert auth.viewer_of(None) is None
+
