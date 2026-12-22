@@ -4,6 +4,7 @@
 from typing import Optional
 
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.models.scaled_images import still_shown, with_variants
 
 
 class OrganizationsStorage(BaseStorage):
@@ -47,6 +48,18 @@ class OrganizationsStorage(BaseStorage):
                                   id = $1""",
                            organization,
                            changes)
+
+    async def scaled(self, organization: str, media_id: str, variants: set[str]) -> None:
+        await self.execute(f"""UPDATE
+                                   api.organizations
+                               SET
+                                   profile = {with_variants()}
+                               WHERE
+                                   id = $1 AND
+                                   {still_shown()}""",
+                           organization,
+                           media_id,
+                           variants)
 
     async def granted(self, organization: str, username: str, role: str) -> None:
         await self.execute("""INSERT INTO

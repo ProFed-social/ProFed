@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from profed.industries import is_known
 from profed.languages import is_supported
 
+from .user_profile import MediaReference
+
 
 def refused(reason: str) -> NoReturn:
     raise ValueError(reason)
@@ -63,6 +65,8 @@ class OrganizationProfile(BaseModel):
     locations: list[Location] = Field(default_factory=list)
     languages: list[str] = Field(default_factory=list)
     credit_members: bool = True
+    avatar: MediaReference | None = None
+    header: MediaReference | None = None
 
     @field_validator("industry")
     @classmethod

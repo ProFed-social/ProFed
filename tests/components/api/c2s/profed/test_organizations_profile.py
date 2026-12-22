@@ -103,3 +103,24 @@ def test_the_shown_profile_is_complete_and_carries_the_note():
 def test_a_profile_without_summary_has_an_empty_note(summary):
     assert shown({"summary": summary})["note"] == ""
 
+
+def pictured(variants: list[str]) -> dict:
+    return shown({"avatar": {"media_id": "m1", "variants": variants},
+                  "header": {"media_id": "m2", "variants": variants}})
+
+
+def test_the_shown_profile_carries_the_addresses_of_its_images(fake_media_storage):
+    originals, scaled = pictured([]), pictured(["large", "small", "wide"])
+
+    assert (originals["avatar"], originals["header"]) == ("https://fake.example.com/m1", "https://fake.example.com/m2")
+    assert (scaled["avatar"], scaled["header"]) == ("https://fake.example.com/m1_large",
+                                                    "https://fake.example.com/m2_wide")
+
+
+def test_a_profile_without_images_shows_none():
+    assert (shown({})["avatar"], shown({"header": None})["header"]) == (None, None)
+
+
+def test_a_form_cannot_name_a_stored_image():
+    assert submitted(form(avatar="m1", header="m2")) == {}
+

@@ -140,3 +140,11 @@ async def test_mine_covers_ownership_and_roles(store, conn):
 async def test_an_unknown_organization_is_none(store):
     assert await store.organization("o9") is None
 
+
+async def test_a_scaling_reaches_only_the_image_still_shown(store, conn):
+    await store.scaled("o1", "m1", {"large"})
+
+    [(sql, arguments)] = executed(conn)
+    assert "$2 IN (profile->'avatar'->>'media_id', profile->'header'->>'media_id')" in sql
+    assert arguments == ["o1", "m1", {"large"}]
+

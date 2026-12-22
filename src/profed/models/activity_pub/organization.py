@@ -5,9 +5,10 @@ from typing import ClassVar, Optional
 
 from profed.identity import actor_url_from_username, profile_url_from_username
 from profed.industries import titles
+from profed.models.user_profile import MediaReference
 
 from .actor import Actor
-from .person import property_values
+from .person import image_object, property_values
 
 
 def address_terms() -> tuple[tuple[str, str], ...]:
@@ -44,6 +45,10 @@ def industry_of(code: Optional[str]) -> Optional[dict]:
 
 def related(handle: str) -> dict:
     return {"type": "Organization", "id": actor_url_from_username(handle)}
+
+
+def picture(reference: Optional[dict], variant: str) -> Optional[dict]:
+    return image_object(MediaReference.model_validate(reference), variant) if reference else None
 
 
 def headquarters_of(locations: list[dict]) -> Optional[dict]:
@@ -85,6 +90,8 @@ class Organization(Actor):
     url: str | None = None
     name: str | None = None
     summary: str | None = None
+    icon: dict | None = None
+    image: dict | None = None
     inbox: str
     outbox: str
     followers: str | None = None
@@ -118,6 +125,8 @@ class Organization(Actor):
                    preferredUsername=handle,
                    name=profile.get("name"),
                    summary=profile.get("summary"),
+                   icon=picture(profile.get("avatar"), "large"),
+                   image=picture(profile.get("header"), "wide"),
                    attachment=property_values(profile.get("fields") or []) or None,
                    inbox=f"{actor_url}/inbox",
                    outbox=f"{actor_url}/outbox",

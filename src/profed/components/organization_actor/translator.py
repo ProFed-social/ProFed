@@ -74,6 +74,13 @@ async def profile_edited(object_id: str, payload: dict, emitted_at: datetime, se
         await described("updated", organization["handle"], await documented(organization), own(sequence_id))
 
 
+async def image_scaled(object_id: str, payload: dict, emitted_at: datetime, sequence_id: int) -> None:
+    organization = await (await storage.storage()).scaled(object_id, payload["media_id"], payload["variants"])
+
+    if organization is not None:
+        await described("updated", organization["handle"], await documented(organization), own(sequence_id))
+
+
 async def deleted(object_id: str, payload: dict, emitted_at: datetime, sequence_id: int) -> None:
     organization = await (await storage.storage()).deleted(object_id)
 
@@ -87,6 +94,7 @@ handle_events, rebuild, reset_last_seen = build_projection(topic=organizations,
                                                            on_snapshot_item=noted,
                                                            on_message_type={"founded": founded,
                                                                             "profile_edited": profile_edited,
+                                                                            "image_scaled": image_scaled,
                                                                             "deleted": deleted},
                                                            event_handler_signature=with_emitted_at & with_sequence_id)
 

@@ -197,6 +197,24 @@ access token of the administrator. Look up the id of `mod_`, then add a member:
     curl -s -X PUT -H "Authorization: Bearer <token>" \
          https://<your domain>/api/profed/organizations/<id of mod_>/roles/<username>/member
 
+## Profile pictures
+
+`PATCH /api/v1/accounts/update_credentials` takes `avatar` and `header` as files, for a person and
+for an organization alike, and so does `PATCH /api/profed/organizations/<id>`. JPEG, PNG, WebP and
+GIF (its first frame) are accepted up to `image_size_limit`. These form fields go with them:
+
+| Field | Meaning |
+|---|---|
+| `profed_avatar_crop`, `profed_header_crop` | The part to keep as `x,y,width` in pixels of the upright picture. The avatar is square, the header three times as wide as high. |
+| `profed_avatar_keep_private`, `profed_header_keep_private` | `true` keeps the GPS position and the serial numbers of camera and lens. |
+| `profed_remove_avatar`, `profed_remove_header` | `true` takes the picture off the profile. `DELETE /api/v1/profile/avatar` and `/header` do the same. |
+
+Only the chosen part is stored. Without a crop the server cuts the largest square from the middle
+of an avatar and leaves a header as it is. Everything else in the metadata, such as copyright,
+author, licence and description, stays in the picture and in its scaled versions. This needs
+`exiftool`, which the image contains. Without it ProFed still accepts pictures, but stores them
+without metadata unless private metadata is to be kept and the picture needs no cropping.
+
 ## Acting for an organization
 
 The owner and the members of an organization act for it: they post, follow, like and share as

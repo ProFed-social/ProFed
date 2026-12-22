@@ -27,6 +27,10 @@ async def profile_edited(object_id: str, payload: dict) -> None:
     await (await storage.storage()).edited(object_id, payload["profile"])
 
 
+async def image_scaled(object_id: str, payload: dict) -> None:
+    await (await storage.storage()).scaled(object_id, payload["media_id"], payload["variants"])
+
+
 async def role_granted(object_id: str, payload: dict) -> None:
     await (await storage.storage()).granted(object_id, payload["user"], payload["role"])
 
@@ -60,6 +64,7 @@ handle_events, rebuild, _ = build_projection(topic=organizations,
                                              on_snapshot_item=noop,
                                              on_message_type={"founded": founded,
                                                               "profile_edited": profile_edited,
+                                                              "image_scaled": image_scaled,
                                                               "role_granted": role_granted,
                                                               "role_revoked": role_revoked,
                                                               "transfer_offered": transfer_offered,

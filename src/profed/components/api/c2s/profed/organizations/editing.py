@@ -6,8 +6,11 @@ from uuid import UUID
 
 from fastapi import HTTPException
 
+from profed.components.api.c2s.shared.auth import recorded_person
+from profed.components.api.c2s.shared.media import pictures
 from profed.core.message_bus import message_bus
 from profed.countries import is_known
+from profed.media.picture import Picture
 from profed.models.organization import edited_profile
 
 from . import profile
@@ -35,11 +38,20 @@ def validated(form, keys: Optional[tuple[str, ...]] = None) -> dict:
         refused()
 
 
-async def revised(row: dict, by: str, requested: dict) -> dict:
-    changes = profile.changed(row["profile"], requested)
+async def kept_pictures(row: dict, claims: dict, submitted: dict[str, Optional[Picture]]) -> dict[str, Optional[dict]]:
+    return await pictures.stored(submitted, row["handle"], **recorded_person(claims))
+
+
+async def revised(row: dict, by: str, requested: dict, images: Optional[dict[str, Optional[dict]]] = None) -> dict:
+    async def scaling_finished(result: dict) -> None:
+        await published("image_scaled", row["id"], result)
+
+    changes = profile.changed(row["profile"], {**requested, **(images or {})})
 
     if changes:
         await published("profile_edited", row["id"], {"by": by, "profile": changes})
+
+    pictures.scaled_later(images or {}, scaling_finished)
 
     return changes
 

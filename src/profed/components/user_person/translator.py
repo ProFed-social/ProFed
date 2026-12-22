@@ -2,11 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import logging
+
 from profed.core.message_bus import message_bus, TICK
 from profed.core.message_bus.source_key import source_key
-from profed.core.persistence.projections import (build_projection,
-                                                 with_emitted_at,
-                                                 with_sequence_id)
+from profed.core.persistence.projections import (build_projection, with_emitted_at, with_sequence_id)
 from profed.topics import users
 from profed.models import UserProfile
 from profed.models.activity_pub import Person
@@ -18,6 +17,7 @@ _USERS_SOURCE = source_key("users")
 
 async def _init() -> None:
     await (await storage()).ensure_schema()
+
 
 async def _apply_snapshot_item(item: dict) -> None:
     pass
@@ -34,10 +34,12 @@ async def _created(object_id, payload, emitted_at, sequence_id) -> None:
 async def _profile_edited(object_id, payload, emitted_at, sequence_id) -> None:
     await (await storage()).merge_change(object_id, payload, sequence_id)
 
+
 async def _updated(object_id, payload, emitted_at, sequence_id) -> None:
     await (await storage()).merge_change(object_id,
                                          {k: v for k, v in payload.items() if k != "private_key_pem"},
                                          sequence_id)
+
 
 async def _avatar_changed(object_id, payload, emitted_at, sequence_id) -> None:
     await (await storage()).merge_change(object_id, {"avatar": payload or None}, sequence_id)
@@ -45,6 +47,10 @@ async def _avatar_changed(object_id, payload, emitted_at, sequence_id) -> None:
 
 async def _header_changed(object_id, payload, emitted_at, sequence_id) -> None:
     await (await storage()).merge_change(object_id, {"header": payload or None}, sequence_id)
+
+
+async def image_scaled(object_id, payload, emitted_at, sequence_id) -> None:
+    await (await storage()).scaled(object_id, payload["media_id"], payload["variants"], sequence_id)
 
 
 async def _cv_changed(object_id, payload, emitted_at, sequence_id) -> None:
@@ -99,6 +105,7 @@ handle_user_events, rebuild, reset_last_seen = \
                                           "profile_edited": _profile_edited,
                                           "avatar_changed": _avatar_changed,
                                           "header_changed": _header_changed,
+                                          "image_scaled": image_scaled,
                                           "cv_changed": _cv_changed,
                                           "keys_generated": _keys_generated,
                                           "deleted": _deleted,

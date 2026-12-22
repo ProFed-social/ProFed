@@ -111,6 +111,21 @@ def events(edited: dict, account: Optional[Account], username: str) -> list[tupl
                            if rendered(key, value) != rendered(key, recorded(account).get(key))})))
 
 
+def with_pictures(edits: list[tuple[str, dict]],
+                  references: dict[str, Optional[dict]],
+                  account: Optional[Account]) -> list[tuple[str, dict]]:
+    def differs(kind: str, reference: Optional[dict]) -> bool:
+        return reference is not None or getattr(account, kind) is not None
+
+    return ([(verb, {**payload, **{kind: reference for kind, reference in references.items() if reference is not None}})
+             for verb, payload in edits]
+            if account is None else
+            [*edits,
+             *((f"{kind}_changed", reference or {})
+               for kind, reference in references.items()
+               if differs(kind, reference))])
+
+
 def creation(username: str) -> UUID:
     return source_key(f"users|created|{username}").message_id(0)
 

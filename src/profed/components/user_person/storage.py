@@ -3,6 +3,7 @@
 
 from profed.core.persistence.base_storage import BaseStorage, init_pool
 from profed.core.readiness import NotReady
+from profed.models.scaled_images import still_shown, with_variants
 
 
 class _Storage(BaseStorage):
@@ -45,6 +46,20 @@ class _Storage(BaseStorage):
                                   last_changed_seq = $3
                               WHERE username = $1""",
                            username, partial, seq)
+
+    async def scaled(self, username: str, media_id: str, variants: set[str], seq: int) -> None:
+        await self.execute(f"""UPDATE
+                                   user_person.state
+                               SET
+                                   profile = {with_variants()},
+                                   last_changed_seq = $4
+                               WHERE
+                                   username = $1 AND
+                                   {still_shown()}""",
+                           username,
+                           media_id,
+                           variants,
+                           seq)
 
     async def mark_deleted(self, username: str, seq: int) -> None:
         await self.execute("""UPDATE user_person.state

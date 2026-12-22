@@ -4,6 +4,7 @@
 from typing import NoReturn, Optional
 
 from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.models.scaled_images import still_shown, with_variants
 
 
 class OrganizationActorStorage(BaseStorage):
@@ -45,6 +46,24 @@ class OrganizationActorStorage(BaseStorage):
                                            published""",
                                     organization,
                                     changes)
+
+    async def scaled(self, organization: str, media_id: str, variants: set[str]) -> Optional[dict]:
+        return await self.fetch_one(f"""UPDATE
+                                            organization_actor.organizations
+                                        SET
+                                            profile = {with_variants()}
+                                        WHERE
+                                            id = $1 AND
+                                            {still_shown()}
+                                        RETURNING
+                                            id,
+                                            handle,
+                                            profile,
+                                            public_key_pem,
+                                            published""",
+                                    organization,
+                                    media_id,
+                                    variants)
 
     async def deleted(self, organization: str) -> Optional[dict]:
         return await self.fetch_one("""DELETE FROM

@@ -107,3 +107,9 @@ async def test_a_malformed_event_is_skipped(fake_bus, store):
 
     store.granted.assert_not_awaited()
 
+
+async def test_a_finished_scaling_is_stored(fake_bus, store):
+    await replayed(fake_bus, message(1, "image_scaled", {"media_id": "m1", "variants": ["large"]}))
+
+    store.scaled.assert_awaited_once_with("o1", "m1", {"large"})
+

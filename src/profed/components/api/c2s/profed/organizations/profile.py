@@ -3,6 +3,7 @@
 
 import re
 
+from profed.core.media_storage import media_storage
 from profed.markup import html_of, markdown_of
 from profed.models.organization import OrganizationProfile
 
@@ -84,8 +85,16 @@ def changed(current: dict, changes: dict) -> dict:
 
 
 def shown(profile: dict) -> dict:
+    def address(reference: dict | None, variant: str) -> str | None:
+        return (media_storage().url_for(reference["media_id"], variant if variant in reference["variants"] else None)
+                if reference is not None else
+                None)
+
     def noted(whole: dict) -> dict:
-        return {**whole, "note": markdown_of(whole["summary"] or "")}
+        return {**whole,
+                "note": markdown_of(whole["summary"] or ""),
+                "avatar": address(whole["avatar"], "large"),
+                "header": address(whole["header"], "wide")}
 
     return noted(complete(profile))
 

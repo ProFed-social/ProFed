@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from profed.core.message_bus.source_key import source_key
 from profed.handles import is_organization_handle
 from profed.models.organization import edited_profile, refused
+from profed.models.scaled_images import ScaledImage
 from profed.topics.common import validate_verb
 
 
@@ -88,6 +89,7 @@ class AdminConfigured(BaseModel):
 def payloads() -> dict[str, type[BaseModel]]:
     return {"founded": Founded,
             "profile_edited": ProfileEdited,
+            "image_scaled": ScaledImage,
             "role_granted": RoleChanged,
             "role_revoked": RoleChanged,
             "transfer_offered": TransferOffered,

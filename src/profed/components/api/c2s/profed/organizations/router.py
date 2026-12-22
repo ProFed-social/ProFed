@@ -11,9 +11,11 @@ from profed.components.api.c2s.oauth.projection import register_token
 from profed.components.api.c2s.oauth.service import issue_token
 from profed.components.api.c2s.shared.actors import storage as actors
 from profed.components.api.c2s.shared.auth import current_token, current_user, person_of
+from profed.components.api.c2s.shared.media import pictures
 from profed.components.api.c2s.shared.organizations import storage
 from profed.components.api.c2s.shared.organizations.acting import membership
 from profed.components.api.c2s.shared.organizations.offered import avatar_of, face, offered, pictured
+from profed.core.media_storage import init_media_storage
 from profed.countries import choices as country_choices
 from profed.handles import is_marked_as_organization, moderation_handle, organization_handle, valid_segment
 from profed.http.signatures import generate_key_pair
@@ -22,13 +24,14 @@ from profed.languages import choices as language_choices
 from profed.topics.organizations_topic import founding
 
 from . import profile, rights, start
-from .editing import located, published, revised, validated
+from .editing import kept_pictures, located, published, revised, validated
 
 
 router = APIRouter()
 
 
 async def init(config: dict) -> None:
+    await init_media_storage()
     await start.established()
 
 
@@ -197,7 +200,9 @@ async def organization(organization_id: str, claims: Annotated[dict, Depends(cur
 async def edit(organization_id: str, request: Request, claims: Annotated[dict, Depends(current_user)]) -> dict:
     username = person_of(claims)
     row = await permitted(username, await existing(organization_id), membership)
-    changes = await revised(row, username, located(row, validated(await request.form())))
+    form = await request.form()
+    requested = located(row, validated(form))
+    changes = await revised(row, username, requested, await kept_pictures(row, claims, await pictures.submitted(form)))
 
     return {"id": row["id"], "handle": row["handle"], "profile": profile.shown({**row["profile"], **changes})}
 

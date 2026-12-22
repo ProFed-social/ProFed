@@ -23,6 +23,7 @@ def test_the_topic_is_called_organizations():
 def test_the_topic_declares_its_verbs():
     assert topic["verbs"] == {"founded",
                               "profile_edited",
+                              "image_scaled",
                               "role_granted",
                               "role_revoked",
                               "transfer_offered",
@@ -199,4 +200,16 @@ def test_one_handle_is_founded_once():
 
 def test_different_handles_are_founded_apart():
     assert founding("amce_") != founding("press.amce_")
+
+
+def test_a_finished_scaling_names_the_image_and_nobody():
+    assert validate_organizations_event("image_scaled", {"media_id": "m1", "variants": ["large"]}) == {
+        "media_id": "m1", "variants": {"large"}}
+
+
+def test_an_edit_may_set_and_remove_images():
+    images = {"avatar": {"media_id": "m1"}, "header": None}
+
+    assert validate_organizations_event("profile_edited", {"by": "alice", "profile": images}) == {
+        "by": "alice", "profile": {"avatar": {"media_id": "m1", "variants": set()}, "header": None}}
 

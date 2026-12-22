@@ -99,6 +99,8 @@ Issues should preferably be raised on Codeberg.
 
 - Python 3.11 or newer
 - uv (Python package manager)
+- `ffmpeg`, `pdfinfo` (poppler-utils), `jpegtran` (libjpeg-turbo-progs) and `exiftool`
+  (libimage-exiftool-perl) for uploads; tests that need `exiftool` are skipped without it
 
 Install uv:
 

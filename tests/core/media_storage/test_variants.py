@@ -3,16 +3,15 @@
 
 import io
 import subprocess
+from unittest.mock import patch
 
 import pytest
 from PIL import Image
-from unittest.mock import patch
-
 
 from profed.core.media_storage import variants
 
 
-def _jpeg(width: int, height: int, mode: str = "RGB", color = "red") -> bytes:
+def _jpeg(width: int, height: int, mode: str = "RGB", color="red") -> bytes:
     img = Image.new(mode, (width, height), color=color)
     buf = io.BytesIO()
     img.save(buf, format="JPEG")
@@ -39,6 +38,9 @@ def _png(width: int, height: int, mode: str = "RGBA") -> bytes:
 
 def _jpegtran(seen: list, output: bytes, returncode: int = 0):
     def run(command, **kwargs):
+        if command[0] != "jpegtran":
+            raise FileNotFoundError(command[0])
+
         seen.append(kwargs["input"])
 
         return subprocess.CompletedProcess(command, returncode, output, b"jpegtran said no")
@@ -48,13 +50,8 @@ def _jpegtran(seen: list, output: bytes, returncode: int = 0):
 
 def _animated_gif() -> bytes:
     frames = [Image.new("RGB", (100, 100), color=c) for c in ("red", "green", "blue")]
-    buf    = io.BytesIO()
-    frames[0].save(buf,
-                   format=        "GIF",
-                   save_all=      True,
-                   append_images= frames[1:],
-                   duration=      100,
-                   loop=          0)
+    buf = io.BytesIO()
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=100, loop=0)
     return buf.getvalue()
 
 
@@ -108,7 +105,7 @@ async def test_scale_image_png_with_alpha_preserves_rgba(fake_bus, fake_media_st
 
     img = Image.open(io.BytesIO(variant_data))
     assert img.format == "PNG"
-    assert img.mode   == "RGBA"
+    assert img.mode == "RGBA"
 
 
 @pytest.mark.asyncio
@@ -184,6 +181,7 @@ async def test_scale_image_reports_what_jpegtran_said(fake_bus, fake_media_stora
 
     with _jpegtran([], b"", returncode=1), pytest.raises(OSError, match="jpegtran said no"):
         await variants.scale_image(stored.file_id, "x", width=80, height=80)
+
 
 @pytest.mark.asyncio
 async def test_box_image_letterboxes_a_portrait_into_a_square(fake_bus, fake_media_storage):

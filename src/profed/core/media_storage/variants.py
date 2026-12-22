@@ -5,14 +5,17 @@ import asyncio
 import io
 import subprocess
 from typing import Awaitable, Callable, Optional
+
 from PIL import Image
+
 from profed.core.media_storage import media_storage
+from profed.core.media_storage.metadata import transferred
 
 
 OnComplete = Callable[[str, str, int, int, str], Awaitable[None]]
 
 
-def _transcode_baseline(image_bytes):
+def baseline_jpeg(image_bytes):
     try:
         result = subprocess.run(["jpegtran"], input=image_bytes, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except FileNotFoundError as exc:
@@ -48,18 +51,17 @@ async def scale_image(media_id: str,
                                        if fmt_in == "PNG" and img.mode in ("RGBA", "LA", "P") else
                                        "")).resize((width, height), Image.LANCZOS)
             buf = io.BytesIO()
-            img.save(buf,
-                     format=fmt_out,
-                     **({"quality": 85} if fmt_out in ("JPEG", "WEBP") else {}))
+            img.save(buf, format=fmt_out, **({"quality": 85} if fmt_out in ("JPEG", "WEBP") else {}))
 
-            return (buf.getvalue(), width, height, {"JPEG": "image/jpeg",
-                                                    "PNG": "image/png",
-                                                    "WEBP": "image/webp"}[fmt_out])
+            return (transferred(image_bytes, buf.getvalue()),
+                    width,
+                    height,
+                    {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}[fmt_out])
 
         try:
             return scale_pillow(image_bytes, width, height)
         except OSError:
-            return scale_pillow(_transcode_baseline(image_bytes), width, height)
+            return scale_pillow(baseline_jpeg(image_bytes), width, height)
 
     if width is None and height is None:
         raise ValueError("scale_image: at least one of width, height must be set")
@@ -97,12 +99,12 @@ async def box_image(media_id: str,
             buf = io.BytesIO()
             canvas.save(buf, format="JPEG", quality=85)
 
-            return buf.getvalue(), "image/jpeg"
+            return transferred(image_bytes, buf.getvalue()), "image/jpeg"
 
         try:
             return box_pillow(image_bytes, edge)
         except OSError:
-            return box_pillow(_transcode_baseline(image_bytes), edge)
+            return box_pillow(baseline_jpeg(image_bytes), edge)
 
     storage = media_storage()
     boxed, content_type = await asyncio.to_thread(box_with_fallback, await storage.retrieve(media_id), edge)

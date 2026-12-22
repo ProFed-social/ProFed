@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir --prefix=/install ".[profile_importer]"
 FROM python:3.13-slim
 
 RUN apt-get update \
- && apt-get install --no-install-recommends -y ffmpeg poppler-utils \
+ && apt-get install --no-install-recommends -y ffmpeg libimage-exiftool-perl libjpeg-turbo-progs poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /install /usr/local

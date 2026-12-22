@@ -31,6 +31,13 @@ class FakeActorStore:
             row["profile"] = {**row["profile"], **changes}
         return row
 
+    async def scaled(self, organization, media_id, variants):
+        row = self.rows.get(organization)
+        if row is None or (row["profile"].get("avatar") or {}).get("media_id") != media_id:
+            return None
+        row["profile"] = {**row["profile"], "avatar": {"media_id": media_id, "variants": variants}}
+        return row
+
     async def deleted(self, organization):
         return self.rows.pop(organization, None)
 
@@ -333,4 +340,40 @@ async def test_an_uninitialised_storage_says_so(monkeypatch):
 
     with pytest.raises(RuntimeError, match="organization_actor"):
         await storage()
+
+
+def with_avatar(sequence_id, media_id):
+    return message(sequence_id, "profile_edited", {"by": "alice", "profile": {"avatar": {"media_id": media_id}}})
+
+
+def scaled(sequence_id, media_id):
+    return message(sequence_id, "image_scaled", {"media_id": media_id, "variants": ["large", "small"]})
+
+
+async def test_the_original_is_described_first_and_the_scaled_image_later(fake_bus, store, fake_media_storage):
+    await replayed(fake_bus, message(1, "founded", founded()), with_avatar(2, "m1"), scaled(3, "m1"))
+
+    assert [event["payload"]["icon"]["url"] for event in published(fake_bus)[1:]] == [
+        "https://fake.example.com/m1", "https://fake.example.com/m1_large"]
+    assert source_key("organizations").message_id(3) in fake_bus.topic("organization_actors")._published_ids
+
+
+async def test_the_scaling_of_a_replaced_image_says_nothing(fake_bus, store, fake_media_storage):
+    await replayed(fake_bus,
+                   message(1, "founded", founded()),
+                   with_avatar(2, "m1"),
+                   with_avatar(3, "m2"),
+                   scaled(4, "m1"))
+
+    assert len(published(fake_bus)) == 3
+    assert published(fake_bus)[-1]["payload"]["icon"]["url"] == "https://fake.example.com/m2"
+
+
+async def test_a_scaling_answers_with_the_organization_still_showing_the_image(real_store, conn):
+    conn.fetchrow.return_value = {"id": "o1"}
+
+    assert await real_store.scaled("o1", "m1", {"large"}) == {"id": "o1"}
+    sql = flat(conn.fetchrow.await_args.args[0])
+    assert "WHERE id = $1 AND $2 IN (profile->'avatar'->>'media_id', profile->'header'->>'media_id')" in sql
+    assert conn.fetchrow.await_args.args[1:] == ("o1", "m1", {"large"})
 

@@ -3,7 +3,11 @@
 
 import logging
 from typing import Optional, Dict
+
+from pydantic import ValidationError
+
 from profed.models import UserProfile, Resume, MediaReference
+from profed.models.scaled_images import ScaledImage
 
 
 logger = logging.getLogger(__name__)
@@ -88,6 +92,14 @@ def _validate_image_changed(payload):
         logger.warning(_ignore_msg(f"image_changed must be empty or a valid media reference: {payload!r}; {exc}"))
 
 
+def validated_image_scaled(payload: dict) -> Optional[Dict]:
+    try:
+        return ScaledImage.model_validate(payload).model_dump()
+    except ValidationError as exc:
+        logger.warning(_ignore_msg(f"image_scaled has invalid payload: {payload!r}; {exc}"))
+        return None
+
+
 def _validate_cv_changed(payload):
     if payload == {} or set(payload) == {"resume"}:
         try:
@@ -130,6 +142,7 @@ def validate_users_event(event_type: str, payload) -> Optional[Dict]:
              "profile_edited": _validate_profile_edited,
              "avatar_changed": _validate_image_changed,
              "header_changed": _validate_image_changed,
+             "image_scaled": validated_image_scaled,
              "cv_changed": _validate_cv_changed,
              "keys_generated": _validate_keys_generated}.get(event_type,
                                                              _unknown_event_type))(payload)

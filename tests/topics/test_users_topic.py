@@ -165,3 +165,17 @@ def test_created_carries_the_mastodon_switches():
 def test_created_rejects_a_switch_that_is_not_a_boolean(switch):
     assert validate_users_event("created", {switch: "yes"}) is None
 
+
+def test_a_finished_scaling_names_the_image_and_its_variants():
+    assert validate_users_event("image_scaled", {"media_id": "m1", "variants": ["large", "small"]}) == {
+        "media_id": "m1", "variants": {"large", "small"}}
+
+
+@pytest.mark.parametrize("payload", [{},
+                                     {"media_id": "m1"},
+                                     {"media_id": "m1", "variants": []},
+                                     {"media_id": "", "variants": ["large"]},
+                                     {"media_id": "m1", "variants": ["large"], "url": "x"}])
+def test_a_scaling_without_image_or_variants_is_dropped(payload):
+    assert validate_users_event("image_scaled", payload) is None
+

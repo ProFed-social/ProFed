@@ -6,8 +6,9 @@ from typing import Annotated, NoReturn, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
+from starlette.datastructures import FormData
 
-from profed.components.api.c2s.profed.organizations.editing import mastodon_keys, revised, validated
+from profed.components.api.c2s.profed.organizations.editing import kept_pictures, mastodon_keys, revised, validated
 from profed.components.api.c2s.shared.activities import publish_activity, publish_raw_activity
 from profed.components.api.c2s.shared.auth import (acting_url,
                                                    claimed_username,
@@ -21,6 +22,7 @@ from profed.components.api.c2s.shared.known_accounts.service import (lookup_by_i
                                                                      lookup_by_actor_url,
                                                                      with_relatives,
                                                                      with_software)
+from profed.components.api.c2s.shared.media import pictures
 from profed.components.api.c2s.shared.organizations import storage as organizations_storage
 from profed.components.api.c2s.shared.pagination import paginated
 from profed.components.api.c2s.shared.statuses import as_objects, service
@@ -351,43 +353,72 @@ def organization_keys() -> tuple[str, ...]:
 
 
 async def organizational_credentials(form, claims: dict):
-    handle = claims["preferred_username"]
-    account = await credential_account(handle)
-    preferences = preferences_delta(form)
-    edited = {key: value for key, value in profile.submitted(form, handle).items() if key in organization_keys()}
-    row = await (await organizations_storage.storage()).organization(claims["organization"])
+    async def saved(account: Optional[Account], row: dict, preferences: dict, edited: dict, changes: dict):
+        images = await kept_pictures(row, claims, await pictures.submitted(form))
+        await revised(row, claims["person"], changes, images)
+        await kept_preferences(claims["preferred_username"], preferences, **recorded_person(claims))
+        return (Response(status_code=202)
+                if account is None else
+                profile.answered(account, edited, preferences).model_copy(update=pictures.shown(images)))
 
-    await revised(row if row is not None else refused(), claims["person"], validated(form, mastodon_keys()))
-    await kept_preferences(handle, preferences, **recorded_person(claims))
-
-    return Response(status_code=202) if account is None else profile.answered(account, edited, preferences)
+    return await saved(await credential_account(claims["preferred_username"]),
+                       await (await organizations_storage.storage()).organization(claims["organization"]) or refused(),
+                       preferences_delta(form),
+                       {key: value
+                        for key, value in profile.submitted(form, claims["preferred_username"]).items()
+                        if key in organization_keys()},
+                       validated(form, mastodon_keys()))
 
 
 async def personal_credentials(form, username: str):
-    account = await credential_account(username)
-    preferences = preferences_delta(form)
-    edited = profile.submitted(form, username)
-    events = profile.events(edited, account, username)
+    async def written(events: list[tuple[str, dict]]) -> None:
+        if events:
+            async with message_bus().topic("users").publish() as publish:
+                for event_type, payload in events:
+                    await publish(event_type=event_type,
+                                  object_id=username,
+                                  payload=payload,
+                                  message_id=profile.creation(username) if event_type == "created" else None)
 
-    await kept_preferences(username, preferences)
+    async def scaling_finished(result: dict) -> None:
+        await written([("image_scaled", result)])
 
-    if events:
-        async with message_bus().topic("users").publish() as publish:
-            for event_type, payload in events:
-                await publish(event_type=event_type,
-                              object_id=username,
-                              payload=payload,
-                              message_id=profile.creation(username) if event_type == "created" else None)
+    async def saved(account: Optional[Account], preferences: dict, edited: dict):
+        images = await pictures.stored(await pictures.submitted(form), username)
+        await kept_preferences(username, preferences)
+        await written(profile.with_pictures(profile.events(edited, account, username), images, account))
+        pictures.scaled_later(images, scaling_finished)
+        return (Response(status_code=202)
+                if account is None else
+                profile.answered(account, edited, preferences).model_copy(update=pictures.shown(images)))
 
-    return Response(status_code=202) if account is None else profile.answered(account, edited, preferences)
+    return await saved(await credential_account(username), preferences_delta(form), profile.submitted(form, username))
+
+
+async def edited_credentials(form, claims: dict):
+    return await (organizational_credentials(form, claims)
+                  if claims.get("organization") else
+                  personal_credentials(form, claimed_username(claims)))
 
 
 @router.patch("/accounts/update_credentials")
 async def update_credentials(request: Request, claims: Annotated[dict, Depends(current_user)]):
-    form = await request.form()
-    return await (organizational_credentials(form, claims)
-                  if claims.get("organization") else
-                  personal_credentials(form, claims.get("preferred_username") or claims["sub"]))
+    return await edited_credentials(await request.form(), claims)
+
+
+async def without_picture(kind: str, claims: dict):
+    not_found_if_none(await credential_account(claimed_username(claims)), "account_not_found")
+    return await edited_credentials(FormData([(f"profed_remove_{kind}", "true")]), claims)
+
+
+@router.delete("/profile/avatar")
+async def delete_avatar(claims: Annotated[dict, Depends(current_user)]):
+    return await without_picture("avatar", claims)
+
+
+@router.delete("/profile/header")
+async def delete_header(claims: Annotated[dict, Depends(current_user)]):
+    return await without_picture("header", claims)
 
 
 @router.get("/featured_tags")

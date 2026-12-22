@@ -192,3 +192,26 @@ def test_a_root_without_children_has_no_relatives():
 
     assert "parentOrganization" not in shown and "subOrganization" not in shown
 
+
+def pictured(variants: list[str]) -> dict:
+    return document({"avatar": {"media_id": "m1", "variants": variants},
+                     "header": {"media_id": "m2", "variants": variants}})
+
+
+def test_the_images_are_the_originals_until_they_are_scaled(fake_media_storage):
+    shown = pictured([])
+
+    assert shown["icon"] == {"type": "Image", "url": "https://fake.example.com/m1"}
+    assert shown["image"] == {"type": "Image", "url": "https://fake.example.com/m2"}
+
+
+def test_the_images_are_the_scaled_ones_once_they_exist(fake_media_storage):
+    shown = pictured(["large", "wide"])
+
+    assert (shown["icon"]["url"], shown["image"]["url"]) == ("https://fake.example.com/m1_large",
+                                                             "https://fake.example.com/m2_wide")
+
+
+def test_a_removed_image_is_left_out():
+    assert not {"icon", "image"} & document({"avatar": None, "header": None}).keys()
+
