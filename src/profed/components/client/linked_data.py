@@ -5,6 +5,7 @@ import re
 from typing import Iterable, Optional
 
 from profed.components.client.templating import is_picture, plain, profile_href
+from profed.contacts import classified
 
 
 def present(entries: dict) -> dict:
@@ -25,6 +26,19 @@ def links_of(account: dict) -> list[str]:
             if str(field.get("value") or "").startswith(("https://", "http://")) and field.get("state") != "gone"]
 
 
+def contacts_of(account: dict, kind: str) -> Optional[str | list[str]]:
+    def shortened(values: list[str]) -> Optional[str | list[str]]:
+        return values if len(values) > 1 else next(iter(values), None)
+
+    def read() -> Iterable[str]:
+        return (contact.text
+                for contact in (classified(field.get("name") or "", field.get("value") or "")
+                                for field in account.get("fields") or [])
+                if contact.kind == kind)
+
+    return shortened(unique(read()))
+
+
 def described(kind: str, account: dict, picture: str, **entries) -> dict:
     return present({"@context": "https://schema.org",
                     "@type": kind,
@@ -32,6 +46,9 @@ def described(kind: str, account: dict, picture: str, **entries) -> dict:
                     "url": account.get("url"),
                     picture: account.get("avatar") if is_picture(account.get("avatar")) else None,
                     "description": plain(account.get("note")),
+                    "email": contacts_of(account, "email"),
+                    "telephone": contacts_of(account, "tel"),
+                    "faxNumber": contacts_of(account, "fax"),
                     **entries,
                     "sameAs": links_of(account)})
 

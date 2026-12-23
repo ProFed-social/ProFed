@@ -146,6 +146,38 @@ def test_the_links_are_the_same_as():
     assert organization()["sameAs"] == ["https://shop.example"]
 
 
+def contacts_of(*fields, **changes) -> dict:
+    described = linked_data(account(fields=[{"name": name, "value": value} for name, value in fields], **changes))
+    return {key: described[key] for key in ("email", "telephone", "faxNumber", "sameAs") if key in described}
+
+
+@pytest.mark.parametrize("changes", ({"organization": facts()}, {"organization": None}), ids=("organization", "person"))
+def test_mail_telephone_and_fax_are_named(changes):
+    assert contacts_of(("Mail", "info@acme.example"),
+                       ("Phone", "+41 44 123 45 67"),
+                       ("Fax", "+41 44 123 45 68"),
+                       ("Web", "https://acme.example"),
+                       **changes) == {"email": "info@acme.example",
+                                      "telephone": "+41 44 123 45 67",
+                                      "faxNumber": "+41 44 123 45 68",
+                                      "sameAs": ["https://acme.example"]}
+
+
+def test_several_contacts_of_a_kind_are_listed_once_each():
+    assert contacts_of(("Phone", "+41 44 123 45 67"),
+                       ("Signal", "+41 79 123 45 67"),
+                       ("Office", "+41 44 123 45 67")) == {"telephone": ["+41 44 123 45 67", "+41 79 123 45 67"]}
+
+
+def test_a_contact_is_read_from_the_markup_of_other_servers():
+    assert contacts_of(("Mail", '<a href="mailto:info@acme.example">info@acme.example</a>')) == {
+        "email": "info@acme.example"}
+
+
+def test_an_address_that_is_no_mail_is_not_named_as_one():
+    assert contacts_of(("XMPP", "info@acme.example"), ("PayPal", "pay@acme.example"), ("Motto", "Be kind")) == {}
+
+
 def test_the_relatives_are_organizations():
     assert (organization()["parentOrganization"], organization()["subOrganization"]) == (
         {"@type": "Organization", "name": "ACME Group", "url": "https://example.com/@group"},

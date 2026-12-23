@@ -390,6 +390,7 @@ actor document.
 | `p-x-sub-organization h-card`     | `subOrganization`    | One per direct child, like the parent                                    |
 
 Every profile page also carries a schema.org description as JSON-LD, `Organization` or `Person`.
+Profile fields appear there as `email`, `telephone`, `faxNumber` and, for web addresses, `sameAs`.
 
 ### Profile fields (persons and organizations)
 
