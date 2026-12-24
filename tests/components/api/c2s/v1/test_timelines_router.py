@@ -41,7 +41,6 @@ BOB = Account(id="999", username="bob", acct="bob@remote.example", display_name=
 CAROL = Account(id="777", username="carol", acct="carol@remote.example", display_name="Carol", url=CAROL_URL)
 
 
-
 def _content_row():
     return {"mastodon_id": 424242,
             "url": NOTE_URL,
@@ -63,7 +62,8 @@ def _boost_row():
 class FakeStorage:
     def __init__(self, rows):
         self._rows = rows
-    async def fetch(self, username, limit=20, max_id=None, since_id=None, max_depth=20, viewer=None):
+
+    async def fetch(self, username, viewer, limit=20, max_id=None, since_id=None):
         return self._rows
 
 
@@ -220,9 +220,12 @@ def test_the_home_timeline_still_needs_a_login():
 
 def test_the_home_timeline_is_read_on_behalf_of_its_owner(fake_bus, client):
     storage = Mock(fetch=AsyncMock(return_value=[]))
+    made = AsyncMock(return_value=[])
 
-    with patch("profed.components.api.c2s.shared.statuses.user_timeline.storage", AsyncMock(return_value=storage)):
+    with (patch("profed.components.api.c2s.shared.statuses.user_timeline.storage", AsyncMock(return_value=storage)),
+          patch("profed.components.api.c2s.shared.statuses.service.make_statuses", made)):
         client.get("/timelines/home")
 
-    assert storage.fetch.await_args.kwargs["viewer"] == "https://example.com/actors/alice"
+    assert storage.fetch.await_args.args == ("alice", "https://example.com/actors/alice")
+    made.assert_awaited_once_with([], "https://example.com/actors/alice")
 

@@ -1,47 +1,53 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from typing import Dict, List, Optional, Sequence
+from typing import Optional, Sequence
+
 from profed.core.persistence.base_storage import BaseStorage, init_pool
 from profed.core.readiness import NotReady
 
 
 class _storage(BaseStorage):
-    def __init__(self, pool):
-        super().__init__(pool)
-
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
-                              api.user_timeline
-                                    (username   TEXT NOT NULL,
-                                     object_url TEXT NOT NULL,
-                                     PRIMARY KEY (username, object_url))""")
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.user_timeline
+                                  (username TEXT NOT NULL,
+                                   object_url TEXT NOT NULL,
+                                   addressed BOOLEAN NOT NULL,
+                                   PRIMARY KEY (username, object_url))""")
 
-    async def add(self, username: str, object_url: str) -> None:
-        await self.execute("""INSERT INTO api.user_timeline
-                                          (username, object_url)
-                              VALUES ($1, $2)
+    async def add(self, username: str, object_url: str, addressed: bool) -> None:
+        await self.execute("""INSERT INTO
+                                  api.user_timeline
+                                      (username, object_url, addressed)
+                              VALUES
+                                  ($1, $2, $3)
                               ON CONFLICT (username, object_url) DO NOTHING""",
                            username,
-                           object_url)
+                           object_url,
+                           addressed)
 
     async def remove(self, username: str, object_url: str) -> None:
-        await self.execute("""DELETE FROM api.user_timeline
-                              WHERE username = $1 AND object_url = $2""",
+        await self.execute("""DELETE FROM
+                                  api.user_timeline
+                              WHERE
+                                  username = $1 AND
+                                  object_url = $2""",
                            username,
                            object_url)
 
     async def remove_object(self, object_url: str) -> None:
-        await self.execute("""DELETE FROM api.user_timeline
-                              WHERE object_url = $1""",
+        await self.execute("""DELETE FROM
+                                  api.user_timeline
+                              WHERE
+                                  object_url = $1""",
                            object_url)
 
     async def fetch(self,
                     username: str,
+                    viewer: str,
                     limit: int = 20,
                     max_id: Optional[str] = None,
-                    since_id: Optional[str] = None,
-                    viewer: Optional[str] = None) -> List[dict]:
+                    since_id: Optional[str] = None) -> list[dict]:
         return await self.fetch_all("""
             WITH
                 private_access AS NOT MATERIALIZED
@@ -85,6 +91,14 @@ class _storage(BaseStorage):
                 (SELECT api.resolve_content(o.url) AS content) AS r
             WHERE
                 ut.username = $1 AND
+                (ut.addressed OR
+                 o.actor_url = $5 OR
+                 EXISTS (SELECT
+                             1
+                         FROM
+                             follows AS f
+                         WHERE
+                             f.following = o.actor_url)) AND
                 ($3::numeric IS NULL OR o.mastodon_id < $3::numeric) AND
                 ($4::numeric IS NULL OR o.mastodon_id > $4::numeric) AND
                 r.content IS NOT NULL
@@ -97,23 +111,38 @@ class _storage(BaseStorage):
                                     since_id,
                                     viewer)
 
-    def roots(self, username: str, max_depth: int = 20, hide: Sequence[str] = ()):
-        return self.stream("""SELECT o.mastodon_id,
-                                     api.discussion_root(api.content_url(o.url), $2) AS discussion
-                              FROM api.as_objects o
-                              JOIN api.user_timeline ut ON ut.object_url = o.url
-                              WHERE ut.username = $1 AND
-                                    o.visibility::text <> ALL($3::text[])
-                              ORDER BY o.mastodon_id DESC""",
+    def roots(self, username: str, viewer: str, max_depth: int = 20, hide: Sequence[str] = ()):
+        return self.stream("""SELECT
+                                  o.mastodon_id,
+                                  api.discussion_root(api.content_url(o.url), $2) AS discussion
+                              FROM
+                                  api.as_objects AS o JOIN
+                                  api.user_timeline AS ut ON ut.object_url = o.url
+                              WHERE
+                                  ut.username = $1 AND
+                                  o.visibility::text <> ALL($3::text[]) AND
+                                  (ut.addressed OR
+                                   o.actor_url = $4 OR
+                                   EXISTS (SELECT
+                                               1
+                                           FROM
+                                               api.follows AS f
+                                           WHERE
+                                               f.follower = $4 AND
+                                               f.following = o.actor_url AND
+                                               f.state = 'accepted'))
+                              ORDER BY
+                                  o.mastodon_id DESC""",
                            username,
                            max_depth,
-                           list(hide))
+                           list(hide),
+                           viewer)
 
 
 _instance: _storage | None = None
 
 
-async def init(config: Dict[str, str]) -> None:
+async def init(config: dict[str, str]) -> None:
     global _instance
     _instance = _storage(await init_pool(config))
 

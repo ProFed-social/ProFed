@@ -19,8 +19,8 @@ def _trigger(discussion: Optional[str] = "a1", mastodon_id=5):
 
 
 class _Status:
-    def __init__(self, id):
-        self.id = id
+    def __init__(self, status_id):
+        self.id = status_id
 
 
 def _part(url, mastodon_id, visible=True, parent=None, emitted_at: Optional[datetime] = NOW):
@@ -79,19 +79,22 @@ async def test_a_boost_is_no_dimension_of_the_block_any_more(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_timeline_wires_the_roots_through_grouping(monkeypatch):
-    async def rows(username):
+    async def rows(username, viewer):
+        captured.append((username, viewer))
         for row in [_trigger(mastodon_id=2), _trigger(mastodon_id=1)]:
             yield row
 
-    ut = SimpleNamespace(roots=lambda username, hide: rows(username))
+    captured = []
+    ut = SimpleNamespace(roots=lambda username, viewer, hide: rows(username, viewer))
     monkeypatch.setattr(service.user_timeline, "storage", AsyncMock(return_value=ut))
     monkeypatch.setattr(service,
                         "_build_block",
-                        AsyncMock(side_effect=lambda row, viewer: {"cursor": row["mastodon_id"]}))
+                        AsyncMock(side_effect=lambda row, viewer: {"cursor": row["mastodon_id"], "viewer": viewer}))
 
     blocks = await service.timeline("me", max_id=None, limit=20)
 
-    assert [block["cursor"] async for block in blocks] == [2]
+    assert [block async for block in blocks] == [{"cursor": 2, "viewer": "https://x/actors/me"}]
+    assert captured == [("me", "https://x/actors/me")]
 
 
 @pytest.mark.asyncio
@@ -164,7 +167,7 @@ async def test_timeline_asks_for_roots_without_private_messages(monkeypatch):
             yield row
 
     captured = {}
-    ut = SimpleNamespace(roots=lambda username, hide: rows(username, hide))
+    ut = SimpleNamespace(roots=lambda username, viewer, hide: rows(username, hide))
     monkeypatch.setattr(service.user_timeline, "storage", AsyncMock(return_value=ut))
 
     assert [block async for block in await service.timeline("me", max_id=None, limit=20)] == []

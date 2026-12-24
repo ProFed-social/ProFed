@@ -79,7 +79,7 @@ async def test_create_upserts_the_content_object_and_adds_the_membership(fake_ob
     await projection._on_store("https://remote/activities/1", _payload())
 
     assert ("upsert", ("424242", NOTE_ID, ACTOR_URL, STATUS, "content", None, None)) in fake_objects.calls
-    assert ("add", ("alice", NOTE_ID)) in fake_memberships.calls
+    assert ("add", ("alice", NOTE_ID, False)) in fake_memberships.calls
 
 
 @pytest.mark.asyncio
@@ -90,7 +90,7 @@ async def test_announce_upserts_a_boost_pointing_at_its_target(fake_objects, fak
     await projection._on_store(announce, _payload(reference=reference, status_id=announce))
 
     assert ("upsert", ("424242", announce, ACTOR_URL, STATUS, "announce", NOTE_ID, None)) in fake_objects.calls
-    assert ("add", ("alice", announce)) in fake_memberships.calls
+    assert ("add", ("alice", announce, False)) in fake_memberships.calls
 
 
 @pytest.mark.asyncio
@@ -126,7 +126,7 @@ async def test_snapshot_item_upserts_and_adds_the_membership(fake_objects, fake_
     await projection._apply_item(_payload())
 
     assert ("upsert", ("424242", NOTE_ID, ACTOR_URL, STATUS, "content", None, None)) in fake_objects.calls
-    assert ("add", ("alice", NOTE_ID)) in fake_memberships.calls
+    assert ("add", ("alice", NOTE_ID, False)) in fake_memberships.calls
 
 
 @pytest.mark.asyncio
@@ -147,7 +147,7 @@ async def test_create_from_the_timeline_topic_reaches_both_storages(fake_bus, fa
     await projection.rebuild()
 
     assert ("upsert", ("424242", NOTE_ID, ACTOR_URL, STATUS, "content", None, None)) in fake_objects.calls
-    assert ("add", ("alice", NOTE_ID)) in fake_memberships.calls
+    assert ("add", ("alice", NOTE_ID, False)) in fake_memberships.calls
 
 
 @pytest.mark.asyncio
@@ -205,7 +205,43 @@ async def test_a_private_message_is_still_added_to_the_user_timeline(fake_object
     await projection._on_store("https://remote/activities/1",
                                {**_payload(), "visibility": "direct", "recipients": [LOCAL_ACTOR]})
 
-    assert ("add", ("alice", NOTE_ID)) in fake_memberships.calls
+    assert ("add", ("alice", NOTE_ID, True)) in fake_memberships.calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("visibility", ["public", "followers", "direct"])
+async def test_a_post_that_names_the_user_is_addressed_to_them(fake_objects, fake_memberships, visibility):
+    await projection._on_store("https://remote/activities/1",
+                               {**_payload(), "visibility": visibility, "recipients": [ACTOR_URL, LOCAL_ACTOR]})
+
+    assert fake_memberships.calls == [("add", ("alice", NOTE_ID, True))]
+
+
+@pytest.mark.asyncio
+async def test_a_post_that_names_somebody_else_here_is_not_addressed_to_the_user(fake_objects, fake_memberships):
+    await projection._on_store("https://remote/activities/1", {**_payload(username="bob"), "recipients": [LOCAL_ACTOR]})
+
+    assert fake_memberships.calls == [("add", ("bob", NOTE_ID, False))]
+
+
+@pytest.mark.asyncio
+async def test_a_boost_is_addressed_to_nobody(fake_objects, fake_memberships):
+    announce = "https://remote/bob#announce/1"
+
+    await projection._on_store(announce,
+                               {**_payload(reference={"kind": "announce", "url": NOTE_ID}, status_id=announce),
+                                "recipients": [LOCAL_ACTOR]})
+
+    assert fake_memberships.calls == [("add", ("alice", announce, False))]
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_names_the_user_is_addressed_to_them(fake_objects, fake_memberships):
+    await projection._on_store("https://remote/activities/1",
+                               {**_payload(reference={"kind": "reply", "url": "https://example.com/notes/0"}),
+                                "recipients": [LOCAL_ACTOR]})
+
+    assert fake_memberships.calls == [("add", ("alice", NOTE_ID, True))]
 
 
 @pytest.mark.asyncio

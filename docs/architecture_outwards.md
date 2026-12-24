@@ -27,6 +27,7 @@
    - 3.10 [Accounts That Move](#310-accounts-that-move)
    - 3.11 [Who May Say What](#311-who-may-say-what)
    - 3.12 [Documents in an Unexpected Form](#312-documents-in-an-unexpected-form)
+   - 3.13 [What the Home Timeline Shows](#313-what-the-home-timeline-shows)
 4. [Discussion](#4-discussion)
 - [Appendix A: JSON-LD Examples](#appendix-a-json-ld-examples)
 - [Appendix B: Microformats2 Field Mapping](#appendix-b-microformats2-field-mapping)
@@ -304,6 +305,18 @@ Other servers send documents that ProFed does not expect, by mistake or on purpo
 **An event that cannot be used is skipped.** If a projection fails because of the data in an event, it writes the error and the number of the event to the log and goes on with the next event. While the projections are rebuilt, the same applies to a single row. Nothing is lost: the event stays in the topic, and once the cause is fixed, the next start takes it into account. Trouble that is not about the data, such as a lost connection to the database, still stops the component.
 
 **Reading a document takes time in proportion to its size.** The tests feed the largest allowed documents to the code that reads them. Web pages, which can be larger, are first reduced to the few tags ProFed needs, and are read outside the event loop.
+
+### 3.13 What the Home Timeline Shows
+
+Anybody can deliver a post to an inbox. The home timeline therefore shows only part of what arrives:
+
+- posts and shares of the accounts the user follows
+- the user's own posts and shares
+- posts that name the user in `to` or `cc`, for example because they mention or answer them
+
+A share by somebody the user does not follow stays out even if it names the user. Mastodon names the author of the shared post in `cc`, and that is no message to them.
+
+Everything else is hidden, not discarded. ProFed decides when the timeline is read, not when a post arrives. Whoever follows an account sees at once what it delivered before, and unfollowing hides it again. Hidden posts stay in the topics together with their sender, so unwanted deliveries can be traced back to whoever sent them.
 
 ---
 
