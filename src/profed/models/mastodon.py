@@ -288,7 +288,7 @@ class Status(BaseModel):
             return {"attributed_to": members} if members else {}
 
         def create_status(cls, status_id, account, activity, obj):
-            def built(mentions: list[dict]):
+            def built(mentions: list[dict], object_id: str):
                 return cls(id=status_id,
                            account=account,
                            created_at=obj.get("published", "1970-01-01T00:00:00.000Z"),
@@ -296,15 +296,15 @@ class Status(BaseModel):
                            sensitive=obj.get("sensitive") is True,
                            spoiler_text=warning(obj),
                            visibility=_visibility(obj, activity, mentions),
-                           uri=activity.get("id", ""),
-                           url=_href(obj.get("url")) or activity.get("id", ""),
+                           uri=object_id,
+                           url=_href(obj.get("url")) or object_id,
                            content=obj.get("content", ""),
                            mentions=mentions,
                            tags=tags_from_tag(obj.get("tag", [])),
                            media_attachments=media_attachments_from_attachment(obj.get("attachment", [])),
                            profed=attribution(credited(activity.get("actor", ""), obj.get("attributedTo"))))
 
-            return built(mentions_from_tag(obj.get("tag", [])))
+            return built(mentions_from_tag(obj.get("tag", [])), obj.get("id") or activity.get("id", ""))
 
         return create_status(cls=cls,
                              status_id=status_id,

@@ -264,7 +264,7 @@ def test_from_activity_builds_status_with_given_account():
 
     assert status.id == "42"
     assert status.account.id == "7"
-    assert status.uri == "https://r.example/notes/1#create"
+    assert status.uri == "https://r.example/notes/1"
     assert status.url == "https://r.example/notes/1"
     assert status.content == "hi @dave@r.example"
     assert status.mentions == [{"id": account_id("dave@r.example"), "username": "dave",
@@ -281,6 +281,36 @@ def test_from_activity_reads_the_url_from_a_link_array():
     status = Status.from_activity(activity, status_id="42")
 
     assert status.url == "https://r.example/notes/1"
+
+
+def test_a_post_without_a_page_of_its_own_is_reached_at_its_id():
+    status = Status.from_activity({"actor": "https://r.example/actors/dave",
+                                   "id": "https://r.example/actors/dave#create/1",
+                                   "object": {"id": "https://r.example/notes/1", "content": "hi"}},
+                                  status_id="42")
+
+    assert (status.uri, status.url) == ("https://r.example/notes/1", "https://r.example/notes/1")
+
+
+def test_a_post_with_a_page_of_its_own_is_reached_there():
+    status = Status.from_activity({"actor": "https://r.example/actors/dave",
+                                   "id": "https://r.example/actors/dave#create/1",
+                                   "object": {"id": "https://r.example/notes/1",
+                                              "url": "https://r.example/@dave/1",
+                                              "content": "hi"}},
+                                  status_id="42")
+
+    assert (status.uri, status.url) == ("https://r.example/notes/1", "https://r.example/@dave/1")
+
+
+def test_a_boost_is_known_by_the_id_of_the_activity():
+    status = Status.from_activity({"actor": "https://r.example/actors/dave",
+                                   "id": "https://r.example/actors/dave#announce/1",
+                                   "object": "https://r.example/notes/1"},
+                                  status_id="42")
+
+    assert (status.uri, status.url) == ("https://r.example/actors/dave#announce/1",
+                                        "https://r.example/actors/dave#announce/1")
 
 
 def test_from_activity_uses_placeholder_account_when_missing():

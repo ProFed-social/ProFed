@@ -27,20 +27,16 @@ def account(actor_url):
     return Account(id="999", username=name, acct=f"{name}@remote.example", display_name=name, url=actor_url)
 
 
-def message(mastodon_id, url=None):
+def message(mastodon_id, uri=None):
     return Status(id=mastodon_id,
                   account=account(bob()),
                   created_at="2026-01-01T00:00:00+00:00",
-                  uri=url or f"https://r/{mastodon_id}",
-                  url=url or f"https://r/{mastodon_id}")
+                  uri=uri or f"https://r/{mastodon_id}",
+                  url=f"https://r/@bob/{mastodon_id}")
 
 
 def talk(**changes):
-    return {"conversation_id": "https://r/root",
-            "accounts": [bob()],
-            "last_message": "https://r/m4",
-            "cursor": 400,
-            **changes}
+    return {"id": 42, "accounts": [bob()], "last_message": "https://r/m4", "cursor": 400, **changes}
 
 
 @pytest.fixture
@@ -50,9 +46,7 @@ def stores():
 
     found = SimpleNamespace(conversations=Mock(conversations_of=AsyncMock(return_value=[]),
                                                messages_of=AsyncMock(return_value=[])),
-                            objects=Mock(rows_for_urls=AsyncMock(return_value=[]),
-                                         mastodon_ids_for=AsyncMock(return_value={"https://r/root": "42"}),
-                                         url_for=AsyncMock(return_value="https://r/root")),
+                            objects=Mock(rows_for_urls=AsyncMock(return_value=[])),
                             accounts=Mock(get_by_actor_url=AsyncMock(side_effect=entry)),
                             made=AsyncMock(return_value=[]))
     shared = "profed.components.api.c2s.shared"
@@ -87,14 +81,24 @@ def test_conversations_lists_grouped_chats_with_accounts_and_last_status(client,
     assert data[0]["id"] == "42"
     assert data[0]["unread"] is False
     assert data[0]["accounts"][0]["username"] == "bob"
-    assert data[0]["last_status"]["url"] == "https://r/m4"
+    assert data[0]["last_status"]["id"] == "10"
 
 
-def test_conversations_empty_when_user_has_none(client):
+def test_each_conversation_gets_its_own_last_status(client, stores):
+    stores.conversations.conversations_of.return_value = [talk(id=42), talk(id=43, last_message="https://r/m9")]
+    stores.made.return_value = [message("11", "https://r/m9"), message("10", "https://r/m4")]
+
+    response = client.get("/conversations")
+
+    assert [(entry["id"], entry["last_status"]["id"]) for entry in response.json()] == [("42", "10"), ("43", "11")]
+
+
+def test_conversations_empty_when_user_has_none(client, stores):
     response = client.get("/conversations")
 
     assert response.status_code == 200
     assert response.json() == []
+    stores.objects.rows_for_urls.assert_not_awaited()
 
 
 def test_conversations_uses_a_placeholder_for_unknown_participants(client, stores):
@@ -113,7 +117,7 @@ def test_conversation_messages_joins_the_conversation_with_the_objects(client, s
     response = client.get("/conversations/42/messages")
 
     assert response.status_code == 200
-    assert [status["url"] for status in response.json()] == ["https://r/root", "https://r/m1"]
+    assert [status["uri"] for status in response.json()] == ["https://r/root", "https://r/m1"]
 
 
 def test_the_messages_are_read_on_behalf_of_the_logged_in_user(client, stores):
@@ -121,8 +125,7 @@ def test_the_messages_are_read_on_behalf_of_the_logged_in_user(client, stores):
 
     client.get("/conversations/42/messages")
 
-    stores.objects.url_for.assert_awaited_once_with("42")
-    stores.conversations.messages_of.assert_awaited_once_with("https://r/root", alice(), 40, None)
+    stores.conversations.messages_of.assert_awaited_once_with("42", alice(), 40, None)
     stores.made.assert_awaited_once_with([{"url": "https://r/m1"}], alice())
 
 
@@ -142,13 +145,31 @@ def test_a_conversation_without_messages_has_no_link_header(client):
 def test_the_cursor_reaches_the_storage(client, stores):
     client.get("/conversations/42/messages?max_id=400&limit=7")
 
-    stores.conversations.messages_of.assert_awaited_once_with("https://r/root", alice(), 7, "400")
+    stores.conversations.messages_of.assert_awaited_once_with("42", alice(), 7, "400")
+
+
+def test_an_id_that_is_no_number_names_no_conversation(client, stores):
+    response = client.get("/conversations/nonsense/messages")
+
+    assert (response.status_code, response.json()) == (200, [])
+    stores.conversations.messages_of.assert_not_awaited()
 
 
 def test_the_last_messages_are_read_on_behalf_of_the_logged_in_user(client, stores):
     stores.conversations.conversations_of.return_value = [talk()]
+    stores.objects.rows_for_urls.return_value = [{"url": "https://r/m4"}]
 
     client.get("/conversations")
 
-    assert stores.objects.rows_for_urls.await_args.args == (["https://r/m4"], alice())
+    stores.objects.rows_for_urls.assert_awaited_once_with(["https://r/m4"], alice())
+    stores.made.assert_awaited_once_with([{"url": "https://r/m4"}], alice())
+
+
+def test_the_next_page_of_conversations_starts_before_the_last_message_of_the_oldest_one(client, stores):
+    stores.conversations.conversations_of.return_value = [talk(cursor=900), talk(id=43, cursor=700)]
+
+    response = client.get("/conversations?max_id=950&limit=2")
+
+    assert 'max_id=700>; rel="next"' in response.headers["Link"]
+    stores.conversations.conversations_of.assert_awaited_once_with(alice(), 2, "950")
 

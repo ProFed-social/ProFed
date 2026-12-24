@@ -82,6 +82,7 @@ async def make_statuses(rows: list[dict], viewer: str | None = None) -> list[Sta
             def built(status: dict, url: str, author: Account, cards: list[dict]) -> Status:
                 return Status(**{**status,
                                  "id": str(row["content"]["mastodon_id"]),
+                                 "uri": url,
                                  **({"card": cards[0]} if cards else {}),
                                  "profed": {**({"cards": cards} if cards else {}), **credited(author)},
                                  "mentions": [current(mention) for mention in mentioned_in(row)],

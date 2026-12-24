@@ -36,6 +36,16 @@ def _patches(store):
 
 
 @pytest.mark.asyncio
+async def test_a_status_is_known_by_the_id_of_its_object(fake_bus):
+    cached, storage = _patches(_store())
+
+    with cached, storage:
+        result = await service.make_statuses([_row({"id": "5", "uri": "https://x/actors/alice#create/1"})])
+
+    assert result[0].uri == "https://x/notes/5"
+
+
+@pytest.mark.asyncio
 async def test_make_statuses_resolves_in_reply_to_id_to_the_parent_mastodon_id(fake_bus):
     row = _row({"id": "5", "in_reply_to_id": "https://x/notes/1"})
     store = _store(mastodon_ids_for=AsyncMock(return_value={"https://x/notes/1": "99"}))

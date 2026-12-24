@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import re
+from datetime import datetime, timedelta, timezone
 from functools import cache
 from unittest.mock import AsyncMock, Mock
 
@@ -112,6 +114,51 @@ async def test_conversation_list_lists_the_users_conversations(monkeypatch):
     assert "Bob" in body
     assert "last message here" in body
     assert "/conversations/42" in body
+
+
+async def previewed_in_the_list(monkeypatch, **last_status):
+    _login(monkeypatch)
+    _api(monkeypatch, [{**_conversation(),
+                        "last_status": {"content": "", "created_at": "2026-07-15T10:00:00Z", **last_status}}])
+
+    body = (await _fetch(_app(monkeypatch), "/conversations")).text
+
+    return re.findall(r'<span class="conversation-preview[^>]*>([^<]*)</span>', body), body
+
+
+async def test_the_preview_of_a_message_with_a_warning_shows_the_warning_only(monkeypatch):
+    shown, body = await previewed_in_the_list(monkeypatch, content="<p>the ending</p>", spoiler_text="Spoiler & more")
+
+    assert shown == ["CW: Spoiler &amp; more"]
+    assert "the ending" not in body
+
+
+async def test_the_preview_keeps_paragraphs_apart(monkeypatch):
+    shown, _ = await previewed_in_the_list(monkeypatch, content="<p>first</p><p>second</p>")
+
+    assert shown == ["first second"]
+
+
+async def test_the_preview_of_a_message_without_words_names_the_attachment(monkeypatch):
+    shown, _ = await previewed_in_the_list(monkeypatch, media_attachments=[{"id": "1"}])
+
+    assert shown == ["Attachment"]
+
+
+async def test_a_message_without_anything_has_no_preview(monkeypatch):
+    shown, body = await previewed_in_the_list(monkeypatch)
+
+    assert shown == []
+    assert "conversation-time" in body
+
+
+async def test_the_list_says_how_long_ago_the_last_message_was_written(monkeypatch):
+    written = datetime.now(timezone.utc) - timedelta(minutes=5, seconds=10)
+
+    _, body = await previewed_in_the_list(monkeypatch, content="<p>hi</p>", created_at=written.isoformat())
+
+    assert re.findall(r'<time class="conversation-time"[^>]*title="([^"]*)">([^<]*)</time>', body) == \
+        [(written.strftime("%Y-%m-%d %H:%M"), "5 minutes ago")]
 
 
 async def test_conversation_list_without_conversations_says_so(monkeypatch):

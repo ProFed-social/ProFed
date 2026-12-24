@@ -2,21 +2,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-from fastapi import APIRouter, Depends, Query
 from typing import Annotated, Optional
-from profed.identity import actor_url_from_username
-from profed.models.mastodon import Account, Conversation, placeholder_account
+
+from fastapi import APIRouter, Depends, Query
+
 from profed.components.api.c2s.shared.auth import current_user
-from profed.components.api.c2s.shared.pagination import cursor_in, only, paginated
 from profed.components.api.c2s.shared.conversations import storage as conversations
 from profed.components.api.c2s.shared.known_accounts import storage as known_accounts
-from profed.components.api.c2s.shared.statuses import as_objects
-from profed.components.api.c2s.shared.statuses import service
+from profed.components.api.c2s.shared.pagination import cursor_in, only, paginated
+from profed.components.api.c2s.shared.statuses import as_objects, service
+from profed.identity import actor_url_from_username
+from profed.models.mastodon import Account, Conversation, Status, placeholder_account
 
 
 router = APIRouter()
-
-
 active = False
 
 
@@ -31,28 +30,32 @@ async def get_conversations(claims: Annotated[dict, Depends(current_user)],
                             limit: int = Query(default=20, ge=1, le=40),
                             max_id: Optional[str] = Query(default=None)):
     viewer = actor_url_from_username(claims.get("preferred_username") or claims.get("sub"))
-    rows = await (await conversations.storage()).conversations_of(viewer, limit, max_id)
-    if not rows:
-        return []
 
-    objects = await as_objects.storage()
-    accounts = await known_accounts.storage()
-    last_status = {status.url: status
-                   for status in await service.make_statuses(
-                       await objects.rows_for_urls([row["last_message"] for row in rows], viewer), viewer)}
-    roots = await objects.mastodon_ids_for([row["conversation_id"] for row in rows])
-
-    async def accounts_of(actor_urls):
-        async def resolve(actor_url):
-            entry = await accounts.get_by_actor_url(actor_url)
+    async def accounts_of(actor_urls: list[str]) -> list[Account]:
+        async def resolve(actor_url: str) -> Account:
+            entry = await (await known_accounts.storage()).get_by_actor_url(actor_url)
             return Account.model_validate(entry["account"]) if entry else placeholder_account(actor_url)
-        return await asyncio.gather(*(resolve(actor_url) for actor_url in actor_urls))
 
-    return [{"cursor": row["cursor"],
-             "conversation": Conversation(id=roots.get(row["conversation_id"], row["conversation_id"]),
-                                          accounts=await accounts_of(row["accounts"]),
-                                          last_status=last_status.get(row["last_message"]))}
-            for row in rows]
+        return await asyncio.gather(*map(resolve, actor_urls))
+
+    async def posts(urls: list[str]) -> list[dict]:
+        return await (await as_objects.storage()).rows_for_urls(urls, viewer)
+
+    async def last_statuses(rows: list[dict]) -> dict[str, Status]:
+        return {status.uri: status
+                for status in await service.make_statuses(await posts([row["last_message"] for row in rows]), viewer)}
+
+    async def listed(rows: list[dict], last: dict[str, Status]) -> list[dict]:
+        return [{"cursor": row["cursor"],
+                 "conversation": Conversation(id=str(row["id"]),
+                                              accounts=await accounts_of(row["accounts"]),
+                                              last_status=last.get(row["last_message"]))}
+                for row in rows]
+
+    async def shown(rows: list[dict]) -> list[dict]:
+        return await listed(rows, await last_statuses(rows)) if rows else []
+
+    return await shown(await (await conversations.storage()).conversations_of(viewer, limit, max_id))
 
 
 @router.get("/conversations/{conversation_id}/messages")
@@ -61,15 +64,14 @@ async def conversation_messages(conversation_id: str,
                                 claims: Annotated[dict, Depends(current_user)],
                                 limit: int = Query(default=40, ge=1, le=80),
                                 max_id: Optional[str] = Query(default=None)):
-    async def seen_by(viewer: str) -> list:
-        return await service.make_statuses(await (await conversations.storage()).messages_of(await root_url(),
+    async def seen_by(viewer: str) -> list[Status]:
+        return await service.make_statuses(await (await conversations.storage()).messages_of(conversation_id,
                                                                                              viewer,
                                                                                              limit,
                                                                                              max_id),
                                            viewer)
 
-    async def root_url() -> str:
-        return await (await as_objects.storage()).url_for(conversation_id) or conversation_id
-
-    return await seen_by(actor_url_from_username(claims.get("preferred_username") or claims.get("sub")))
+    return (await seen_by(actor_url_from_username(claims.get("preferred_username") or claims.get("sub")))
+            if conversation_id.isdigit() else
+            [])
 

@@ -2,43 +2,41 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Optional
+
 from profed.core.persistence.base_storage import BaseStorage, init_pool
 from profed.core.readiness import NotReady
 
 
 class _storage(BaseStorage):
-    def __init__(self, pool):
-        super().__init__(pool)
-
     async def ensure_schema(self) -> None:
-        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
-                              api.conversations
-                                    (conversation_id TEXT        NOT NULL,
-                                     message_id      TEXT        NOT NULL,
-                                     parent          TEXT,
-                                     message_time    TIMESTAMPTZ NOT NULL,
-                                     mastodon_id     NUMERIC     NOT NULL,
-                                     PRIMARY KEY (message_id))""")
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.conversations
+                                  (conversation_id TEXT NOT NULL,
+                                   message_id TEXT NOT NULL,
+                                   parent TEXT,
+                                   message_time TIMESTAMPTZ NOT NULL,
+                                   mastodon_id NUMERIC NOT NULL,
+                                   PRIMARY KEY (message_id))""")
         await self.execute("""CREATE INDEX IF NOT EXISTS conversations_parent
                               ON api.conversations (parent)""")
         await self.execute("""CREATE INDEX IF NOT EXISTS conversations_conversation
                               ON api.conversations (conversation_id)""")
-        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
-                              api.conversation_participants
-                                    (conversation_id TEXT        NOT NULL,
-                                     actor_url       TEXT        NOT NULL,
-                                     begin_with      TEXT        NOT NULL,
-                                     begin_time      TIMESTAMPTZ NOT NULL,
-                                     PRIMARY KEY (conversation_id, actor_url))""")
+        await self.execute("""CREATE INDEX IF NOT EXISTS conversations_mastodon_id
+                              ON api.conversations (mastodon_id)""")
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.conversation_participants
+                                  (conversation_id TEXT NOT NULL,
+                                   actor_url TEXT NOT NULL,
+                                   begin_with TEXT NOT NULL,
+                                   begin_time TIMESTAMPTZ NOT NULL,
+                                   PRIMARY KEY (conversation_id, actor_url))""")
 
     async def record(self,
-                     message_url:  str,
-                     parent:       Optional[str],
+                     message_url: str,
+                     parent: Optional[str],
                      message_time: datetime,
-                     mastodon_id:  str,
-                     sender:       str,
-                     recipients:   List[str]) -> None:
+                     mastodon_id: str,
+                     sender: str,
+                     recipients: list[str]) -> None:
         keep_earliest = """ON CONFLICT (conversation_id, actor_url) DO UPDATE
                            SET begin_with = CASE
                                    WHEN EXCLUDED.begin_time < conversation_participants.begin_time
@@ -106,7 +104,7 @@ class _storage(BaseStorage):
         await add_participants(conversation_id)
         await merge(conversation_id)
 
-    async def recipients_for(self, in_reply_to: str, sender: str) -> List[str]:
+    async def recipients_for(self, in_reply_to: str, sender: str) -> list[str]:
         rows = await self.fetch_all("""
             SELECT
                 other.actor_url
@@ -123,44 +121,66 @@ class _storage(BaseStorage):
                                     sender)
         return [row["actor_url"] for row in rows]
 
-    async def conversations_of(self, actor_url: str, limit: int, max_id: Optional[str]) -> List[dict]:
+    async def conversations_of(self, actor_url: str, limit: int, max_id: Optional[str]) -> list[dict]:
         return await self.fetch_all("""
+            WITH
+                readable AS
+                    (SELECT
+                         c.conversation_id,
+                         c.message_id,
+                         c.mastodon_id
+                     FROM
+                         api.conversation_participants AS me INNER JOIN
+                         api.conversations AS c ON c.conversation_id = me.conversation_id INNER JOIN
+                         api.as_objects AS o ON o.url = c.message_id LEFT JOIN
+                         api.private_object_access AS a ON
+                             a.object_url = o.url AND
+                             a.actor_url = $1
+                     WHERE
+                         me.actor_url = $1 AND
+                         (o.visibility = 'public' OR
+                          o.actor_url = $1 OR
+                          a.object_url IS NOT NULL)),
+                talk AS
+                    (SELECT
+                         conversation_id,
+                         COALESCE(max(mastodon_id) FILTER (WHERE message_id = conversation_id),
+                                  min(mastodon_id)) AS id,
+                         max(mastodon_id) AS cursor,
+                         (array_agg(message_id ORDER BY mastodon_id DESC))[1] AS last_message
+                     FROM
+                         readable
+                     GROUP BY
+                         conversation_id)
             SELECT
-                me.conversation_id,
+                talk.id,
                 array_agg(other.actor_url
                           ORDER BY COALESCE(other.actor_url = root.actor_url, false) DESC,
                                    other.begin_time,
                                    other.actor_url) AS accounts,
-                last.message_id AS last_message,
-                last.cursor
+                talk.last_message,
+                talk.cursor
             FROM
-                api.conversation_participants AS me INNER JOIN
-                api.conversation_participants AS other ON me.conversation_id = other.conversation_id AND
-                                                          me.actor_url <> other.actor_url INNER JOIN
-                (SELECT
-                    conversation_id,
-                    max(mastodon_id) AS cursor,
-                    (array_agg(message_id ORDER BY mastodon_id DESC))[1] AS message_id
-                FROM
-                    api.conversations
-                GROUP BY
-                    conversation_id) AS last ON last.conversation_id = me.conversation_id LEFT JOIN
-                api.as_objects AS root ON root.url = me.conversation_id
+                talk INNER JOIN
+                api.conversation_participants AS other ON
+                    other.conversation_id = talk.conversation_id AND
+                    other.actor_url <> $1 LEFT JOIN
+                api.as_objects AS root ON root.url = talk.conversation_id
             WHERE
-                me.actor_url = $1 AND
-                ($3::numeric IS NULL OR last.cursor < $3::numeric)
+                $3::numeric IS NULL OR
+                talk.cursor < $3::numeric
             GROUP BY
-                me.conversation_id,
-                last.message_id,
-                last.cursor
+                talk.id,
+                talk.last_message,
+                talk.cursor
             ORDER BY
-                last.cursor DESC
+                talk.cursor DESC
             LIMIT $2""",
                                     actor_url,
                                     limit,
                                     max_id)
 
-    async def messages_of(self, conversation_id: str, viewer: str, limit: int, max_id: Optional[str]) -> list[dict]:
+    async def messages_of(self, mastodon_id: str, viewer: str, limit: int, max_id: Optional[str]) -> list[dict]:
         return await self.fetch_all("""
             WITH
                 readable AS NOT MATERIALIZED
@@ -185,7 +205,7 @@ class _storage(BaseStorage):
                                    'actor', o.actor_url,
                                    'url', o.url,
                                    'mastodon_id', o.mastodon_id) AS content,
-                CASE WHEN c.parent = c.conversation_id OR p.url IS NULL THEN NULL
+                CASE WHEN p.url IS NULL OR c.parent = c.conversation_id OR p.mastodon_id = $1::numeric THEN NULL
                      ELSE jsonb_build_object('status', p.status,
                                              'actor', p.actor_url,
                                              'url', p.url,
@@ -196,12 +216,17 @@ class _storage(BaseStorage):
                 readable AS o ON o.url = c.message_id LEFT JOIN
                 readable AS p ON p.url = c.parent
             WHERE
-                c.conversation_id = $1 AND
+                c.conversation_id = (SELECT
+                                         conversation_id
+                                     FROM
+                                         api.conversations
+                                     WHERE
+                                         mastodon_id = $1::numeric) AND
                 ($3::numeric IS NULL OR o.mastodon_id < $3::numeric)
             ORDER BY
                 o.mastodon_id DESC
             LIMIT $2""",
-                                    conversation_id,
+                                    mastodon_id,
                                     limit,
                                     max_id,
                                     viewer)
@@ -210,7 +235,7 @@ class _storage(BaseStorage):
 _instance: _storage | None = None
 
 
-async def init(config: Dict[str, str]) -> None:
+async def init(config: dict[str, str]) -> None:
     global _instance
     _instance = _storage(await init_pool(config))
 

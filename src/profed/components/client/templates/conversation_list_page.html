@@ -25,8 +25,17 @@
       {% for account in conversation.accounts %}{{ account.display_name or account.username }}{% if not loop.last %}, {% endif %}{% else %}Conversation{% endfor %}
     </span>
     {% if conversation.last_status %}
-    <span class="conversation-preview">{{ conversation.last_status.content | striptags }}</span>
-    <time class="conversation-time" datetime="{{ conversation.last_status.created_at }}">{{ conversation.last_status.created_at[:10] }}</time>
+    {% set last = conversation.last_status %}
+    {% set text = last.content | excerpt %}
+    {% if last.spoiler_text %}
+    <span class="conversation-preview change-warning">CW: {{ last.spoiler_text }}</span>
+    {% elif text %}
+    <span class="conversation-preview">{{ text }}</span>
+    {% elif last.media_attachments %}
+    <span class="conversation-preview">Attachment</span>
+    {% endif %}
+    <time class="conversation-time" datetime="{{ last.created_at }}"
+          title="{{ last.created_at | local_minutes }}">{{ last.created_at | relative_time }}</time>
     {% endif %}
   </span>
 </a>
