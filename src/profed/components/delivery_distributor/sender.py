@@ -23,7 +23,7 @@ from profed.federation.server_software import software_at
 from profed.identity import is_local_actor_url, is_local_url, username_from_actor_url
 from profed.topics.known_servers_topic import host_of
 from profed.topics.local_delivery_topic import publish_local_delivery
-from . import servers
+from . import instance_key, servers
 from .storage import storage
 
 
@@ -52,6 +52,7 @@ async def _fetch_inbox_url(actor_url: str) -> Optional[str]:
     try:
         data = (await HttpClient().get(actor_url,
                                        headers={"Accept": "application/activity+json"},
+                                       sign=instance_key.signer(),
                                        timeout=REQUEST_TIMEOUT)).json()
         inbox = data.get("inbox")
         if isinstance(inbox, str):

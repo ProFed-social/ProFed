@@ -18,6 +18,7 @@ class FakeStorage:
     def __init__(self):
         self.links = {}
         self.profiles = {}
+        self.remembered = {}
         self.verifications = {}
         self.claims = {}
 
@@ -28,6 +29,15 @@ class FakeStorage:
     async def forget_links(self, actor_url):
         self.links.pop(actor_url, None)
         self.profiles.pop(actor_url, None)
+
+    async def remember_profile(self, actor_url, profile_url):
+        self.remembered[profile_url] = actor_url
+
+    async def forget_profiles(self, actor_url):
+        self.remembered = {known: owner for known, owner in self.remembered.items() if owner != actor_url}
+
+    async def profiles_of(self, actor_url):
+        return [known for known, owner in self.remembered.items() if owner == actor_url]
 
     async def links_of(self, actor_url):
         return list(self.links.get(actor_url, []))

@@ -34,6 +34,10 @@ async def _requested(object_id, payload, emitted_at, sequence_id) -> None:
         submit("unknown_actors", sequence_id, object_id)
 
 
+async def _changed(object_id, payload, emitted_at, sequence_id) -> None:
+    submit("unknown_actors", sequence_id, object_id)
+
+
 async def resume() -> int:
     def submit_all(rows):
         return len([submit(row["source"], row["sequence_id"], row["entry"]) for row in rows])
@@ -47,6 +51,7 @@ handle_events, _, _ = build_projection(topic=topic,
                                        init=noop,
                                        on_snapshot_item=noop,
                                        on_message_type={"discovered_acct": _requested,
-                                                        "discovered_url": _requested},
+                                                        "discovered_url": _requested,
+                                                        "changed_url": _changed},
                                        event_handler_signature=with_emitted_at & with_sequence_id)
 

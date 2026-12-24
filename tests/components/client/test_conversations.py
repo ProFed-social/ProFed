@@ -48,7 +48,7 @@ def _resp(status=200, json_data=None, following=None):
 
 
 def _login(monkeypatch, username="christof", token="tok"):
-    session = {"username": username, "acct": f"{username}@test.local", "token": token}
+    session = {"username": username, "acct": f"{username}@example.com", "token": token}
     monkeypatch.setattr(auth, "current_user_optional", AsyncMock(return_value=session))
 
 
@@ -159,13 +159,33 @@ async def test_conversation_marks_the_logged_in_users_own_messages(monkeypatch):
                         acct="christof@example.com",
                         username="christof",
                         display_name="Christof",
-                        account_url="https://example.com/actors/christof")]
+                        account_url="https://example.com/@christof")]
     _api(monkeypatch, [_conversation()], messages=messages)
 
     body = (await _fetch(_app(monkeypatch), "/conversations/42")).text
 
     assert "msg--own" in body
     assert "msg--other" in body
+
+
+async def test_a_reply_to_an_own_message_is_marked_as_such(monkeypatch):
+    def previewed(acct):
+        return {"account": {"acct": acct, "username": acct, "display_name": acct, "url": f"https://x/{acct}"},
+                "content": "<p>first</p>"}
+
+    _login(monkeypatch)
+    _api(monkeypatch,
+         [_conversation()],
+         messages=[_reply_msg("3", "https://x/carol", "third", in_reply_to_id="1", reply_to=previewed("bob@x")),
+                   _reply_msg("2",
+                              "https://x/bob",
+                              "second",
+                              in_reply_to_id="0",
+                              reply_to=previewed("christof@example.com"))])
+
+    messages, _ = await conversations._messages("42", "christof@example.com", "tok")
+
+    assert [message["reply_to"]["own"] for message in messages] == [True, False]
 
 
 async def test_conversation_groups_consecutive_messages_of_one_author(monkeypatch):
@@ -232,7 +252,7 @@ def _reply_msg(status_id, url, content, in_reply_to_id=None, reply_to=None):
 
 async def test_conversation_view_omits_the_reply_marking_for_a_self_continuation(monkeypatch):
     _login(monkeypatch)
-    preview = {"account": {"username": "bob", "display_name": "Bob", "url": "https://x/bob", "avatar": None},
+    preview = {"account": {"acct": "bob", "username": "bob", "display_name": "Bob", "url": "https://x/bob"},
                "content": "<p>first</p>"}
     messages = [_reply_msg("2", "https://x/bob", "second", in_reply_to_id="1", reply_to=preview),
                 _reply_msg("1", "https://x/bob", "first")]
@@ -245,7 +265,7 @@ async def test_conversation_view_omits_the_reply_marking_for_a_self_continuation
 
 async def test_conversation_view_shows_the_reply_marking_across_authors(monkeypatch):
     _login(monkeypatch)
-    preview = {"account": {"username": "bob", "display_name": "Bob", "url": "https://x/bob", "avatar": None},
+    preview = {"account": {"acct": "bob", "username": "bob", "display_name": "Bob", "url": "https://x/bob"},
                "content": "<p>first</p>"}
     messages = [_reply_msg("1", "https://x/bob", "first"),
                 _reply_msg("2", "https://x/alice", "second", in_reply_to_id="1", reply_to=preview)]
@@ -299,7 +319,7 @@ async def test_conversation_offers_deleting_an_own_message(monkeypatch):
                    acct="christof@example.com",
                    username="christof",
                    display_name="Christof",
-                   account_url="https://example.com/actors/christof")
+                   account_url="https://example.com/@christof")
     _api(monkeypatch, [_conversation()], messages=[mine])
 
     body = (await _fetch(_app(monkeypatch), "/conversations/42")).text

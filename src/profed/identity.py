@@ -57,6 +57,10 @@ def account_id(acct: str) -> str:
     return str(int(hashlib.sha256(acct.encode()).hexdigest()[:15], 16))
 
 
+def account_id_of(actor_url: str, acct: str) -> str:
+    return account_id(acct_from_username(username_from_actor_url(actor_url)) if is_local_actor_url(actor_url) else acct)
+
+
 _STATUS_ID_EPOCH_MS = int(datetime(2020, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
 
 

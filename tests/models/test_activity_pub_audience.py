@@ -1,7 +1,9 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.models.activity_pub.audience import recipients_of, visibility_of
+import pytest
+
+from profed.models.activity_pub.audience import about_its_actor, recipients_of, visibility_of
 from profed.models.activity_pub.vocabulary import public_collection
 
 
@@ -75,4 +77,23 @@ def test_the_recipients_are_sorted_and_free_of_duplicates():
 
 def test_a_post_to_nobody_has_no_recipients():
     assert recipients_of(created(to=[public_collection()], cc=[f"{ALICE}/followers"])) == []
+
+
+def actor() -> str:
+    return "https://a.test/users/17"
+
+
+@pytest.mark.parametrize("object", [actor(), {"id": actor(), "type": "Person"}])
+def test_an_activity_can_be_about_its_own_actor(object):
+    assert about_its_actor({"actor": actor(), "object": object})
+    assert about_its_actor({"actor": {"id": actor()}, "object": object})
+
+
+@pytest.mark.parametrize("activity", [{"actor": actor(), "object": {"id": "https://a.test/notes/1"}},
+                                      {"actor": actor(), "object": "https://a.test/users/18"},
+                                      {"actor": actor()},
+                                      {"object": {"type": "Note"}},
+                                      {}])
+def test_other_activities_are_not_about_their_actor(activity):
+    assert not about_its_actor(activity)
 

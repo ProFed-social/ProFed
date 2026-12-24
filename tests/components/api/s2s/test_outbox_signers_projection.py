@@ -16,8 +16,11 @@ class FakeStorage:
     def __init__(self):
         self.rows = {}
 
-    async def upsert(self, actor_url, actor_type, public_key_pem, fetched_at):
-        self.rows[actor_url] = {"actor_type": actor_type, "public_key_pem": public_key_pem, "fetched_at": fetched_at}
+    async def upsert(self, actor_url, key_address, actor_type, public_key_pem, fetched_at):
+        self.rows[actor_url] = {"key_address": key_address,
+                                "actor_type": actor_type,
+                                "public_key_pem": public_key_pem,
+                                "fetched_at": fetched_at}
 
 
 @pytest.fixture
@@ -40,9 +43,20 @@ def _payload(actor_url, actor_type, key=KEY):
 async def test_a_persons_key_is_remembered(fake_storage):
     await projection._discovered("1", _payload("https://r.example/users/bob", "Person"))
 
-    assert fake_storage.rows["https://r.example/users/bob"] == {"actor_type": "Person",
+    assert fake_storage.rows["https://r.example/users/bob"] == {"key_address": "https://r.example/users/bob",
+                                                                "actor_type": "Person",
                                                                 "public_key_pem": KEY,
                                                                 "fetched_at": FETCHED}
+
+
+@pytest.mark.asyncio
+async def test_the_address_of_the_key_is_remembered(fake_storage):
+    payload = _payload("https://r.example/users/bob", "Person")
+    payload["actor_data"]["publicKey"]["id"] = "https://r.example/users/bob/main-key"
+
+    await projection._discovered("1", payload)
+
+    assert fake_storage.rows["https://r.example/users/bob"]["key_address"] == "https://r.example/users/bob/main-key"
 
 
 @pytest.mark.asyncio

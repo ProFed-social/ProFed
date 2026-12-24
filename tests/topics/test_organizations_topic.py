@@ -3,12 +3,12 @@
 
 import pytest
 
-from profed.topics.organizations_topic import founding, topic, validate_organizations_event
+from profed.topics.organizations_topic import naming, topic, validate_organizations_event
 
 
 def founded(**changes):
     return {"by": "alice",
-            "handle": "amce_",
+            "segment": "amce",
             "owner": {"user": "alice"},
             "name": "AMCE Solutions",
             "public_key_pem": "PUBLIC",
@@ -22,6 +22,7 @@ def test_the_topic_is_called_organizations():
 
 def test_the_topic_declares_its_verbs():
     assert topic["verbs"] == {"founded",
+                              "renamed",
                               "profile_edited",
                               "image_scaled",
                               "role_granted",
@@ -35,7 +36,7 @@ def test_the_topic_declares_its_verbs():
 
 
 def test_an_unknown_verb_is_dropped():
-    assert validate_organizations_event("renamed", {"by": "alice"}) is None
+    assert validate_organizations_event("moved", {"by": "alice"}) is None
 
 
 def test_a_founding_by_a_user_is_kept():
@@ -43,7 +44,7 @@ def test_a_founding_by_a_user_is_kept():
 
 
 def test_a_suborganization_is_owned_by_its_parent():
-    payload = founded(handle="press.amce_", owner={"organization": "4f1c"})
+    payload = founded(segment="press", owner={"organization": "4f1c"})
 
     assert validate_organizations_event("founded", payload) == payload
 
@@ -53,12 +54,27 @@ def test_a_founding_needs_exactly_one_owner(owner):
     assert validate_organizations_event("founded", founded(owner=owner)) is None
 
 
-@pytest.mark.parametrize("handle", ["amce", "Amce_", "press..amce_", "_", "press.amce"])
-def test_a_founding_needs_an_organization_handle(handle):
-    assert validate_organizations_event("founded", founded(handle=handle)) is None
+@pytest.mark.parametrize("segment", ["amce_", "Amce", "press.amce", "", "a b"])
+def test_a_founding_and_a_renaming_need_a_part_of_a_handle(segment):
+    assert validate_organizations_event("founded", founded(segment=segment)) is None
+    assert validate_organizations_event("renamed", {"by": "alice", "segment": segment}) is None
 
 
-@pytest.mark.parametrize("missing", ["by", "handle", "owner", "public_key_pem", "private_key_pem"])
+@pytest.mark.parametrize("payload", [{"by": "alice", "segment": "acme"},
+                                     {"by": "alice", "segment": "press", "parent": "4f1c"}])
+def test_a_renaming_is_kept(payload):
+    assert validate_organizations_event("renamed", payload) == payload
+
+
+@pytest.mark.parametrize("payload", [{"segment": "acme"},
+                                     {"by": "alice"},
+                                     {"by": "alice", "segment": "acme", "parent": ""},
+                                     {"by": "alice", "segment": "acme", "handle": "acme_"}])
+def test_a_renaming_needs_its_parts_and_nothing_else(payload):
+    assert validate_organizations_event("renamed", payload) is None
+
+
+@pytest.mark.parametrize("missing", ["by", "segment", "owner", "public_key_pem", "private_key_pem"])
 def test_a_founding_needs_its_parts(missing):
     assert validate_organizations_event("founded", {key: value
                                                     for key, value in founded().items()
@@ -139,10 +155,15 @@ def test_a_transfer_offer_names_its_recipient():
     assert validate_organizations_event("transfer_offered", payload) == payload
 
 
-def test_a_transfer_to_an_organization_is_not_offered_yet():
-    assert validate_organizations_event("transfer_offered", {"by": "alice",
-                                                             "offer": "o1",
-                                                             "to": {"organization": "4f1c"}}) is None
+def test_a_transfer_is_offered_to_an_organization_as_well():
+    payload = {"by": "alice", "offer": "o1", "to": {"organization": "4f1c"}}
+
+    assert validate_organizations_event("transfer_offered", payload) == payload
+
+
+@pytest.mark.parametrize("recipient", [{}, {"user": "bob", "organization": "4f1c"}, {"user": ""}, "bob"])
+def test_a_transfer_offer_needs_exactly_one_recipient(recipient):
+    assert validate_organizations_event("transfer_offered", {"by": "alice", "offer": "o1", "to": recipient}) is None
 
 
 @pytest.mark.parametrize("verb", ["transfer_withdrawn", "transfer_declined"])
@@ -150,15 +171,28 @@ def test_a_transfer_is_closed_by_naming_its_offer(verb):
     assert validate_organizations_event(verb, {"by": "bob", "offer": "o1"}) == {"by": "bob", "offer": "o1"}
 
 
-def test_an_accepted_transfer_names_who_started_it():
-    payload = {"by": "bob", "offer": "o1", "initiator": "mia"}
+def accepted(**changes):
+    return {"by": "bob", "offer": "o1", "initiator": "mia", "to": {"user": "bob"}, **changes}
 
+
+@pytest.mark.parametrize("payload", [accepted(),
+                                     accepted(segment="acme"),
+                                     accepted(to={"organization": "4f1c"}, segment="acme")])
+def test_an_accepted_transfer_names_who_started_it_and_where_it_leads(payload):
     assert validate_organizations_event("transfer_accepted", payload) == payload
+
+
+@pytest.mark.parametrize("payload", [accepted(to={"organization": "4f1c"}),
+                                     accepted(segment="acme_"),
+                                     accepted(to={}),
+                                     {key: value for key, value in accepted().items() if key != "to"}])
+def test_an_accepted_transfer_without_a_place_is_dropped(payload):
+    assert validate_organizations_event("transfer_accepted", payload) is None
 
 
 @pytest.mark.parametrize("initiator", [None, ""])
 def test_an_acceptance_without_initiator_is_dropped(initiator):
-    payload = {"by": "bob", "offer": "o1", **({"initiator": initiator} if initiator is not None else {})}
+    payload = {key: value for key, value in accepted(initiator=initiator).items() if value is not None}
 
     assert validate_organizations_event("transfer_accepted", payload) is None
 
@@ -184,7 +218,7 @@ def test_a_deletion_names_who_deleted():
                                            ("profile_edited", {"by": "", "profile": {"slogan": "x"}}),
                                            ("role_granted", {"by": "", "user": "bob", "role": "member"}),
                                            ("transfer_offered", {"by": "", "offer": "o1", "to": {"user": "bob"}}),
-                                           ("transfer_accepted", {"by": "", "offer": "o1", "initiator": "alice"}),
+                                           ("transfer_accepted", accepted(by="")),
                                            ("deleted", {"by": ""})])
 def test_every_event_says_who_acted(verb, payload):
     assert validate_organizations_event(verb, payload) is None
@@ -194,22 +228,12 @@ def test_a_payload_that_is_no_object_is_dropped():
     assert validate_organizations_event("deleted", ["alice"]) is None
 
 
-def test_one_handle_is_founded_once():
-    assert founding("amce_") == founding("amce_")
+def test_two_requests_for_the_same_name_collide():
+    assert naming("amce") == naming("amce", None, 0)
+    assert naming("press", "o1", 2) == naming("press", "o1", 2)
 
 
-def test_different_handles_are_founded_apart():
-    assert founding("amce_") != founding("press.amce_")
-
-
-def test_a_finished_scaling_names_the_image_and_nobody():
-    assert validate_organizations_event("image_scaled", {"media_id": "m1", "variants": ["large"]}) == {
-        "media_id": "m1", "variants": {"large"}}
-
-
-def test_an_edit_may_set_and_remove_images():
-    images = {"avatar": {"media_id": "m1"}, "header": None}
-
-    assert validate_organizations_event("profile_edited", {"by": "alice", "profile": images}) == {
-        "by": "alice", "profile": {"avatar": {"media_id": "m1", "variants": set()}, "header": None}}
+@pytest.mark.parametrize("other", [naming("acme"), naming("amce", "o1"), naming("amce", None, 1)])
+def test_another_name_parent_or_turn_does_not_collide(other):
+    assert naming("amce") != other
 

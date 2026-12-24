@@ -5,6 +5,7 @@ from functools import wraps
 import inspect
 import logging
 import secrets
+import time
 from typing import NoReturn
 from urllib.parse import urlencode
 
@@ -64,19 +65,37 @@ def posting_defaults(source: dict) -> dict:
     return {"visibility": source.get("privacy") or "public", "language": source.get("language") or ""}
 
 
-async def with_scaled_avatar(request: Request, session: dict) -> dict:
+def known_as(session: dict, username: str, acct: str) -> dict:
+    return {**session,
+            "username": username,
+            "acct": acct,
+            "display_name": (username
+                             if session.get("display_name") in (None, session["username"]) else
+                             session["display_name"]),
+            "checked": time.time()}
+
+
+def is_outdated(session: dict) -> bool:
+    return bool(session.get("acting")) and time.time() - session.get("checked", 0) > 60
+
+
+async def with_current_account(request: Request, session: dict) -> dict:
+    def named(following: dict, account: dict) -> dict:
+        return known_as(following, account["username"], account["acct"]) if is_outdated(session) else following
+
+    def faced(account: dict) -> dict:
+        return after_scaling(session, account.get("avatar")) if is_scaling(session) else session
+
     async def saved(following: dict) -> dict:
         if following is not session:
             await save_session(request, following)
         return following
 
     async def looked_up(response) -> dict:
-        return (await saved(after_scaling(session, response.json().get("avatar")))
-                if response.status_code == 200 else
-                session)
+        return (await saved(named(faced(response.json()), response.json())) if response.status_code == 200 else session)
 
     return (await looked_up(await api_client().get("/api/v1/accounts/verify_credentials", token=session["token"]))
-            if is_scaling(session) else
+            if is_scaling(session) or is_outdated(session) else
             session)
 
 
@@ -91,10 +110,10 @@ async def page_context(request, session=None):
                 "profile_pending": bool(known.get("profile_pending")),
                 "posting": known.get("posting") or posting_defaults({}),
                 "login_url": login_url(request)}
-    return context(await with_scaled_avatar(request,
-                                            (session
-                                             if session is not None else
-                                             await current_user_optional(request)) or {}))
+    return context(await with_current_account(request,
+                                              (session
+                                               if session is not None else
+                                               await current_user_optional(request)) or {}))
 
 
 def redirected(request: Request, target: str, status: int) -> Response:

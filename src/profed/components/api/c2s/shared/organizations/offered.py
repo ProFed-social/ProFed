@@ -17,16 +17,16 @@ def avatar_of(account: dict) -> str:
     return account.get("avatar") or placeholder_avatar()
 
 
-async def pictured(handle: str) -> dict:
-    return shown_account(await (await actors.storage()).fetch(handle))
+async def pictured(username: str) -> dict:
+    return shown_account(await (await actors.storage()).fetch(username))
 
 
 def face_of(handle: str, name: Optional[str], account: dict) -> dict:
     return {"name": account.get("display_name") or name or handle, "avatar": avatar_of(account)}
 
 
-async def face(handle: str, name: Optional[str] = None) -> dict:
-    return face_of(handle, name, await pictured(handle))
+async def face(username: str, handle: str, name: Optional[str] = None) -> dict:
+    return face_of(handle, name, await pictured(username))
 
 
 def presented(identity: str, handle: str, name: Optional[str], account: dict) -> dict:
@@ -38,6 +38,6 @@ async def offered(username: str) -> list[dict]:
             *[presented(organization["id"],
                         organization["handle"],
                         organization["profile"].get("name"),
-                        await pictured(organization["handle"]))
+                        await pictured(organization["id"]))
               for organization in await identities(username)]]
 

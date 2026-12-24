@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "identity.html" import face %}
 {% block title %}{{ account.display_name or account.username }} (@{{ account.acct }}) — ProFed{% endblock %}
 
 {% block head_extra %}
@@ -11,6 +12,13 @@
 {% endblock %}
 
 {% block content %}
+{% if account.moved %}
+<aside class="moved-notice">
+  <p>{{ account.display_name or account.username }} has moved to a new account:</p>
+  <a class="moved-account" href="{{ account.moved | profile_href }}">{{ face(account.moved.display_name or account.moved.username, account.moved.acct, account.moved.avatar) }}</a>
+  <p class="moved-hint">Posts written before the move stay with this account.</p>
+</aside>
+{% endif %}
 {% if account.organization %}
 {% include "organization_card.html" %}
 

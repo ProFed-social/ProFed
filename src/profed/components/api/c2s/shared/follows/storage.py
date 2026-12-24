@@ -43,73 +43,92 @@ class _Storage(BaseStorage):
                            following)
 
     async def get_followers(self, following: str) -> list[str]:
-        rows = await self.fetch_all(f"""SELECT follower.acct
-                                        {_EDGE}
-                                        WHERE following.acct = $1 AND f.state = 'accepted'""",
-                                    following)
-        return [row["acct"] for row in rows]
+        return [row["follower"]
+                for row in await self.fetch_all(f"""SELECT
+                                                        f.follower
+                                                    {_EDGE}
+                                                    WHERE
+                                                        f.following = $1 AND
+                                                        f.state = 'accepted'""",
+                                                following)]
 
     async def get_following(self, follower: str) -> list[str]:
-        rows = await self.fetch_all(f"""SELECT following.acct
-                                        {_EDGE}
-                                        WHERE follower.acct = $1 AND f.state = 'accepted'""",
-                                    follower)
-        return [row["acct"] for row in rows]
+        return [row["following"]
+                for row in await self.fetch_all(f"""SELECT
+                                                        f.following
+                                                    {_EDGE}
+                                                    WHERE
+                                                        f.follower = $1 AND
+                                                        f.state = 'accepted'""",
+                                                follower)]
 
     async def count_followers(self, following: str) -> int:
-        row = await self.fetch_one(f"""SELECT COUNT(*) AS n
-                                       {_EDGE}
-                                       WHERE following.acct = $1 AND f.state = 'accepted'""",
-                                   following)
-        return row["n"] if row else 0
+        return (await self.fetch_one(f"""SELECT
+                                             COUNT(*) AS n
+                                         {_EDGE}
+                                         WHERE
+                                             f.following = $1 AND
+                                             f.state = 'accepted'""",
+                                     following) or {"n": 0})["n"]
 
     async def count_following(self, follower: str) -> int:
-        row = await self.fetch_one(f"""SELECT COUNT(*) AS n
-                                       {_EDGE}
-                                       WHERE follower.acct = $1 AND f.state = 'accepted'""",
-                                   follower)
-        return row["n"] if row else 0
+        return (await self.fetch_one(f"""SELECT
+                                             COUNT(*) AS n
+                                         {_EDGE}
+                                         WHERE
+                                             f.follower = $1 AND
+                                             f.state = 'accepted'""",
+                                     follower) or {"n": 0})["n"]
 
     async def follow_requests(self, following: str) -> list[dict]:
-        return await self.fetch_all(f"""SELECT follower.acct AS follower,
-                                               follower.account_id AS follower_id,
-                                               f.follow_activity_id
+        return await self.fetch_all(f"""SELECT
+                                            follower.acct AS follower,
+                                            follower.account_id AS follower_id,
+                                            f.follow_activity_id
                                         {_EDGE}
-                                        WHERE following.acct = $1 AND f.state = 'requested'""",
+                                        WHERE
+                                            f.following = $1 AND
+                                            f.state = 'requested'""",
                                     following)
 
     async def get(self, follower: str, following: str) -> dict | None:
-        return await self.fetch_one(f"""SELECT follower.acct AS follower,
-                                               following.acct AS following,
-                                               f.state,
-                                               f.follow_activity_id
-                                        {_EDGE}
-                                        WHERE follower.acct = $1 AND following.acct = $2""",
+        return await self.fetch_one("""SELECT
+                                           follower,
+                                           following,
+                                           state,
+                                           follow_activity_id
+                                       FROM
+                                           api.follows
+                                       WHERE
+                                           follower = $1 AND
+                                           following = $2""",
                                     follower,
                                     following)
 
-    async def relationships(self, acct: str, ids: list[int]) -> dict[int, dict]:
-        rows = await self.fetch_all(f"""SELECT follower.acct AS follower,
-                                               follower.account_id AS follower_id,
-                                               following.acct AS following,
-                                               following.account_id AS following_id,
-                                               f.state
-                                        {_EDGE}
-                                        WHERE (follower.acct = $1 AND following.account_id = ANY($2))
-                                           OR (following.acct = $1 AND follower.account_id = ANY($2))""",
-                                    acct,
-                                    ids)
-        result = {target: {"following": False,
-                           "requested": False,
-                           "followed_by": False}
-                  for target in ids}
-        for row in rows:
-            if row["follower"] == acct and row["following_id"] in result:
-                result[row["following_id"]]["following"] = row["state"] == "accepted"
-                result[row["following_id"]]["requested"] = row["state"] == "requested"
-            if row["following"] == acct and row["follower_id"] in result and row["state"] == "accepted":
-                result[row["follower_id"]]["followed_by"] = True
-        return result
+    async def relationships(self, viewer: str, ids: list[int]) -> dict[int, dict]:
+        def between(rows: list[dict], target: int) -> dict:
+            def states(own: str, other: str) -> set[str]:
+                return {row["state"] for row in rows if row[own] == viewer and row[f"{other}_id"] == target}
+
+            return {"following": "accepted" in states("follower", "following"),
+                    "requested": "requested" in states("follower", "following"),
+                    "followed_by": "accepted" in states("following", "follower")}
+
+        def related(rows: list[dict]) -> dict[int, dict]:
+            return {target: between(rows, target) for target in ids}
+
+        return related(await self.fetch_all(f"""SELECT
+                                                    f.follower,
+                                                    follower.account_id AS follower_id,
+                                                    f.following,
+                                                    following.account_id AS following_id,
+                                                    f.state
+                                                {_EDGE}
+                                                WHERE
+                                                    (f.follower = $1 AND following.account_id = ANY($2)) OR
+                                                    (f.following = $1 AND follower.account_id = ANY($2))""",
+                                            viewer,
+                                            ids))
 
 
 _instance: _Storage | None = None

@@ -20,7 +20,8 @@ def amce_account() -> Account:
                    username="amce_",
                    acct="amce_",
                    display_name="AMCE Solutions",
-                   url="https://profed.example/actors/amce_",
+                   uri="https://profed.example/actors/o1",
+                   url="https://profed.example/@amce_",
                    source={"privacy": "public", "sensitive": False, "language": "en", "note": "", "fields": []})
 
 
@@ -34,13 +35,13 @@ def organizations(monkeypatch):
 @pytest.fixture
 def client(monkeypatch, fake_bus, organizations):
     async def credentials(username):
-        return amce_account() if username == "amce_" else None
+        return amce_account() if username == "o1" else None
 
     monkeypatch.setattr(accounts_module, "credential_account", credentials)
     app = FastAPI()
     app.include_router(accounts_module.router)
-    app.dependency_overrides[current_user] = lambda: {"preferred_username": "amce_",
-                                                      "sub": "amce_",
+    app.dependency_overrides[current_user] = lambda: {"preferred_username": "o1",
+                                                      "sub": "o1",
                                                       "person": "bob",
                                                       "organization": "o1"}
     return TestClient(app)
@@ -69,6 +70,13 @@ def test_acting_for_an_organization_edits_its_profile(client, fake_bus):
     assert response.json()["source"]["note"] == "We **build**"
 
 
+def test_an_organization_without_a_name_shows_its_handle(client, fake_bus):
+    response = client.patch("/accounts/update_credentials", data={"display_name": " "})
+
+    assert response.json()["display_name"] == "amce_"
+    assert published(fake_bus, "organizations")[0]["payload"]["profile"] == {"name": None}
+
+
 def test_switches_of_a_person_leave_an_organization_alone(client, fake_bus):
     response = client.patch("/accounts/update_credentials", data={"locked": "true", "bot": "true", "slogan": "Hi"})
 
@@ -88,7 +96,7 @@ def test_the_preferences_belong_to_the_organization_and_record_the_person(client
     client.patch("/accounts/update_credentials", data={"source[privacy]": "unlisted"})
 
     assert published(fake_bus, "preferences") == [{"event_type": "updated",
-                                                   "object_id": "amce_",
+                                                   "object_id": "o1",
                                                    "payload": {"privacy": "unlisted", "person": "bob"}}]
 
 

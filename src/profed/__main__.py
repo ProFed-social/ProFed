@@ -49,7 +49,8 @@ def standard_components() -> list[str]:
             "delivery_splitter",
             "delivery_distributor",
             "follow_handler",
-            "accept_handler"]
+            "accept_handler",
+            "move_handler"]
 
 
 class ReadinessMiddleware(BaseHTTPMiddleware):

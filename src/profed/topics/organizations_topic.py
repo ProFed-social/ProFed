@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import logging
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from profed.core.message_bus.source_key import source_key
-from profed.handles import is_organization_handle
+from profed.handles import valid_segment
 from profed.models.organization import edited_profile, refused
 from profed.models.scaled_images import ScaledImage
 from profed.topics.common import validate_verb
@@ -28,29 +28,27 @@ class Owner(BaseModel):
         return self if (self.user is None) != (self.organization is None) else refused("needs exactly one owner")
 
 
-class Recipient(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    user: str = Field(min_length=1)
-
-
 class Acted(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     by: str = Field(min_length=1)
 
 
+def part_of_a_handle(segment: str) -> str:
+    return segment if valid_segment(segment) else refused(f"{segment!r} is no part of a handle")
+
+
 class Founded(Acted):
-    handle: str
+    segment: Annotated[str, AfterValidator(part_of_a_handle)]
     owner: Owner
     name: str | None = None
     public_key_pem: str = Field(min_length=1)
     private_key_pem: str = Field(min_length=1)
 
-    @field_validator("handle")
-    @classmethod
-    def organization_handle(cls, handle: str) -> str:
-        return handle if is_organization_handle(handle) else refused(f"{handle!r} is no organization handle")
+
+class Renamed(Acted):
+    segment: Annotated[str, AfterValidator(part_of_a_handle)]
+    parent: str | None = Field(default=None, min_length=1)
 
 
 class ProfileEdited(Acted):
@@ -69,7 +67,7 @@ class RoleChanged(Acted):
 
 class TransferOffered(Acted):
     offer: str = Field(min_length=1)
-    to: Recipient
+    to: Owner
 
 
 class TransferClosed(Acted):
@@ -78,6 +76,13 @@ class TransferClosed(Acted):
 
 class TransferAccepted(TransferClosed):
     initiator: str = Field(min_length=1)
+    to: Owner
+    segment: Annotated[str, AfterValidator(part_of_a_handle)] | None = None
+
+    @model_validator(mode="after")
+    def named_in_its_new_place(self) -> "TransferAccepted":
+        return (self if self.segment is not None or self.to.organization is None else
+                refused("needs a name in the organization that takes it in"))
 
 
 class AdminConfigured(BaseModel):
@@ -88,6 +93,7 @@ class AdminConfigured(BaseModel):
 
 def payloads() -> dict[str, type[BaseModel]]:
     return {"founded": Founded,
+            "renamed": Renamed,
             "profile_edited": ProfileEdited,
             "image_scaled": ScaledImage,
             "role_granted": RoleChanged,
@@ -111,8 +117,8 @@ def validate_organizations_event(event_type: str, payload) -> Optional[dict]:
     return checked(payloads()[event_type]) if validate_verb(event_type, set(payloads()), "organizations") else None
 
 
-def founding(handle: str) -> UUID:
-    return source_key(f"organizations|founded|{handle}").message_id(0)
+def naming(segment: str, parent: Optional[str] = None, claims: int = 0) -> UUID:
+    return source_key(f"organizations|named|{parent or ''}|{segment}").message_id(claims)
 
 
 topic = {"name": "organizations", "validate": validate_organizations_event, "verbs": set(payloads())}

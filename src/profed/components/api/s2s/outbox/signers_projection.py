@@ -3,6 +3,7 @@
 
 from datetime import datetime, timezone
 from profed.core.persistence.projections import build_projection
+from profed.models.activity_pub.public_key import key_address, public_key_pem
 from profed.topics import remote_actors
 from .signers_storage import init as init_storage, storage
 
@@ -16,11 +17,12 @@ async def _init() -> None:
 
 
 async def _store_signer(actor_url: str, actor_data: dict, fetched_at: str | datetime) -> None:
-    public_key_pem = actor_data.get("publicKey", {}).get("publicKeyPem")
-    if public_key_pem is not None:
+    pem = public_key_pem(actor_data)
+    if pem is not None:
         await (await storage()).upsert(actor_url,
+                                       key_address(actor_url, actor_data),
                                        actor_data.get("type") or "",
-                                       public_key_pem,
+                                       pem,
                                        (datetime.fromisoformat(fetched_at)
                                         if isinstance(fetched_at, str) else
                                         fetched_at))

@@ -127,12 +127,12 @@ def organization_account():
                    username="amce_",
                    acct="amce_@example.com",
                    display_name="AMCE",
-                   url="https://example.com/actors/amce_",
+                   url="https://example.com/actors/o1",
                    organization=OrganizationFacts())
 
 
 def organization_claims():
-    return {"preferred_username": "amce_", "sub": "amce_", "person": "alice", "organization": "o1"}
+    return {"preferred_username": "o1", "sub": "o1", "person": "alice", "organization": "o1"}
 
 
 def answered_for_the_organization(fake_bus, fake_media_storage, **profile):
@@ -171,22 +171,22 @@ def test_the_answer_names_no_member_when_the_organization_does_not_credit_them(f
 def test_a_post_for_an_organization_names_the_organization_and_then_the_member(fake_bus, fake_media_storage):
     payload = posted_for_the_organization(fake_bus, fake_media_storage)
 
-    assert payload["activity"]["actor"] == "https://example.com/actors/amce_"
-    assert payload["activity"]["object"]["attributedTo"] == ["https://example.com/actors/amce_",
+    assert payload["activity"]["actor"] == "https://example.com/actors/o1"
+    assert payload["activity"]["object"]["attributedTo"] == ["https://example.com/actors/o1",
                                                              "https://example.com/actors/alice"]
 
 
 def test_an_organization_that_does_not_credit_its_members_stands_alone(fake_bus, fake_media_storage):
     payload = posted_for_the_organization(fake_bus, fake_media_storage, credit_members=False)
 
-    assert payload["activity"]["object"]["attributedTo"] == "https://example.com/actors/amce_"
+    assert payload["activity"]["object"]["attributedTo"] == "https://example.com/actors/o1"
 
 
 @pytest.mark.parametrize("credit", [True, False])
 def test_the_member_who_posted_is_always_recorded(fake_bus, fake_media_storage, credit):
     payload = posted_for_the_organization(fake_bus, fake_media_storage, credit_members=credit)
 
-    assert (payload["username"], payload["person"]) == ("amce_", "alice")
+    assert (payload["username"], payload["person"]) == ("o1", "alice")
 
 
 def test_a_person_posts_alone_and_records_no_one_else(client, fake_bus):
@@ -1494,7 +1494,7 @@ def test_deleting_for_an_organization_records_the_person(acting_client, fake_bus
     with _store_resolving_author(NOTE_URL):
         acting_client.delete("/statuses/424242")
 
-    assert recorded(fake_bus) == [("amce_", "alice")]
+    assert recorded(fake_bus) == [("o1", "alice")]
 
 
 def test_deleting_for_oneself_records_nobody_else(client, fake_bus):
@@ -1507,25 +1507,25 @@ def test_deleting_for_oneself_records_nobody_else(client, fake_bus):
 def test_a_favourite_for_an_organization_records_the_person(acting_client, fake_bus):
     _favourite(acting_client)
 
-    assert recorded(fake_bus) == [("amce_", "alice")]
+    assert recorded(fake_bus) == [("o1", "alice")]
 
 
 def test_an_unfavourite_for_an_organization_records_the_person(acting_client, fake_bus):
     _unfavourite(acting_client, _like_url())
 
-    assert recorded(fake_bus) == [("amce_", "alice")]
+    assert recorded(fake_bus) == [("o1", "alice")]
 
 
 def test_a_reblog_for_an_organization_records_the_person(acting_client, fake_bus):
     _reblog(acting_client)
 
-    assert recorded(fake_bus) == [("amce_", "alice")]
+    assert recorded(fake_bus) == [("o1", "alice")]
 
 
 def test_an_unreblog_for_an_organization_records_the_person(acting_client, fake_bus):
     _unreblog(acting_client, _announce_url())
 
-    assert recorded(fake_bus) == [("amce_", "alice")]
+    assert recorded(fake_bus) == [("o1", "alice")]
 
 
 def test_a_favourite_for_oneself_records_nobody_else(client, fake_bus):
@@ -1539,7 +1539,7 @@ def test_a_bookmark_for_an_organization_records_the_person(acting_client, fake_b
     bookmarked(acting_client, path)
 
     [mark] = fake_bus.topic("bookmarks").published
-    assert (mark["payload"]["actor_url"], mark["payload"]["person"]) == ("https://example.com/actors/amce_", "alice")
+    assert (mark["payload"]["actor_url"], mark["payload"]["person"]) == ("https://example.com/actors/o1", "alice")
 
 
 def test_a_bookmark_for_oneself_records_nobody_else(client, fake_bus):

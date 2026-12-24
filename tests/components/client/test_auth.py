@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -425,7 +426,8 @@ async def test_page_context_tells_whom_the_session_acts_for():
                                      "display_name": "AMCE",
                                      "avatar": "https://example.com/amce.png",
                                      "token": "t-amce",
-                                     "acting": "o1"})
+                                     "acting": "o1",
+                                     "checked": time.time()})
 
     with patch("profed.components.client.auth.key_value_store", return_value=kv):
         ctx = await auth.page_context(request)
@@ -451,6 +453,83 @@ async def test_page_context_names_an_older_session_by_its_username():
 def waiting_for_its_avatar():
     return pictures.after_creating({"username": "alice", "token": "t", "avatar": "https://example.com/m1"},
                                    {"avatar": "https://example.com/m1"})
+
+
+def acting_for(**changes):
+    return {"username": "amce_",
+            "acct": "amce_@example.com",
+            "display_name": "AMCE",
+            "avatar": "https://example.com/amce",
+            "token": "t",
+            "acting": "4f2a_",
+            **changes}
+
+
+async def account_of(session, status_code=200, **account):
+    kv = MagicMock(set=AsyncMock())
+    api = MagicMock(get=AsyncMock(return_value=httpx.Response(status_code,
+                                                              json={"username": "acme_",
+                                                                    "acct": "acme_@example.com",
+                                                                    "avatar": "https://example.com/amce",
+                                                                    **account})))
+    request = MagicMock(cookies={"session": "sid1"})
+
+    with (patch("profed.components.client.auth.key_value_store", return_value=kv),
+          patch("profed.components.client.auth.api_client", return_value=api),
+          patch("profed.components.client.auth.config", return_value={"client": {"session_ttl": 60}})):
+        return await auth.with_current_account(request, session), [call.args[1] for call in kv.set.await_args_list]
+
+
+async def test_a_session_for_an_organization_learns_its_new_handle():
+    before = time.time()
+    session, saved = await account_of(acting_for())
+
+    assert {key: value for key, value in session.items() if key != "checked"} == acting_for(username="acme_",
+                                                                                            acct="acme_@example.com")
+    assert before <= session["checked"] <= time.time()
+    assert saved == [session]
+
+
+@pytest.mark.parametrize("name, shown", [("AMCE", "AMCE"), ("amce_", "acme_"), (None, "acme_")])
+async def test_an_organization_without_a_name_goes_by_its_new_handle(name, shown):
+    session, _ = await account_of(acting_for(display_name=name))
+
+    assert session["display_name"] == shown
+
+
+@pytest.mark.parametrize("ago, asked", [(50, False), (70, True)])
+async def test_the_handle_is_asked_for_once_a_minute(ago, asked):
+    session, saved = await account_of(acting_for(checked=time.time() - ago))
+
+    assert (session["username"], len(saved)) == (("acme_", 1) if asked else ("amce_", 0))
+
+
+async def test_a_person_keeps_its_name_without_asking():
+    session = {"username": "alice", "token": "t"}
+
+    assert await account_of(session) == (session, [])
+
+
+async def test_an_unanswered_question_changes_nothing():
+    assert await account_of(acting_for(), 503) == (acting_for(), [])
+
+
+async def test_a_scaled_avatar_arrives_with_the_new_handle():
+    waiting = pictures.after_creating(acting_for(avatar="https://example.com/m1"), {"avatar": "https://example.com/m1"})
+
+    session, saved = await account_of(waiting, avatar="https://example.com/m1_large")
+
+    assert (session["username"], session["avatar"]) == ("acme_", "https://example.com/m1_large")
+    assert saved == [session] and not pictures.is_scaling(session)
+
+
+async def test_only_the_avatar_of_a_person_changes():
+    waiting = pictures.after_creating({"username": "alice", "token": "t", "avatar": "https://example.com/m1"},
+                                      {"avatar": "https://example.com/m1"})
+
+    session, _ = await account_of(waiting, avatar="https://example.com/m1_large")
+
+    assert (session["username"], session["avatar"]) == ("alice", "https://example.com/m1_large")
 
 
 async def context_of(session, status_code, avatar):

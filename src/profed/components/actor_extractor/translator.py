@@ -7,7 +7,7 @@ from profed.core.message_bus.source_key import source_key
 from profed.core.persistence.projections import build_projection, with_event_type, with_sequence_id
 from profed.identity import acct_from_username, is_local, is_local_url
 from profed.topics import incoming_activities, person, raw_activities, remote_actors
-from profed.topics.incoming_activities_topic import _KNOWN_VERBS
+from profed.topics.incoming_activities_topic import known_verbs
 from profed.util import noop
 from . import extract, storage
 
@@ -42,15 +42,13 @@ async def _report(activity: dict, source: str, sequence_id: int) -> None:
 
 def _reporter(source: str):
     async def _handle(event_type, object_id, payload, sequence_id) -> None:
-        await _report({"id": object_id, "type": event_type, **(payload.get("activity") or {})},
-                      source,
-                      sequence_id)
+        await _report({"id": object_id, "type": event_type, **(payload.get("activity") or {})}, source, sequence_id)
 
     return _handle
 
 
 def _on_every_verb(source: str):
-    return {verb: _reporter(source) for verb in _KNOWN_VERBS}
+    return {verb: _reporter(source) for verb in known_verbs()}
 
 
 async def _remote_discovered(object_id, payload) -> None:

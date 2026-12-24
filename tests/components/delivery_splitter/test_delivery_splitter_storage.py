@@ -56,8 +56,7 @@ async def test_delete_edge_sets_deleted_at(store, fake_conn):
 
 @pytest.mark.asyncio
 async def test_recipients_at_queries_open_edges(store, fake_conn):
-    fake_conn.fetch.return_value = [{"follower": "bob@remote.example"},
-                                    {"follower": "carol@remote.example"}]
+    fake_conn.fetch.return_value = [{"follower": "bob@remote.example"}, {"follower": "carol@remote.example"}]
     result = await store.recipients_at("alice@example.com", AT)
     assert result == {"bob@remote.example", "carol@remote.example"}
     sql, *args = fake_conn.fetch.call_args[0]
@@ -69,4 +68,14 @@ async def test_recipients_at_queries_open_edges(store, fake_conn):
 async def test_recipients_at_empty(store, fake_conn):
     fake_conn.fetch.return_value = []
     assert await store.recipients_at("alice@example.com", AT) == set()
+
+
+async def test_the_followed_are_read_at_a_point_in_time(store, fake_conn):
+    fake_conn.fetch.return_value = [{"following": "https://r.example/bob"}]
+
+    assert await store.followed_at("https://example.com/actors/alice", AT) == {"https://r.example/bob"}
+    sql, *args = fake_conn.fetch.call_args[0]
+    assert " ".join(sql.split()) == ("SELECT following FROM delivery_splitter.follower_history "
+                                     "WHERE follower = $1 AND valid @> $2::timestamptz")
+    assert args == ["https://example.com/actors/alice", AT]
 

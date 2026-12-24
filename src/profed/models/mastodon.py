@@ -11,7 +11,7 @@ from .activity_pub.attribution import credited
 from .activity_pub.vocabulary import public_collection
 from .organization_facts import OrganizationFacts, facts_of
 from .resume import Resume
-from profed.identity import account_id, domain, heuristic_acct
+from profed.identity import account_id_of, domain, heuristic_acct
 from profed.sanitize import sanitize_html, strip_tags
 
 
@@ -51,6 +51,7 @@ class Account(BaseModel):
     source: dict[str, Any] | None = None
     resume: Resume | None = None
     organization: OrganizationFacts | None = None
+    moved: "Account | None" = None
 
     @field_serializer("avatar", "avatar_static", when_used="json")
     def pictured(self, avatar: str | None) -> str:
@@ -70,7 +71,7 @@ class Account(BaseModel):
 
         created = iso_timestamp(created_at if created_at is not None else actor.get("published"))
 
-        return cls(id=account_id(acct),
+        return cls(id=account_id_of(uri, acct),
                    username=username,
                    acct=acct,
                    display_name=actor.get("name") or username,
@@ -103,7 +104,7 @@ class Relationship(BaseModel):
 
 
 def _mention_object(acct: str, url: str) -> dict:
-    return {"id": account_id(acct), "username": acct.split("@")[0], "url": url, "acct": acct}
+    return {"id": account_id_of(url, acct), "username": acct.split("@")[0], "url": url, "acct": acct}
 
 
 def mentions_from_tag(tag: list) -> list[dict]:

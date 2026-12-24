@@ -31,7 +31,7 @@ async def organization_claims(token: dict) -> Optional[dict]:
     def claimed(row: Optional[dict]) -> Optional[dict]:
         return (None
                 if row is None else
-                {**person_claims(row["handle"]), "person": token["username"], "organization": row["id"]})
+                {**person_claims(row["id"]), "person": token["username"], "organization": row["id"]})
 
     return claimed(await acting(token["username"], token["organization"]) if carried(token) else None)
 

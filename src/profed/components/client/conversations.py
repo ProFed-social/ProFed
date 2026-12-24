@@ -13,7 +13,6 @@ from .paging import fetched
 from .posting import attachment_entry, failed, language_entry, media_ids, warning_entry
 from .auth import page_context, requires_login
 from .templating import environment
-from profed.identity import actor_url_from_username
 
 logger = logging.getLogger(__name__)
 router = APIRouter(route_class=ClientRoute)
@@ -22,7 +21,7 @@ router = APIRouter(route_class=ClientRoute)
 FIRST_PAGE = "limit=40"
 
 
-async def _messages(id: str, username: str, token: str, query: str = FIRST_PAGE):
+async def _messages(id: str, own_acct: str, token: str, query: str = FIRST_PAGE):
     page, following = await fetched(api_client,
                                     f"/api/v1/conversations/{id}/messages",
                                     query,
@@ -31,10 +30,9 @@ async def _messages(id: str, username: str, token: str, query: str = FIRST_PAGE)
     messages = list(reversed(page))
     previous = None
     for message in messages:
-        own_url = actor_url_from_username(username)
-        message["own"] = message["account"]["url"] == own_url
+        message["own"] = message["account"]["acct"] == own_acct
         if message.get("reply_to"):
-            message["reply_to"]["own"] = message["reply_to"]["account"]["url"] == own_url
+            message["reply_to"]["own"] = message["reply_to"]["account"]["acct"] == own_acct
         if  (previous and
              message.get("in_reply_to_id") == previous["id"] and
              message["account"]["url"] == previous["account"]["url"]):
@@ -55,7 +53,7 @@ async def _conversations(token: str, query: str = FIRST_LIST_PAGE):
 async def _view(request: Request, session, active_id, pane: str):
     conversations, following_list = await _conversations(session["token"])
     active_id = active_id if active_id is not None else (conversations[0]["id"] if conversations else None)
-    messages, following = (await _messages(active_id, session["username"], session["token"])
+    messages, following = (await _messages(active_id, session["acct"], session["token"])
                            if active_id is not None else
                            ([], None))
     return HTMLResponse(environment().get_template("conversation_layout.html").render(conversations=conversations,
@@ -110,7 +108,7 @@ async def reply(request: Request,
     if response.status_code != 200:
         logger.warning("posting a reply failed: %s %s", response.status_code, response.text)
         raise failed(response)
-    messages, following = await _messages(id, session["username"], session["token"])
+    messages, following = await _messages(id, session["acct"], session["token"])
     return HTMLResponse(environment().get_template("conversation_messages.html").render(messages=messages,
                                                                                         following=following,
                                                                                         active_id=id))
@@ -119,10 +117,7 @@ async def reply(request: Request,
 @router.get("/conversations/{id}/messages/more", response_class=HTMLResponse)
 @requires_login
 async def more(request: Request, session, id: str, following: Optional[str] = None):
-    messages, next_page = await _messages(id,
-                                          session["username"],
-                                          session["token"],
-                                          following or FIRST_PAGE)
+    messages, next_page = await _messages(id, session["acct"], session["token"], following or FIRST_PAGE)
     return HTMLResponse(environment().get_template("conversation_messages_page.html")
                         .render(messages=messages,
                                 following=next_page,

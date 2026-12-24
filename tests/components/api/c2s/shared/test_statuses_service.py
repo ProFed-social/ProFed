@@ -604,3 +604,47 @@ async def test_a_boosted_post_keeps_its_member_inside(fake_bus):
     assert ([account.display_name for account in present(status.reblog).profed["attributed_to"]], status.profed) == (
         ["Alice Example"], {})
 
+
+def mention(url="https://x/users/17", **named):
+    return {"id": "1", "username": "old", "acct": "old@x", "url": url, **named}
+
+
+async def mentions_of(row, accounts):
+    with (patch("profed.components.api.c2s.shared.statuses.service.cached_multiple", AsyncMock(return_value=accounts)),
+          patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=_store())),
+          patch("profed.components.api.c2s.shared.statuses.service.bookmarks.storage",
+                AsyncMock(return_value=AsyncMock(marked=AsyncMock(return_value=set()))))):
+        return (await service.make_statuses([row]))[0].mentions
+
+
+def renamed():
+    return Account.from_actor({"type": "Person"},
+                              acct="new@x",
+                              uri="https://x/users/17",
+                              url="https://x/@new").model_copy(update={"id": "42"})
+
+
+async def test_a_mention_names_the_current_handle_and_the_known_account(fake_bus):
+    row = _row({"id": "5", "mentions": [mention()]})
+
+    assert await mentions_of(row, {"https://x/users/17": renamed()}) == [{"id": "42",
+                                                                          "username": "new",
+                                                                          "acct": "new@x",
+                                                                          "url": "https://x/users/17"}]
+
+
+async def test_a_mention_of_an_unknown_account_stays_as_it_was_written(fake_bus):
+    assert await mentions_of(_row({"id": "5", "mentions": [mention()]}), {}) == [mention()]
+
+
+async def test_the_mentioned_accounts_are_looked_up(fake_bus):
+    looked_up = AsyncMock(return_value={})
+    with (patch("profed.components.api.c2s.shared.statuses.service.cached_multiple", looked_up),
+          patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=_store())),
+          patch("profed.components.api.c2s.shared.statuses.service.bookmarks.storage",
+                AsyncMock(return_value=AsyncMock(marked=AsyncMock(return_value=set()))))):
+        await service.make_statuses([_row({"id": "5", "mentions": [mention()]})])
+
+    [asked] = looked_up.await_args_list
+    assert set(asked.args[0]) == {"https://x/actors/alice", "https://x/users/17"}
+

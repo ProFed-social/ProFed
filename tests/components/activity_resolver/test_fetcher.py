@@ -176,6 +176,16 @@ async def test_a_host_mismatch_between_id_and_url_is_a_failure():
         assert await _fetch("https://r/1") == ("failed", None, None)
 
 
+@pytest.mark.parametrize("author, result", [("https://r/users/bob", "succeeded"),
+                                            ([{"id": "https://r/users/bob"}, "https://else/x"], "succeeded"),
+                                            (None, "succeeded"),
+                                            ("https://victim/users/alice", "failed"),
+                                            ([{"id": "https://victim/users/alice"}, "https://r/users/bob"], "failed")])
+async def test_a_server_only_speaks_for_its_own_authors(author, result):
+    with _responds(200, True, {"id": "https://r/1", "type": "Note", "attributedTo": author}):
+        assert (await _fetch("https://r/1"))[0] == result
+
+
 async def test_a_500_classifies_as_failed():
     with _responds(503, False):
         assert await _fetch("https://r/1") == ("failed", None, None)

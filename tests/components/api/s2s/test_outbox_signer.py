@@ -113,3 +113,10 @@ async def test_a_local_key_is_never_asked_for(fake_bus, unknown, keys):
     assert await signer.signer_of("GET", PATH, _signed(keys, key_id=local + "#main-key")) is None
     assert fake_bus.topic("unknown_actors").published == []
 
+
+async def test_a_mismatching_key_with_an_address_of_its_own_asks_for_its_actor(fake_bus, known):
+    assert await signer.signer_of("GET", PATH, _signed(generate_key_pair(), key_id=BOB + "/main-key")) is None
+
+    known.signer.assert_awaited_once_with(BOB + "/main-key")
+    assert [event["object_id"] for event in fake_bus.topic("unknown_actors").published] == [BOB]
+

@@ -9,7 +9,8 @@ from profed.components.api.c2s.profed.organizations import start
 from profed.components.api.c2s.shared.actors import storage as actors_storage
 from profed.components.api.c2s.shared.organizations import storage as organizations_storage
 from profed.components.api.c2s.v1.accounts.credentials.profile import creation
-from profed.topics.organizations_topic import founding, validate_organizations_event
+from profed.handles import is_marked_as_organization
+from profed.topics.organizations_topic import naming, validate_organizations_event
 from profed.topics.users_topic import validate_users_event
 
 from _fakes import FakeOrganizations, configured, organization_row
@@ -65,12 +66,13 @@ async def test_missing_moderators_are_founded_for_the_admin(monkeypatch, fake_bu
 
     [event] = fake_bus.topic("organizations").published
     assert event["event_type"] == "founded"
-    assert {key: event["payload"][key] for key in ("by", "handle", "owner", "name")} == {
+    assert {key: event["payload"][key] for key in ("by", "segment", "owner", "name")} == {
         "by": "root",
-        "handle": "mod_",
+        "segment": "mod",
         "owner": {"user": "root"},
         "name": "profed.example Moderation"}
-    assert founding("mod_") in fake_bus.topic("organizations")._published_ids
+    assert is_marked_as_organization(event["object_id"]) and event["object_id"] != "mod_"
+    assert naming("mod") in fake_bus.topic("organizations")._published_ids
     assert validate_organizations_event("founded", event["payload"]) == event["payload"]
 
 

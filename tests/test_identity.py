@@ -53,3 +53,22 @@ def test_the_domain_can_be_set_from_the_environment():
     with Cfg(env={"PROFED_PROFED__RUN": "api", "PROFED_WEB_SERVER__DOMAIN": "env.example"}):
         assert identity.domain() == "env.example"
 
+
+def test_the_account_of_a_local_actor_hangs_on_its_address():
+    with Cfg(env={"PROFED_PROFED__RUN": "api", "PROFED_WEB_SERVER__DOMAIN": "profed.example"}):
+        assert (identity.account_id_of("https://profed.example/actors/4f2a_", "amce_@profed.example") ==
+                identity.account_id_of("https://profed.example/actors/4f2a_", "acme_@profed.example") ==
+                identity.account_id("4f2a_@profed.example"))
+
+
+def test_a_person_keeps_its_account_id():
+    with Cfg(env={"PROFED_PROFED__RUN": "api", "PROFED_WEB_SERVER__DOMAIN": "profed.example"}):
+        assert (identity.account_id_of("https://profed.example/actors/alice", "alice@profed.example") ==
+                identity.account_id("alice@profed.example"))
+
+
+def test_the_account_of_a_remote_actor_hangs_on_its_acct():
+    with Cfg(env={"PROFED_PROFED__RUN": "api", "PROFED_WEB_SERVER__DOMAIN": "profed.example"}):
+        assert (identity.account_id_of("https://remote.example/users/17", "bob@remote.example") ==
+                identity.account_id("bob@remote.example"))
+

@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 import pytest
 
 import profed.components.delivery_distributor as distributor
-from profed.components.delivery_distributor import organization_keys, projections, sender, servers
+from profed.components.delivery_distributor import instance_key, organization_keys, projections, sender, servers
 from profed.components.delivery_distributor import storage as storage_module
 from profed.federation import server_software
 
@@ -61,8 +61,12 @@ def started(monkeypatch):
                          (organization_keys, "rebuild"),
                          (projections, "keys_handle_events"),
                          (organization_keys, "handle_events"),
+                         (instance_key, "rebuild"),
+                         (instance_key, "handle_events"),
                          (projections, "queue_handle_events")):
-        monkeypatch.setattr(distributor if module is projections else module, name, noted(name))
+        monkeypatch.setattr(distributor if module is projections else module,
+                            name,
+                            noted(f"instance_key.{name}" if module is instance_key else name))
     monkeypatch.setattr(servers, "init", noted("servers.init"))
     monkeypatch.setattr(servers, "rebuild", noted("servers.rebuild"))
     monkeypatch.setattr(servers, "handle_events", noted("servers.handle_events"))
@@ -75,4 +79,10 @@ async def test_the_distributor_knows_the_servers_before_it_sends(started):
 
     assert started.index("servers.init") < started.index("servers.rebuild") < started.index("ready")
     assert started.index("sender.start") < started.index("servers.handle_events")
+
+
+async def test_the_distributor_can_sign_before_it_sends(started):
+    await distributor.DeliveryDistributor({}, lambda: started.append("ready"))
+
+    assert started.index("instance_key.rebuild") < started.index("ready") < started.index("instance_key.handle_events")
 

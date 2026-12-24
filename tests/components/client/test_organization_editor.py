@@ -123,6 +123,7 @@ def client(monkeypatch, responses: dict, session=None, saved=None):
     monkeypatch.setattr(organization_editor, "environment", rendering)
     monkeypatch.setattr(errors, "environment", rendering)
     monkeypatch.setattr(auth, "current_user_optional", signed_in)
+    monkeypatch.setattr(auth, "api_client", lambda: Api({}))
     app = FastAPI()
     errors.mount(app)
     app.include_router(organization_editor.router)

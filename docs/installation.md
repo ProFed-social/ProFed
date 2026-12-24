@@ -184,14 +184,14 @@ On every start ProFed
 
 Changing `admin_username` and restarting therefore hands the instance over: the new
 administrator owns `mod_` from then on, and the old account stays as an ordinary account.
-`mod_` itself cannot be deleted or given away.
+`mod_` itself cannot be renamed, deleted or given away.
 
 The owner and the members of `mod_` are the moderators. They may delete any organization and
-offer any top-level organization to a new owner, who has to accept. Managers of `mod_` keep the
-list of moderators without moderating themselves, as managers do in every organization.
+offer any organization to a new owner, who has to accept. Managers of `mod_` keep the list of
+moderators without moderating themselves, as managers do in every organization.
 
-Until the web client has screens for organizations, appoint moderators through the API with an
-access token of the administrator. Look up the id of `mod_`, then add a member:
+Appoint moderators as members on the management page of `mod_`, or through the API with an access
+token of the administrator. Look up the id of `mod_`, then add a member:
 
     curl -s -H "Authorization: Bearer <token>" https://<your domain>/api/profed/organizations
     curl -s -X PUT -H "Authorization: Bearer <token>" \
@@ -239,17 +239,40 @@ between the person and the organizations it acts for, and the page `/organizatio
 organization the account has a role in. From there, owner and members open the editor of an
 organization's profile, including its industry from ISIC Rev. 5 (`GET /api/profed/industries`) and
 its countries and languages by name (`GET /api/profed/countries`, `GET /api/profed/languages`), and
-owner and managers open its management page: members, managers, suborganizations, handing over and
-deleting. The actor document of an organization names its parent and its direct children
-(`parentOrganization`, `subOrganization`). An account shows such a relation only when both sides
-name each other and live on the same host. The profile page `/@<handle>` marks an organization up
-as an `h-card` with `p-org` (appendix B of `architecture_outwards.md`) and every profile page
-carries a schema.org description as JSON-LD. With a person's token,
+owner and managers open its management page: members, managers, suborganizations, and for the owner
+the handle, handing over and deleting. The actor document of an organization names its parent and
+its direct children (`parentOrganization`, `subOrganization`). An account shows such a relation only
+when both sides name each other and live on the same host. The profile page `/@<handle>` marks an
+organization up as an `h-card` with `p-org` (appendix B of `architecture_outwards.md`) and every
+profile page carries a schema.org description as JSON-LD. With a person's token,
 
     curl -s -X POST -H "Authorization: Bearer <token>" \
          https://<your domain>/api/profed/organizations/<id>/token
 
 hands out a token for the organization that ends together with the person's token.
+
+The owner may change the handle on the management page, or with
+
+    curl -s -X PUT -H "Authorization: Bearer <token>" -d name=<new part> \
+         https://<your domain>/api/profed/organizations/<id>/name
+
+where `<new part>` is what stands before the first `.` or the final `_`. The old handle leads to the new
+one until somebody else takes it (section 3.8 of `architecture_outwards.md`). A handle given up by
+renaming or deleting is locked for 365 days, for its former holder as well. Set
+`organization_name_lock_days` in the section `[api]` to another number of days, or to `0` for no lock;
+the change also applies to handles that are locked already.
+
+An organization is handed over on the management page as well, to a user name or to the handle of
+another organization. The person, or the owner or a manager of that organization, finds the offer on
+the page `/organizations`, chooses the handle there and accepts or declines. The same with the API:
+
+    curl -s -X POST -H "Authorization: Bearer <token>" -d to=<user name or handle> \
+         https://<your domain>/api/profed/organizations/<id>/transfer
+    curl -s -X POST -H "Authorization: Bearer <token of the recipient>" -d name=<new part> \
+         https://<your domain>/api/profed/organizations/<id>/transfer/accept
+
+Without `name` the organization keeps its part of the handle. Section 3.9 of
+`architecture_outwards.md` describes the rules.
 
 A post for an organization names the member who wrote it, but only towards other ProFed servers;
 every other server sees the organization alone (section 3.5 of `architecture_outwards.md`). The

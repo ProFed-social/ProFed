@@ -5,6 +5,7 @@ from functools import cache
 from urllib.parse import urlencode
 
 import httpx
+import pytest
 from bs4 import BeautifulSoup
 from fastapi import FastAPI
 
@@ -75,6 +76,7 @@ def client(monkeypatch, responses: dict, session=None):
     monkeypatch.setattr(organizations, "environment", rendering)
     monkeypatch.setattr(errors, "environment", rendering)
     monkeypatch.setattr(auth, "current_user_optional", signed_in)
+    monkeypatch.setattr(auth, "api_client", lambda: Api({}))
     app = FastAPI()
     errors.mount(app)
     app.include_router(organizations.router)
@@ -141,9 +143,19 @@ async def test_the_page_asks_with_the_token_of_the_session(monkeypatch):
     assert asked == [("/api/profed/organizations", "t-alice"), ("/api/profed/organizations/offers", "t-alice")]
 
 
+def offered(handle: str = "gamma_", to=None, organization_id: str = "o4") -> dict:
+    return {"organization": {**summary(organization_id, handle, "Gamma", []), "segment": handle[:-1].split(".")[0]},
+            "offer": "f1",
+            "initiator": "carol",
+            "to": to or {"user": "alice"}}
+
+
+def beta() -> dict:
+    return {"organization": "o5", "handle": "beta_"}
+
+
 async def test_an_offer_can_be_accepted_or_declined(monkeypatch):
-    offers = [{"organization": summary("o4", "gamma_", "Gamma", []), "offer": "f1", "initiator": "carol"}]
-    app, api = client(monkeypatch, listing(offers=offers))
+    app, api = client(monkeypatch, listing(offers=[offered()]))
 
     [offer] = entries(await shown(app), "offers")
 
@@ -151,12 +163,38 @@ async def test_an_offer_can_be_accepted_or_declined(monkeypatch):
     assert one(offer, ".organization-offer").get_text() == "offered by @carol"
     assert [form["action"] for form in offer.select("form")] == ["/organizations/o4/transfer/accept",
                                                                  "/organizations/o4/transfer/decline"]
+    assert one(offer, "button[form]")["form"] == offer.select("form")[0]["id"] == "accept-o4"
+
+
+@pytest.mark.parametrize("handle, to, parts, words",
+                         [("gamma_", None, ("gamma", "_"), "It keeps its handle unless you change it."),
+                          ("lab.gamma_",
+                           None,
+                           ("lab", "_"),
+                           "It becomes an organization of its own. @lab.gamma_ leads to the new handle until"),
+                          ("gamma_",
+                           beta(),
+                           ("gamma", ".beta_"),
+                           "It becomes a suborganization of @beta_. @gamma_ leads to the new handle until")])
+async def test_an_offer_tells_what_becomes_of_the_handle(monkeypatch, handle, to, parts, words):
+    app, api = client(monkeypatch, listing(offers=[offered(handle, to)]))
+
+    [offer] = entries(await shown(app), "offers")
+
+    assert (one(offer, "input[name='name']")["value"], offer.select(".handle-parts > span")[1].get_text()) == parts
+    assert one(offer, ".organization-hint").get_text().strip().startswith(words)
+
+
+async def test_an_offer_to_an_organization_says_which(monkeypatch):
+    app, api = client(monkeypatch, listing(offers=[offered(to=beta())]))
+
+    assert one(await shown(app), ".organization-offer").get_text() == "offered by @carol to @beta_"
 
 
 async def test_without_offers_there_is_no_such_section(monkeypatch):
     app, api = client(monkeypatch, listing())
 
-    assert "Offered to you" not in (await shown(app)).get_text()
+    assert "Offers" not in [heading.get_text() for heading in (await shown(app)).select("h2")]
 
 
 async def test_without_roles_the_page_says_so(monkeypatch):
@@ -167,13 +205,38 @@ async def test_without_roles_the_page_says_so(monkeypatch):
     assert empty.get_text() == "You have no role in any organization yet."
 
 
+def accepting() -> tuple[str, str]:
+    return ("POST", "/api/profed/organizations/o4/transfer/accept")
+
+
 async def test_accepting_an_offer_tells_the_api(monkeypatch):
-    app, api = client(monkeypatch, {("POST", "/api/profed/organizations/o4/transfer/accept"): answer(202, {})})
+    app, api = client(monkeypatch, {accepting(): answer(202, {"id": "o4", "handle": "lab.beta_"})})
 
-    response = await requested(app, "POST", "/organizations/o4/transfer/accept")
+    response = await requested(app, "POST", "/organizations/o4/transfer/accept", {"name": " lab "})
 
-    assert (response.status_code, response.headers["location"]) == (303, "/organizations")
-    assert api.calls == [("POST", "/api/profed/organizations/o4/transfer/accept", {"token": "t-alice"})]
+    assert (response.status_code, response.headers["location"]) == (303, "/organizations?accepted=lab.beta_")
+    assert api.calls == [(*accepting(), {"data": {"name": "lab"}, "token": "t-alice"})]
+
+
+async def test_an_accepted_organization_is_announced(monkeypatch):
+    app, api = client(monkeypatch, listing())
+
+    notice = one(await shown(app, "/organizations?accepted=lab.beta_"), ".organizations-notice")
+
+    assert notice.get_text() == "@lab.beta_ is moving over. That takes a moment."
+
+
+async def test_a_handle_that_is_taken_can_be_changed_and_tried_again(monkeypatch):
+    offers = [offered("lab.gamma_"), offered("lab.delta_", organization_id="o6")]
+    app, api = client(monkeypatch, {**listing(offers=offers), accepting(): answer(409, {"detail": "name_taken"})})
+
+    response = await requested(app, "POST", "/organizations/o4/transfer/accept", {"name": "lab2"})
+    [refused, other] = entries(BeautifulSoup(response.text, "html.parser"), "offers")
+
+    assert response.status_code == 409
+    assert one(refused, ".inline-error").get_text() == "This handle is taken."
+    assert one(refused, "input[name='name']")["value"] == "lab2"
+    assert (other.select(".inline-error"), one(other, "input[name='name']")["value"]) == ([], "lab")
 
 
 async def test_declining_an_offer_tells_the_api(monkeypatch):
@@ -264,4 +327,16 @@ async def test_a_deleted_organization_is_announced(monkeypatch):
     notice = one(await shown(app, "/organizations?deleted=beta_"), ".organizations-notice")
 
     assert notice.get_text() == "@beta_ is being deleted and disappears from here in a moment."
+
+
+async def test_a_locked_handle_says_until_when(monkeypatch):
+    locked = answer(409, {"detail": {"error": "name_locked", "until": "2027-06-01T08:30:00+00:00"}})
+    app, api = client(monkeypatch, {**listing(), ("POST", "/api/profed/organizations"): locked})
+
+    response = await requested(app, "POST", "/organizations", {"name": "acme", "display_name": "ACME"})
+    page = BeautifulSoup(response.text, "html.parser")
+
+    assert response.status_code == 409
+    assert one(page, ".organization-found .inline-error").get_text() == (
+        "This handle was given up and stays locked until 2027-06-01.")
 

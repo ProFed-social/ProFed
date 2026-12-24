@@ -61,29 +61,50 @@
     </form>
   </section>
   {% endif %}
+  {% if "rename" in organization.rights %}
+  <section class="organization-section">
+    <h2>Handle</h2>
+    <details class="organization-danger"{% if attempted is not none %} open{% endif %}>
+      <summary>Change @{{ organization.handle }}</summary>
+      <p>Posts, followers, members and settings stay with the organization. Its handle, however, is printed, linked and remembered in many places that nobody can change for you:</p>
+      <ul>
+        <li>Links to @{{ organization.handle }} lead to the new handle, but only until somebody else takes the old one.</li>
+        {% if lock %}<li>@{{ organization.handle }} is locked for {{ lock }}, also for this organization. There is no way back before that.</li>{% endif %}
+        {% if organization.suborganizations %}<li>The handles of all suborganizations change with it.</li>{% endif %}
+        <li>Other servers hear about the change, but some of them go on showing the old handle.</li>
+      </ul>
+      <form class="organization-found" method="post" action="/organizations/{{ organization.id }}/rename">
+        <label>New handle
+          <span class="handle-parts"><span>@</span><input type="text" name="name" value="{{ organization.segment if attempted is none else attempted }}" required pattern="[a-z0-9]([a-z0-9_\-]*[a-z0-9])?" autocomplete="off"><span>{{ organization.handle[organization.segment | length:] }}</span></span>
+        </label>
+        <label class="organization-confirm"><input type="checkbox" name="understood" value="yes" required> I know that there is no quick way back.</label>
+        <button class="button danger" type="submit">Change the handle</button>
+      </form>
+    </details>
+  </section>
+  {% endif %}
   {% if "dispose" in organization.rights %}
   <section class="organization-section">
     <h2>Hand over</h2>
-    {% if not organization.owner.user %}
-    <p class="organization-hint">A suborganization cannot be handed over on its own yet.</p>
-    {% elif organization.offer %}
-    <p class="organization-offer-open">Offered to @{{ organization.offer.recipient }}. It stays yours until they accept.</p>
+    {% if organization.offer %}
+    <p class="organization-offer-open">Offered to @{{ organization.offer.to.user or organization.offer.to.handle }}. Nothing changes until the offer is accepted.</p>
     <form method="post" action="/organizations/{{ organization.id }}/transfer/withdraw">
       <button class="button secondary" type="submit">Withdraw the offer</button>
     </form>
     {% else %}
     <form class="organization-inline" method="post" action="/organizations/{{ organization.id }}/transfer">
-      <input type="text" name="username" required placeholder="User name" aria-label="User name of the new owner">
+      <input type="text" name="to" required placeholder="User name or organization handle" aria-label="User name or organization handle of the new owner">
       <button class="button" type="submit">Offer</button>
     </form>
-    <p class="organization-hint">The organization stays yours until the new owner accepts.</p>
+    <p class="organization-hint">Nothing changes until the offer is accepted, by the person or by the owner or a manager of the organization that takes it in. An organization takes it in as a suborganization. Members and managers keep their roles.</p>
+    <p class="organization-hint">Whoever accepts may choose a new handle, and it always changes when @{{ organization.handle }} moves into or out of another organization. The old handle then leads to the new one until somebody else takes it.</p>
     {% endif %}
   </section>
   <section class="organization-section">
     <h2>Delete</h2>
     <details class="organization-danger">
       <summary>Delete @{{ organization.handle }}</summary>
-      <p>This deletes @{{ organization.handle }} together with all its suborganizations. Their handles stay reserved and cannot be founded again.</p>
+      <p>This deletes @{{ organization.handle }} together with all its suborganizations.{% if lock %} Nobody can take their handles for {{ lock }}.{% endif %}</p>
       <form method="post" action="/organizations/{{ organization.id }}/delete">
         <button class="button danger" type="submit">Delete @{{ organization.handle }} for good</button>
       </form>

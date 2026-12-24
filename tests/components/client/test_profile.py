@@ -5,9 +5,13 @@ from functools import cache
 import logging
 
 import httpx
+import pytest
+from bs4 import BeautifulSoup
 from fastapi import FastAPI
 
 from profed.components.client import profile, templating
+
+from _fakes import configured
 
 
 @cache
@@ -219,4 +223,53 @@ async def test_profile_render_sanitizes_malicious_note(monkeypatch):
     response = await _fetch(app, "/@alice")
     assert "<p>ok</p>" in response.text
     assert "<script>" not in response.text
+
+
+def _organization(handle="acme_", host="test.local"):
+    return {**_account(), "username": handle, "acct": f"{handle}@{host}", "url": f"https://{host}/@{handle}"}
+
+
+async def _asked_for(monkeypatch, path, account):
+    app = _app(monkeypatch, {"lookup": _resp(200, json=account), "statuses": _resp(200, json=[])})
+
+    with configured({"profed": {"run": ""}, "web_server": {"domain": "test.local"}}):
+        return await _fetch(app, path)
+
+
+@pytest.mark.parametrize("path, target", [("/@amce_", "/@acme_"),
+                                          ("/@amce_@test.local", "/@acme_"),
+                                          ("/@amce_/feed.xml", "/@acme_/feed.xml")])
+async def test_a_former_handle_leads_to_the_current_page(monkeypatch, path, target):
+    response = await _asked_for(monkeypatch, path, _organization())
+
+    assert (response.status_code, response.headers["location"]) == (302, target)
+
+
+@pytest.mark.parametrize("path, account", [("/@acme_", _organization()),
+                                           ("/@acme_@test.local", _organization()),
+                                           ("/@acme_/feed.xml", _organization()),
+                                           ("/@alice", {**_account(), "acct": "alice@test.local"}),
+                                           ("/@Alice", {**_account(), "acct": "alice@test.local"}),
+                                           ("/@amce_@other.example", _organization(host="other.example"))])
+async def test_every_other_page_is_shown_where_it_was_asked_for(monkeypatch, path, account):
+    assert (await _asked_for(monkeypatch, path, account)).status_code == 200
+
+
+def _successor():
+    return {**_account(), "username": "alice", "acct": "alice@new.example", "display_name": "Alice Example"}
+
+
+async def test_an_account_that_moved_leads_to_the_new_one(monkeypatch):
+    response = await _asked_for(monkeypatch, "/@alice@example.test", {**_account(), "moved": _successor()})
+    [notice] = BeautifulSoup(response.text, "html.parser").select(".moved-notice")
+    [link] = notice.select("a")
+
+    assert "Alice has moved to a new account:" in notice.get_text()
+    assert link["href"] == "https://test.local/@alice@new.example"
+    assert [part.get_text() for part in link.select(".identity-name, .acct")] == ["Alice Example", "@alice@new.example"]
+
+
+@pytest.mark.parametrize("account", [_account(), {**_account(), "moved": None}])
+async def test_an_account_that_stayed_has_no_such_notice(monkeypatch, account):
+    assert "moved-notice" not in (await _asked_for(monkeypatch, "/@alice@example.test", account)).text
 

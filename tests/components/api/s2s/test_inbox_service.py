@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import pytest
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock
 from profed.components.api.s2s.inbox import storage as storage_module
 from profed.components.api.s2s.inbox.service import accept_inbox_activity
 from profed.components.api.s2s.inbox import service
@@ -25,7 +25,7 @@ ACTIVITY = {"id": "https://mastodon.social/alice#follows/1",
 
 @pytest.mark.asyncio
 async def test_publishes_event_with_event_type_and_payload(fake_bus, fake_storage):
-    await accept_inbox_activity("cdonat", ACTIVITY)
+    await accept_inbox_activity("cdonat", ACTIVITY, ACTIVITY["actor"])
 
     published = fake_bus.topic("incoming_activities").published
 
@@ -34,7 +34,7 @@ async def test_publishes_event_with_event_type_and_payload(fake_bus, fake_storag
     assert published[0]["object_id"] == ACTIVITY["id"]
     assert published[0]["payload"]["username"] == "cdonat"
     assert published[0]["payload"]["activity"]["actor"] == ACTIVITY["actor"]
-    assert "id"   not in published[0]["payload"]["activity"]
+    assert "id" not in published[0]["payload"]["activity"]
     assert "type" not in published[0]["payload"]["activity"]
 
 
@@ -42,7 +42,7 @@ async def test_publishes_event_with_event_type_and_payload(fake_bus, fake_storag
 async def test_returns_false_for_unknown_user(fake_bus, fake_storage):
     fake_storage.exists.return_value = False
 
-    result = await accept_inbox_activity("unknown", ACTIVITY)
+    result = await accept_inbox_activity("unknown", ACTIVITY, ACTIVITY["actor"])
 
     assert result is False
     assert fake_bus.topic("incoming_activities").published == []
@@ -58,7 +58,7 @@ CREATE_ACTIVITY = {"id": "https://mastodon.social/alice/statuses/1",
 
 @pytest.mark.asyncio
 async def test_publishes_sanitized_activity_content(fake_bus, fake_storage):
-    await accept_inbox_activity("cdonat", CREATE_ACTIVITY)
+    await accept_inbox_activity("cdonat", CREATE_ACTIVITY, CREATE_ACTIVITY["actor"])
 
     published = fake_bus.topic("incoming_activities").published
     assert published[0]["payload"]["activity"]["object"]["content"] == "<p>hi</p>"
@@ -66,27 +66,11 @@ async def test_publishes_sanitized_activity_content(fake_bus, fake_storage):
 
 @pytest.mark.asyncio
 async def test_preserves_actor_and_ids_through_sanitisation(fake_bus, fake_storage):
-    await accept_inbox_activity("cdonat", CREATE_ACTIVITY)
+    await accept_inbox_activity("cdonat", CREATE_ACTIVITY, CREATE_ACTIVITY["actor"])
 
     published = fake_bus.topic("incoming_activities").published
     assert published[0]["object_id"] == CREATE_ACTIVITY["id"]
     assert published[0]["payload"]["activity"]["actor"] == CREATE_ACTIVITY["actor"]
-
-
-@pytest.mark.asyncio
-async def test_a_known_actor_yields_its_public_key():
-    store = Mock(get_by_actor_url=AsyncMock(return_value={"public_key_pem": "PEM"}))
-
-    with patch.object(service, "public_keys_storage", AsyncMock(return_value=store)):
-        assert await service._public_key_pem("https://r.example/actor") == "PEM"
-
-
-@pytest.mark.asyncio
-async def test_an_unknown_actor_has_no_public_key():
-    store = Mock(get_by_actor_url=AsyncMock(return_value=None))
-
-    with patch.object(service, "public_keys_storage", AsyncMock(return_value=store)):
-        assert await service._public_key_pem("https://r.example/actor") is None
 
 
 @pytest.mark.asyncio
@@ -142,7 +126,8 @@ async def test_accepts_type_as_array(fake_bus, fake_storage):
     await accept_inbox_activity("cdonat", {"id":     "https://r.example/act/1",
                                            "type":   ["Follow"],
                                            "actor":  "https://r.example/a",
-                                           "object": "https://example.com/actors/cdonat"})
+                                           "object": "https://example.com/actors/cdonat"},
+                                "https://r.example/a")
 
     published = fake_bus.topic("incoming_activities").published
     assert published[0]["event_type"] == "Follow"
@@ -153,7 +138,8 @@ async def test_normalizes_actor_object(fake_bus, fake_storage):
     await accept_inbox_activity("cdonat", {"id":     "https://r.example/act/1",
                                            "type":   "Follow",
                                            "actor":  {"id": "https://r.example/a", "type": "Person"},
-                                           "object": "https://example.com/actors/cdonat"})
+                                           "object": "https://example.com/actors/cdonat"},
+                                "https://r.example/a")
 
     published = fake_bus.topic("incoming_activities").published
     assert published[0]["payload"]["activity"]["actor"] == "https://r.example/a"
@@ -162,5 +148,5 @@ async def test_normalizes_actor_object(fake_bus, fake_storage):
 @pytest.mark.asyncio
 async def test_raises_for_activity_without_id(fake_bus, fake_storage):
     with pytest.raises(ValueError):
-        await accept_inbox_activity("cdonat", {"type": "Follow", "actor": "https://r.example/a"})
+        await accept_inbox_activity("cdonat", {"type": "Follow", "actor": "https://r.example/a"}, "https://r.example/a")
 

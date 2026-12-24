@@ -36,7 +36,7 @@ def as_alice():
 
 
 def bob_for_amce():
-    return {"preferred_username": "amce_", "sub": "amce_", "person": "bob", "organization": "o1"}
+    return {"preferred_username": "o1", "sub": "o1", "person": "bob", "organization": "o1"}
 
 
 def a_reference(media_id):
@@ -246,7 +246,7 @@ def test_an_organization_gets_its_pictures(served, fake_bus, claims, path, perso
     [(_, media_id, stored)] = [event for event in published(fake_bus, "media") if event[0] == "uploaded"]
 
     assert response.json().get("profile", response.json())["header"] == f"https://fake.example.com/{media_id}"
-    assert (stored["uploader"], stored.get("person")) == ("amce_@example.com", person)
+    assert (stored["uploader"], stored.get("person")) == ("o1@example.com", person)
     assert events == [("profile_edited",
                        "o1",
                        {"by": "bob", "profile": {"header": {"media_id": media_id, "variants": []}}}),

@@ -39,7 +39,7 @@ def validated(form, keys: Optional[tuple[str, ...]] = None) -> dict:
 
 
 async def kept_pictures(row: dict, claims: dict, submitted: dict[str, Optional[Picture]]) -> dict[str, Optional[dict]]:
-    return await pictures.stored(submitted, row["handle"], **recorded_person(claims))
+    return await pictures.stored(submitted, row["id"], **recorded_person(claims))
 
 
 async def revised(row: dict, by: str, requested: dict, images: Optional[dict[str, Optional[dict]]] = None) -> dict:

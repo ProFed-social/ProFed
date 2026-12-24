@@ -9,13 +9,20 @@ from typing import Optional, Dict
 
 logger = logging.getLogger(__name__)
 
-_KNOWN_EVENTS = ("discovered_acct", "discovered_url")
-REQUEST_WINDOW = 3600
+
+def known_events() -> tuple[str, ...]:
+    return "discovered_acct", "discovered_url", "changed_url"
 
 
-def throttled_id(source: str, name: str, window: int = REQUEST_WINDOW) -> uuid.UUID:
-    return uuid.uuid5(uuid.NAMESPACE_URL,
-                      f"{source}#{name}#{int(datetime.now(timezone.utc).timestamp()) // window}")
+def request_window() -> int:
+    return 3600
+
+
+def throttled_id(source: str, name: str, window: Optional[int] = None, at: Optional[datetime] = None) -> uuid.UUID:
+    def period(moment: datetime) -> int:
+        return int(moment.timestamp()) // (window or request_window())
+
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"{source}#{name}#{period(at or datetime.now(timezone.utc))}")
 
 
 def _ignore(msg):
@@ -23,7 +30,7 @@ def _ignore(msg):
 
 
 def validate_unknown_actors_event(event_type: str, payload: Dict) -> Optional[Dict]:
-    if event_type not in _KNOWN_EVENTS:
+    if event_type not in known_events():
         logger.warning(_ignore(f"unknown event type {event_type!r}"))
         return None
 

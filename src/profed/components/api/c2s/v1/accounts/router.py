@@ -21,7 +21,8 @@ from profed.components.api.c2s.shared.known_accounts.service import (lookup_by_i
                                                                      lookup_by_acct,
                                                                      lookup_by_actor_url,
                                                                      with_relatives,
-                                                                     with_software)
+                                                                     with_software,
+                                                                     with_successor)
 from profed.components.api.c2s.shared.media import pictures
 from profed.components.api.c2s.shared.organizations import storage as organizations_storage
 from profed.components.api.c2s.shared.pagination import paginated
@@ -32,7 +33,7 @@ from profed.components.api.c2s.v1.accounts.preferences.storage import storage as
 from profed.components.api.c2s.v1.accounts.statuses.storage import storage as user_statuses_storage
 from profed.components.api.http import MastodonJSONResponse, not_found_if_none
 from profed.core.message_bus import message_bus
-from profed.identity import actor_url_from_username, acct_from_username, domain as instance_domain
+from profed.identity import actor_url_from_username, domain as instance_domain, username_from_actor_url
 from profed.languages import is_supported
 from profed.models.activity_pub import AcceptActivity, Activity, RejectActivity
 from profed.models.mastodon import Relationship, Account
@@ -79,7 +80,7 @@ async def relationships(account_ids: list[str] = Query(default=[], alias="id[]")
                                                 for q in account_ids)
                 if account_id is not None}
 
-    flags = await (await follows_storage()).relationships(acct_from_username(username), list(resolved.values()))
+    flags = await (await follows_storage()).relationships(acting_url(claims), list(resolved.values()))
     return [Relationship(id=str(resolved[query]),
                          following=flags[resolved[query]]["following"],
                          requested=flags[resolved[query]]["requested"],
@@ -97,16 +98,16 @@ async def _resolve_account(query: str, config: dict) -> Account | None:
 
 
 async def _with_counts(account: Account) -> Account:
-    if not account.acct.endswith("@" + instance_domain()):
-        return account
+    async def counted(actor_url: str) -> Account:
+        follows = await follows_storage()
+        statuses = await user_statuses_storage()
+        return account.model_copy(update={"statuses_count": await statuses.count(username_from_actor_url(actor_url)),
+                                          "followers_count": await follows.count_followers(actor_url),
+                                          "following_count": await follows.count_following(actor_url)})
 
-    username = account.acct.split("@")[0]
-    return account.model_copy(update={"statuses_count":
-                                      await (await user_statuses_storage()).count(username),
-                                      "followers_count":
-                                      await (await follows_storage()).count_followers(account.acct),
-                                      "following_count":
-                                      await (await follows_storage()).count_following(account.acct)})
+    return (await counted(account.uri or account.url)
+            if account.acct.endswith("@" + instance_domain()) else
+            account)
 
 
 async def publish_follower_edge(event_type: str, edge: str, claims: dict, **details: str) -> None:
@@ -117,14 +118,14 @@ async def publish_follower_edge(event_type: str, edge: str, claims: dict, **deta
 @router.post("/accounts/{account_id}/follow")
 async def follow(account_id: str, claims: Annotated[dict, Depends(current_user)]):
     async def requested(actor_url: str, account: Account, follow_id: str) -> dict:
-        await publish_raw_activity("Follow",
-                                   follow_id,
-                                   claims,
-                                   {"actor": actor_url, "object": account.uri or account.url})
         await publish_follower_edge("requested",
                                     f"{actor_url}|{account.uri or account.url}",
                                     claims,
                                     follow_activity_id=follow_id)
+        await publish_raw_activity("Follow",
+                                   follow_id,
+                                   claims,
+                                   {"actor": actor_url, "object": account.uri or account.url})
         return {"id": account.id, "following": False, "requested": True}
 
     async def towards(actor_url: str, account: Account) -> dict:
@@ -183,7 +184,7 @@ async def unfollow(account_id: str, claims: Annotated[dict, Depends(current_user
 
     async def followed_id(actor_url: str, account: Account) -> str:
         async def stored() -> Optional[dict]:
-            return await (await follows_storage()).get(acct_from_username(claimed_username(claims)), account.acct)
+            return await (await follows_storage()).get(actor_url, account.uri or account.url)
 
         return (await stored() or {}).get("follow_activity_id") or f"{actor_url}#follows/{account.id}"
 
@@ -196,8 +197,8 @@ async def unfollow(account_id: str, claims: Annotated[dict, Depends(current_user
 
 
 async def detailed(account: Optional[Account]):
-    return await _with_counts(await with_software(await with_relatives(not_found_if_none(account,
-                                                                                         "account_not_found"))))
+    known_account = not_found_if_none(account, "account_not_found")
+    return await _with_counts(await with_software(await with_relatives(await with_successor(known_account))))
 
 
 @router.get("/accounts/lookup")
@@ -210,22 +211,22 @@ async def get_account(account_id: str, claims: Annotated[dict | None, Depends(cu
     return await detailed(await _resolve_account(account_id, {}))
 
 
+async def known(actor_urls: list[str]) -> list[Account]:
+    return [account for url in actor_urls if (account := await _resolve_account(url, {})) is not None]
+
+
 @router.get("/accounts/{account_id}/followers")
-async def account_followers(account_id: str, claims: Annotated[dict, Depends(current_user)] = None):
+async def account_followers(account_id: str, claims: Annotated[dict, Depends(current_user)]):
     account = not_found_if_none(await _resolve_account(account_id, {}), "account_not_found")
 
-    return [a for a in [await _resolve_account(acct, {})
-                        for acct in await (await follows_storage()).get_followers(account.acct)]
-            if a is not None]
+    return await known(await (await follows_storage()).get_followers(account.uri or account.url))
 
 
 @router.get("/accounts/{account_id}/following")
-async def account_following(account_id: str, claims: Annotated[dict, Depends(current_user)] = None):
+async def account_following(account_id: str, claims: Annotated[dict, Depends(current_user)]):
     account = not_found_if_none(await _resolve_account(account_id, {}), "account_not_found")
 
-    return [a for a in [await _resolve_account(acct, {})
-                        for acct in await (await follows_storage()).get_following(account.acct)]
-            if a is not None]
+    return await known(await (await follows_storage()).get_following(account.uri or account.url))
 
 
 @router.post("/accounts/{account_id}/block")
@@ -265,7 +266,7 @@ async def get_follow_requests(claims: Annotated[dict, Depends(current_user)],
     if not username:
         raise HTTPException(status_code=401, detail="invalid_token")
 
-    requests = await (await follows_storage()).follow_requests(acct_from_username(username))
+    requests = await (await follows_storage()).follow_requests(acting_url(claims))
     return [account
             for account in [await lookup_by_acct(row["follower"])
                             for row in requests[:limit]]
@@ -290,15 +291,14 @@ async def decided_follow_request(account_id: str, claims: dict, decision: str) -
                                             f"{requester.uri or requester.url}#follows/unknown"))
 
     async def answered_to(actor_url: str, requester: Account, edge: Optional[dict]) -> Relationship:
-        await publish_follower_edge(decision, f"{requester.url}|{actor_url}", claims)
+        await publish_follower_edge(decision, f"{requester.uri or requester.url}|{actor_url}", claims)
         await federated(actor_url, requester, edge)
         return Relationship(id=account_id, followed_by=decision == "accepted")
 
     async def asked_by(actor_url: str, requester: Account) -> Relationship:
         return await answered_to(actor_url,
                                  requester,
-                                 await (await follows_storage()).get(requester.acct,
-                                                                     acct_from_username(claimed_username(claims))))
+                                 await (await follows_storage()).get(requester.uri or requester.url, actor_url))
 
     return await asked_by(acting_url(claims),
                           not_found_if_none(await lookup_by_id(int(account_id), {}), "account_not_found"))
@@ -353,20 +353,22 @@ def organization_keys() -> tuple[str, ...]:
 
 
 async def organizational_credentials(form, claims: dict):
-    async def saved(account: Optional[Account], row: dict, preferences: dict, edited: dict, changes: dict):
+    async def saved(account: Optional[Account], row: dict, preferences: dict, changes: dict):
+        def edited() -> dict:
+            return {key: value
+                    for key, value in profile.submitted(form, row["handle"]).items()
+                    if key in organization_keys()}
+
         images = await kept_pictures(row, claims, await pictures.submitted(form))
         await revised(row, claims["person"], changes, images)
         await kept_preferences(claims["preferred_username"], preferences, **recorded_person(claims))
         return (Response(status_code=202)
                 if account is None else
-                profile.answered(account, edited, preferences).model_copy(update=pictures.shown(images)))
+                profile.answered(account, edited(), preferences).model_copy(update=pictures.shown(images)))
 
     return await saved(await credential_account(claims["preferred_username"]),
                        await (await organizations_storage.storage()).organization(claims["organization"]) or refused(),
                        preferences_delta(form),
-                       {key: value
-                        for key, value in profile.submitted(form, claims["preferred_username"]).items()
-                        if key in organization_keys()},
                        validated(form, mastodon_keys()))
 
 

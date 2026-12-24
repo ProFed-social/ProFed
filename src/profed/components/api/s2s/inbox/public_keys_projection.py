@@ -3,6 +3,7 @@
 
 from datetime import datetime, timezone
 from profed.core.persistence.projections import build_projection
+from profed.models.activity_pub.public_key import key_address, public_key_pem
 from profed.topics import remote_actors
 from .public_keys_storage import init as init_storage, storage
 
@@ -15,15 +16,12 @@ async def _init() -> None:
     await (await storage()).ensure_schema()
 
 
-async def _store_key(actor_url: str,
-                     acct: str | None,
-                     actor_data: dict,
-                     last_webfinger_at: str | datetime) -> None:
-    public_key_pem = actor_data.get("publicKey", {}).get("publicKeyPem")
-    if public_key_pem is None:
+async def _store_key(actor_url: str, acct: str | None, actor_data: dict, last_webfinger_at: str | datetime) -> None:
+    pem = public_key_pem(actor_data)
+    if pem is None:
         return
     last = (datetime.fromisoformat(last_webfinger_at) if isinstance(last_webfinger_at, str) else last_webfinger_at)
-    await (await storage()).upsert(actor_url, acct, public_key_pem, last)
+    await (await storage()).upsert(actor_url, key_address(actor_url, actor_data), acct, pem, last)
 
 
 async def _discovered(object_id: str, payload: dict) -> None:
@@ -47,3 +45,4 @@ handle_user_events, rebuild, reset_last_seen = \
                          init=_init,
                          on_snapshot_item=_discovered_snapshot,
                          on_message_type={"discovered": _discovered})
+

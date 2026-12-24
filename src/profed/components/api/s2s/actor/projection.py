@@ -4,6 +4,7 @@
 from profed.components.api.s2s.actor.storage import init as init_storage, storage
 from profed.core.persistence.projections import build_projection
 from profed.federation.local_actors import on_local_actors
+from profed.identity import username_from_actor_url
 
 
 async def init(config: dict) -> None:
@@ -15,7 +16,7 @@ def documents(topic: dict) -> tuple:
         await (await storage()).ensure_schema()
 
     async def known(item: dict) -> None:
-        await (await storage()).upsert(item["preferredUsername"], item)
+        await (await storage()).upsert(username_from_actor_url(item["id"]), item)
 
     async def described(object_id: str, payload: dict) -> None:
         await (await storage()).upsert(object_id, payload)

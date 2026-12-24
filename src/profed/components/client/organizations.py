@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+from datetime import datetime
 from typing import NoReturn, Optional
 from urllib.parse import quote, urlencode
 
@@ -40,8 +41,39 @@ def founding_errors() -> dict[str, str]:
             "reserved_name": "This handle is reserved."}
 
 
+def explanation(detail, known: dict[str, str]) -> Optional[str]:
+    def locked() -> str:
+        return f"This handle was given up and stays locked until {datetime.fromisoformat(detail['until']):%Y-%m-%d}."
+
+    return (known.get(detail)
+            if isinstance(detail, str) else
+            locked()
+            if isinstance(detail, dict) and detail.get("error") == "name_locked" else
+            None)
+
+
+def detail_of(response):
+    return response.json().get("detail") if response.status_code in (409, 422) else None
+
+
 def blank() -> dict:
-    return {"founded": None, "deleted": None, "error": None, "values": {"name": "", "display_name": ""}}
+    return {"founded": None,
+            "deleted": None,
+            "accepted": None,
+            "error": None,
+            "values": {"name": "", "display_name": ""}}
+
+
+def presented(offer: dict, refused: dict) -> dict:
+    def answered(organization: dict, continued: str) -> dict:
+        return {**offer,
+                "continued": continued,
+                "moves": organization["handle"] != organization["segment"] + continued,
+                "name": organization["segment"],
+                "error": None,
+                **(refused if refused.get("organization_id") == organization["id"] else {})}
+
+    return answered(offer["organization"], f".{offer['to']['handle']}" if "organization" in offer["to"] else "_")
 
 
 async def page(request: Request, session: dict, shown: dict, status_code: int = 200) -> HTMLResponse:
@@ -57,7 +89,7 @@ async def page(request: Request, session: dict, shown: dict, status_code: int = 
                 "founded": pending(shown.get("founded"), organizations),
                 "organizations": [{**organization, "acts": acts(organization), "manages": manages(organization)}
                                   for organization in organizations],
-                "offers": offers,
+                "offers": [presented(offer, shown.get("refused", {})) for offer in offers],
                 **await page_context(request, session)}
 
     def rendered(values: dict) -> HTMLResponse:
@@ -69,27 +101,24 @@ async def page(request: Request, session: dict, shown: dict, status_code: int = 
 
 @router.get("/organizations", response_class=HTMLResponse)
 @requires_login
-async def organizations(request: Request, session, founded: str = "", deleted: str = ""):
-    return await page(request, session, {"founded": founded or None, "deleted": deleted or None})
+async def organizations(request: Request, session, founded: str = "", deleted: str = "", accepted: str = ""):
+    return await page(request,
+                      session,
+                      {"founded": founded or None, "deleted": deleted or None, "accepted": accepted or None})
 
 
 @router.post("/organizations", response_class=HTMLResponse)
 @requires_login
 async def found(request: Request, session):
-    def refused(detail: Optional[str], status_code: int, values: dict) -> dict:
-        return ({"error": founding_errors()[detail], "values": values}
-                if detail in founding_errors() else
-                failed(status_code))
-
-    def detail_of(response) -> Optional[str]:
-        return response.json().get("detail") if response.status_code in (409, 422) else None
+    def refused(explained: Optional[str], status_code: int, values: dict) -> dict:
+        return {"error": explained, "values": values} if explained is not None else failed(status_code)
 
     async def answered_with(response, values: dict):
         return (RedirectResponse("/organizations?" + urlencode({"founded": response.json()["handle"]}), status_code=303)
                 if response.status_code == 202 else
                 await page(request,
                            session,
-                           refused(detail_of(response), response.status_code, values),
+                           refused(explanation(detail_of(response), founding_errors()), response.status_code, values),
                            response.status_code))
 
     async def sent(values: dict):
@@ -102,22 +131,43 @@ async def found(request: Request, session):
     return await sent({key: str(form.get(key, "")).strip() for key in ("name", "display_name")})
 
 
-async def answered_offer(request: Request, session: dict, organization_id: str, answer: str):
-    response = await api_client().post(f"/api/profed/organizations/{quote(organization_id, safe='')}/transfer/{answer}",
-                                       token=session["token"])
-    return (RedirectResponse("/organizations", status_code=303)
-            if response.status_code in (200, 202, 204) else
-            failed(response.status_code))
+def answering(organization_id: str, answer: str) -> str:
+    return f"/api/profed/organizations/{quote(organization_id, safe='')}/transfer/{answer}"
 
 
-@router.post("/organizations/{organization_id}/transfer/accept")
+@router.post("/organizations/{organization_id}/transfer/accept", response_class=HTMLResponse)
 @requires_login
 async def accept(request: Request, organization_id: str, session):
-    return await answered_offer(request, session, organization_id, "accept")
+    async def refused(explained: Optional[str], status_code: int, name: str):
+        return (await page(request,
+                           session,
+                           {"refused": {"organization_id": organization_id, "error": explained, "name": name}},
+                           status_code)
+                if explained is not None else
+                failed(status_code))
+
+    def arriving(handle: str) -> RedirectResponse:
+        return RedirectResponse("/organizations?" + urlencode({"accepted": handle}), status_code=303)
+
+    async def answered_with(response, name: str):
+        return (arriving(response.json()["handle"])
+                if response.status_code == 202 else
+                await refused(explanation(detail_of(response), founding_errors()), response.status_code, name))
+
+    async def sent(name: str):
+        return await answered_with(await api_client().post(answering(organization_id, "accept"),
+                                                           data={"name": name},
+                                                           token=session["token"]),
+                                   name)
+
+    return await sent(str((await request.form()).get("name", "")).strip())
 
 
 @router.post("/organizations/{organization_id}/transfer/decline")
 @requires_login
 async def decline(request: Request, organization_id: str, session):
-    return await answered_offer(request, session, organization_id, "decline")
+    response = await api_client().post(answering(organization_id, "decline"), token=session["token"])
+    return (RedirectResponse("/organizations", status_code=303)
+            if response.status_code == 202 else
+            failed(response.status_code))
 

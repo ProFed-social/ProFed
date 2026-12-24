@@ -1,114 +1,97 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import re
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
-from unittest.mock import AsyncMock, Mock
-from profed.components.api.s2s.webfinger import storage as webfinger_person
+
+from profed.components.api.s2s.webfinger import storage as storage_module
 
 
 @pytest.fixture
-def fake_conn():
-    conn = Mock()
-    conn.execute = AsyncMock()
-    conn.fetch = AsyncMock(return_value=[])
-    conn.fetchrow = AsyncMock(return_value={})
-    return conn
+def conn():
+    connection = MagicMock()
+    connection.execute = AsyncMock()
+    connection.fetchrow = AsyncMock(return_value=None)
+    return connection
 
 
 @pytest.fixture
-def fake_pool(fake_conn):
-    class AsyncContextManagerMock:
-        def __init__(self, conn):
-            self.conn = conn
-        async def __aenter__(self):
-            return self.conn
-        async def __aexit__(self, exc_type, exc_val, exc_tb):
-            pass
-
-    pool = Mock()
-    pool.acquire = Mock(return_value=AsyncContextManagerMock(fake_conn))
-
-    webfinger_person.reinit(pool)
-    return pool
+async def store(conn, monkeypatch):
+    pool = MagicMock()
+    pool.acquire = MagicMock(return_value=MagicMock(__aenter__=AsyncMock(return_value=conn),
+                                                    __aexit__=AsyncMock(return_value=False)))
+    monkeypatch.setattr(storage_module, "init_pool", AsyncMock(return_value=pool))
+    init, storage = storage_module.held()
+    await init({})
+    return await storage()
 
 
-@pytest.mark.asyncio
-async def test_add_user_success(fake_pool):
-    store = await webfinger_person.storage()
-    await store.add("alice")
-
-    async with fake_pool.acquire() as conn:
-        args = conn.execute.call_args[0]
-        assert "s2s_webfinger_person" in args[0]
-        assert "INSERT" in args[0]
-        assert args[1] == "alice"
+def flat(sql):
+    return re.sub(r"\s+", " ", sql).strip()
 
 
-@pytest.mark.asyncio
-async def test_add_user_already_exists(fake_pool):
-    store = await webfinger_person.storage()
-    await store.add("alice")
-
-    async with fake_pool.acquire() as conn:
-        args = conn.execute.call_args[0]
-        assert "s2s_webfinger_person" in args[0]
-        assert "INSERT" in args[0]
-        assert args[1] == "alice"
+def said(call):
+    return flat(call.await_args.args[0]), call.await_args.args[1:]
 
 
-@pytest.mark.asyncio
-async def test_delete_user_success(fake_pool):
-    store = await webfinger_person.storage()
-    await store.delete("alice")
-
-    async with fake_pool.acquire() as conn:
-        args = conn.execute.call_args[0]
-        assert "s2s_webfinger_person" in args[0]
-        assert "DELETE" in args[0]
-        assert args[1] == "alice"
-
-
-@pytest.mark.asyncio
-async def test_delete_user_not_exists(fake_pool):
-    store = await webfinger_person.storage()
-    await store.delete("bob")
-
-    async with fake_pool.acquire() as conn:
-        args = conn.execute.call_args[0]
-        assert "s2s_webfinger_person" in args[0]
-        assert "DELETE" in args[0]
-        assert args[1] == "bob"
-
-
-@pytest.mark.asyncio
-async def test_user_exists_found(fake_pool):
-    async with fake_pool.acquire() as conn:
-        conn.fetchrow.return_value = {"c": 1}
-        store = await webfinger_person.storage()
-        assert await store.exists("alice@example.com")
-
-
-@pytest.mark.asyncio
-async def test_user_exists_not_found(fake_pool):
-    async with fake_pool.acquire() as conn:
-        conn.fetchrow.return_value = {"c": 0}
-        store = await webfinger_person.storage()
-        assert not await store.exists("alice@example.com")
-
-
-@pytest.mark.asyncio
-async def test_ensure_schema_executes_create(fake_pool):
-    store = await webfinger_person.storage()
+async def test_the_handles_are_indexed(store, conn):
     await store.ensure_schema()
 
-    async with fake_pool.acquire() as conn:
-        conn.execute.assert_awaited()
+    [table, index] = [flat(call.args[0]) for call in conn.execute.await_args_list]
+    assert "TABLE IF NOT EXISTS api.s2s_webfinger_handles (handle TEXT PRIMARY KEY" in table
+    assert "INDEX" in index and "api.s2s_webfinger_handles (username)" in index
 
 
-@pytest.mark.asyncio
-async def test_storage_not_initialized():
-    webfinger_person.overwrite(None)
+async def test_a_new_handle_becomes_the_current_one_and_the_others_stay(store, conn):
+    await store.named("4f2a_", "acme_")
 
-    with pytest.raises(RuntimeError):
-        await webfinger_person.storage()
+    [_, former, current] = [(flat(call.args[0]), call.args[1:]) for call in conn.execute.await_args_list]
+    assert former == ("UPDATE api.s2s_webfinger_handles SET current = FALSE WHERE username = $1 AND handle <> $2",
+                      ("4f2a_", "acme_"))
+    assert "VALUES ($1, $2, TRUE) ON CONFLICT (handle) DO UPDATE" in current[0]
+    assert "SET username = EXCLUDED.username, current = TRUE" in current[0]
+    assert current[1] == ("4f2a_", "acme_")
+
+
+async def test_a_handle_that_passes_to_someone_else_takes_those_below_it_along(store, conn):
+    await store.taken_over("9c1b_", "amce_")
+
+    sql, values = said(conn.execute)
+    assert sql.startswith("DELETE FROM api.s2s_webfinger_handles WHERE right(handle, length($2) + 1) = '.' || $2 AND")
+    assert "former.handle = $2 AND former.username <> $1" in sql
+    assert values == ("9c1b_", "amce_")
+
+
+async def test_a_name_is_deleted_by_its_username(store, conn):
+    await store.deleted("4f2a_")
+
+    assert said(conn.execute) == ("DELETE FROM api.s2s_webfinger_handles WHERE username = $1", ("4f2a_",))
+
+
+async def test_the_username_behind_a_handle_is_found(store, conn):
+    conn.fetchrow.return_value = {"username": "4f2a_"}
+
+    assert await store.username_of("amce_") == "4f2a_"
+    assert said(conn.fetchrow) == ("SELECT username FROM api.s2s_webfinger_handles WHERE handle = $1", ("amce_",))
+
+
+async def test_the_handle_of_a_username_is_found(store, conn):
+    conn.fetchrow.return_value = {"handle": "amce_"}
+
+    assert await store.handle_of("4f2a_") == "amce_"
+    assert said(conn.fetchrow) == ("SELECT handle FROM api.s2s_webfinger_handles WHERE username = $1 AND current",
+                                   ("4f2a_",))
+
+
+async def test_an_unknown_name_is_nobody(store):
+    assert (await store.username_of("nobody"), await store.handle_of("nobody")) == (None, None)
+
+
+async def test_an_uninitialised_storage_says_so():
+    init, storage = storage_module.held()
+
+    with pytest.raises(RuntimeError, match="s2s webfinger"):
+        await storage()
 

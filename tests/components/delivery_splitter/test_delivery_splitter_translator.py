@@ -503,3 +503,68 @@ async def test_the_person_behind_an_organization_is_not_delivered(fake_bus, fake
                                               "type": "Like",
                                               **liked_for_amce()}}
 
+
+def alice() -> str:
+    return "https://example.com/actors/alice"
+
+
+def about_alice(event_type="Update", to=(PUBLIC,), object=None):
+    def whole() -> str | dict:
+        return alice() if event_type == "Delete" else {"id": alice(), "type": "Person"}
+
+    return (1,
+            event_type,
+            f"{alice()}#{event_type.lower()}/1",
+            AT,
+            {"username": "alice", "activity": {"actor": alice(), "to": list(to), "object": object or whole()}})
+
+
+async def reached(fake_bus, monkeypatch, event):
+    monkeypatch.setattr(translator, "recipients_at", AsyncMock(return_value={"https://r.example/follower"}))
+    monkeypatch.setattr(translator, "followed_at", AsyncMock(return_value={"https://r.example/followed"}))
+    fake_bus.topic("deliverable_activities").messages = [event]
+    await translator.rebuild()
+    return {delivery["object_id"].split("|", 1)[1] for delivery in fake_bus.topic("deliveries").published}
+
+
+@pytest.mark.parametrize("event_type", ["Update", "Delete"])
+async def test_what_happens_to_an_actor_reaches_followers_and_followed(fake_bus, fake_storage, monkeypatch, event_type):
+    assert await reached(fake_bus, monkeypatch, about_alice(event_type)) == {"https://r.example/follower",
+                                                                             "https://r.example/followed"}
+
+
+async def test_followers_and_followed_are_those_at_the_time_of_the_change(fake_bus, fake_storage, monkeypatch):
+    followers, followed = AsyncMock(return_value=set()), AsyncMock(return_value=set())
+    monkeypatch.setattr(translator, "recipients_at", followers)
+    monkeypatch.setattr(translator, "followed_at", followed)
+    fake_bus.topic("deliverable_activities").messages = [about_alice()]
+
+    await translator.rebuild()
+
+    followers.assert_awaited_once_with(alice(), AT)
+    followed.assert_awaited_once_with(alice(), AT)
+
+
+async def test_the_deletion_of_an_actor_reaches_everybody_who_ever_heard_of_it(fake_bus, fake_storage, monkeypatch):
+    fake_storage.recipients[alice()] = {"https://r.example/former"}
+
+    assert "https://r.example/former" in await reached(fake_bus, monkeypatch, about_alice("Delete"))
+
+
+async def test_a_changed_post_does_not_reach_the_followed(fake_bus, fake_storage, monkeypatch):
+    note = {"id": "https://example.com/notes/1", "type": "Note", "to": [PUBLIC]}
+
+    assert await reached(fake_bus, monkeypatch, about_alice(object=note)) == {"https://r.example/follower"}
+
+
+async def test_a_deleted_post_reaches_only_those_who_got_it(fake_bus, fake_storage, monkeypatch):
+    fake_storage.recipients["https://example.com/notes/1"] = {"https://r.example/former"}
+
+    assert await reached(fake_bus,
+                         monkeypatch,
+                         about_alice("Delete", object="https://example.com/notes/1")) == {"https://r.example/former"}
+
+
+async def test_old_updates_without_an_audience_are_not_sent_afterwards(fake_bus, fake_storage, monkeypatch):
+    assert await reached(fake_bus, monkeypatch, about_alice(to=())) == set()
+

@@ -1,8 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import pytest
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock
+
+import pytest
+
 from profed.components.delivery_splitter import projections
 from profed.components.delivery_splitter import storage as storage_module
 
@@ -28,9 +31,9 @@ class FakeStorage:
     async def recipients_at(self, following, at):
         return {follower
                 for (target, follower), (accepted_at, deleted_at) in self.edges.items()
-                if target == following and
-                   accepted_at <= at and
-                   (deleted_at is None or deleted_at > at)}
+                if (target == following and
+                    accepted_at <= at and
+                    (deleted_at is None or deleted_at > at))}
 
 
 @pytest.fixture
@@ -72,8 +75,15 @@ async def test_recipients_at_includes_open_edge(fake_storage):
 @pytest.mark.asyncio
 async def test_recipients_at_excludes_edge_deleted_before_t(fake_storage):
     await projections._accepted("bob@remote.example|alice@example.com", {}, AT)
-    await projections._deleted("bob@remote.example|alice@example.com", {},
-                               datetime(2026, 5, 1, tzinfo=timezone.utc))
+    await projections._deleted("bob@remote.example|alice@example.com", {}, datetime(2026, 5, 1, tzinfo=timezone.utc))
     after_delete = datetime(2026, 6, 1, tzinfo=timezone.utc)
     assert await projections.recipients_at("alice@example.com", after_delete) == set()
+
+
+async def test_the_followed_come_from_the_history(monkeypatch):
+    store = AsyncMock(followed_at=AsyncMock(return_value={"https://r.example/bob"}))
+    monkeypatch.setattr(projections, "storage", AsyncMock(return_value=store))
+
+    assert await projections.followed_at("https://example.com/actors/alice", AT) == {"https://r.example/bob"}
+    store.followed_at.assert_awaited_once_with("https://example.com/actors/alice", AT)
 

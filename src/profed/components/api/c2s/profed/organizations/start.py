@@ -1,17 +1,15 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from uuid import uuid4
-
 from profed.administration import admin_username
 from profed.components.api.c2s.shared.actors import storage as actors
 from profed.components.api.c2s.shared.organizations import storage
 from profed.components.api.c2s.v1.accounts.credentials import profile as credentials
 from profed.core.message_bus import message_bus
-from profed.handles import moderation_handle
+from profed.handles import moderation_handle, new_organization_id, segments_of
 from profed.http.signatures import generate_key_pair
 from profed.identity import domain
-from profed.topics.organizations_topic import founding
+from profed.topics.organizations_topic import naming
 
 
 def admin_profile() -> dict:
@@ -28,9 +26,11 @@ async def admin_created(admin: str) -> None:
 
 
 async def moderators_founded(admin: str) -> None:
+    [segment] = segments_of(moderation_handle())
+
     def payload(keys: tuple[str, str]) -> dict:
         return {"by": admin,
-                "handle": moderation_handle(),
+                "segment": segment,
                 "owner": {"user": admin},
                 "name": f"{domain()} Moderation",
                 "public_key_pem": keys[0],
@@ -38,9 +38,9 @@ async def moderators_founded(admin: str) -> None:
 
     async with message_bus().topic("organizations").publish() as publish:
         await publish(event_type="founded",
-                      object_id=uuid4().hex,
+                      object_id=new_organization_id(),
                       payload=payload(generate_key_pair()),
-                      message_id=founding(moderation_handle()))
+                      message_id=naming(segment))
 
 
 async def admin_configured(moderators: dict, admin: str) -> None:

@@ -1,79 +1,92 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import pytest
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
-from profed.core import message_bus
+import pytest
 
-from profed.components.api.s2s.webfinger import storage
-from profed.components.api.s2s.webfinger.projection import rebuild, reset_last_seen
+from profed.components.api.s2s.webfinger import projection
+from profed.components.api.s2s.webfinger import storage as storage_module
 
-
-@pytest.fixture
-def fake_storage():
-    instance = AsyncMock()
-    instance.add = AsyncMock()
-    instance.delete = AsyncMock()
-    instance.exists = AsyncMock()
-    instance.ensure_schema = AsyncMock()
-
-    storage.overwrite(instance)
-
-    return instance
+from _fakes import FakeWebfingerStorage
 
 
-@pytest.mark.asyncio
-async def test_rebuild_success(fake_bus, fake_storage):
-    fake_bus.topic("person").snapshots = [(42,
-                                           [{"preferredUsername": "alice"}])]
-    await rebuild()
-    fake_storage.add.assert_awaited_once_with("alice")
+@pytest.fixture(autouse=True)
+def names(monkeypatch):
+    fake = FakeWebfingerStorage()
+    monkeypatch.setattr(storage_module, "storage", AsyncMock(return_value=fake))
+    return fake
 
 
-@pytest.mark.asyncio
-async def test_rebuild_no_snapshot(fake_bus, fake_storage):
-    fake_bus.topic("person").snapshots = []
-
-    await rebuild()
-
-    fake_storage.add.assert_not_awaited()
+def actor(username, handle=None):
+    return {"id": f"https://example.com/actors/{username}", "preferredUsername": handle or username}
 
 
-@pytest.mark.asyncio
-async def test_rebuild_add_failure(fake_bus, fake_storage):
-    fake_bus.topic("person").snapshots = [(42,
-                                           [{"preferredUsername": "alice"}])]
-    fake_storage.add.side_effect = RuntimeError("DB error")
+def message(sequence_id, event_type, object_id, payload):
+    return (sequence_id, event_type, object_id, datetime(2026, 12, 23, tzinfo=timezone.utc), payload)
+
+
+async def followed(fake_bus, topic, *messages):
+    fake_bus.topic(topic).messages = list(messages)
+    projection.reset_last_seen(0)
+    await projection.handle_user_events()
+
+
+async def test_a_person_is_known_by_its_name(fake_bus, names):
+    await followed(fake_bus, "person", message(1, "created", "bob", actor("bob")))
+
+    assert names.names == {"bob": "bob"}
+
+
+async def test_an_organization_is_known_by_its_handle(fake_bus, names):
+    await followed(fake_bus, "organization_actors", message(1, "created", "4f2a_", actor("4f2a_", "amce_")))
+
+    assert names.names == {"4f2a_": "amce_"}
+
+
+async def test_the_latest_handle_counts(fake_bus, names):
+    await followed(fake_bus,
+                   "organization_actors",
+                   message(1, "created", "4f2a_", actor("4f2a_", "amce_")),
+                   message(2, "updated", "4f2a_", actor("4f2a_", "acme_")))
+
+    assert names.names == {"4f2a_": "acme_"}
+
+
+@pytest.mark.parametrize("topic, username", [("person", "bob"), ("organization_actors", "4f2a_")])
+async def test_the_deleted_are_forgotten(fake_bus, names, topic, username):
+    await followed(fake_bus,
+                   topic,
+                   message(1, "created", username, actor(username, "bob" if topic == "person" else "amce_")),
+                   message(2, "deleted", username, {}))
+
+    assert names.names == {}
+
+
+@pytest.mark.parametrize("event_type, payload", [("unknown_event", {}), ("deleted", {"name": "Bob"}), ("updated", {})])
+async def test_what_the_topic_does_not_allow_changes_nothing(fake_bus, names, event_type, payload):
+    names.names["bob"] = "bob"
+
+    await followed(fake_bus, "person", message(1, event_type, "bob", payload))
+
+    assert names.names == {"bob": "bob"}
+
+
+async def test_a_rebuild_reads_snapshots_and_events(fake_bus, names):
+    fake_bus.topic("person").snapshots = [(10, [actor("alice"), {"preferredUsername": 42}, {"no_username": "carol"}])]
+    fake_bus.topic("person").messages = [message(11, "created", "bob", actor("bob"))]
+    fake_bus.topic("organization_actors").snapshots = [(10, [actor("4f2a_", "amce_")])]
+
+    await projection.rebuild()
+
+    assert names.names == {"alice": "alice", "bob": "bob", "4f2a_": "amce_"}
+
+
+async def test_a_broken_storage_stops_the_rebuild(fake_bus, names):
+    fake_bus.topic("person").snapshots = [(10, [actor("alice")])]
+    names.named = AsyncMock(side_effect=RuntimeError("DB error"))
 
     with pytest.raises(RuntimeError, match="DB error"):
-        await rebuild()
-
-
-@pytest.mark.asyncio
-async def test_projection_multiple_person(fake_bus, fake_storage):
-    fake_bus.topic("person").snapshots = [(10,
-                                           [{"preferredUsername": "alice"},
-                                            {"preferredUsername": "bob"}])]
-    await rebuild()
-    assert fake_storage.add.await_count == 2
-
-
-@pytest.mark.asyncio
-async def test_projection_invalid_payload(fake_bus, fake_storage):
-    fake_bus.topic("person").snapshots = [(5,
-                                           [{"no_username": "alice"}])]
-    await rebuild()
-    assert fake_storage.add.await_count == 0
-
-
-@pytest.mark.asyncio
-async def test_projection_multiple_person_some_malformed(fake_bus, fake_storage):
-    fake_bus.topic("person").snapshots = [(10,
-                                           [{"preferredUsername": "alice"},
-                                            {"preferredUsername": 42},
-                                            {"no_username": "alice"},
-                                            {"preferredUsername": "bob"}])]
-    await rebuild()
-    assert fake_storage.add.await_count == 2
+        await projection.rebuild()
 

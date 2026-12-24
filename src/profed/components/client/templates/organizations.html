@@ -10,21 +10,35 @@
   {% if deleted %}
   <p class="organizations-notice" role="status">@{{ deleted }} is being deleted and disappears from here in a moment.</p>
   {% endif %}
+  {% if accepted %}
+  <p class="organizations-notice" role="status">@{{ accepted }} is moving over. That takes a moment.</p>
+  {% endif %}
   {% if offers %}
-  <h2>Offered to you</h2>
+  <h2>Offers</h2>
   <ul class="organization-list offers">
     {% for entry in offers %}
     <li class="organization-entry">
       <span class="organization-identity">{{ face(entry.organization.name or entry.organization.handle, entry.organization.handle, entry.organization.avatar) }}</span>
-      <span class="organization-offer">offered by @{{ entry.initiator }}</span>
-      <span class="organization-actions">
-        <form method="post" action="/organizations/{{ entry.organization.id }}/transfer/accept">
-          <button class="button" type="submit">Accept</button>
+      <span class="organization-offer">offered by @{{ entry.initiator }}{% if entry.to.handle %} to @{{ entry.to.handle }}{% endif %}</span>
+      <div class="organization-answer">
+        {% if entry.error %}<p class="inline-error" role="alert">{{ entry.error }}</p>{% endif %}
+        <form class="organization-found" id="accept-{{ entry.organization.id }}" method="post" action="/organizations/{{ entry.organization.id }}/transfer/accept">
+          <label>Handle
+            <span class="handle-parts"><span>@</span><input type="text" name="name" value="{{ entry.name }}" required pattern="[a-z0-9]([a-z0-9_\-]*[a-z0-9])?" autocomplete="off"><span>{{ entry.continued }}</span></span>
+          </label>
+          <p class="organization-hint">
+            {%- if entry.to.handle %}It becomes a suborganization of @{{ entry.to.handle }}. {% elif entry.moves %}It becomes an organization of its own. {% endif -%}
+            {%- if entry.moves %}@{{ entry.organization.handle }} leads to the new handle until somebody else takes it.
+            {%- else %}It keeps its handle unless you change it. Then the old one leads to the new one until somebody else takes it.{% endif -%}
+          </p>
         </form>
-        <form method="post" action="/organizations/{{ entry.organization.id }}/transfer/decline">
-          <button class="button secondary" type="submit">Decline</button>
-        </form>
-      </span>
+        <span class="organization-actions">
+          <button class="button" type="submit" form="accept-{{ entry.organization.id }}">Accept</button>
+          <form method="post" action="/organizations/{{ entry.organization.id }}/transfer/decline">
+            <button class="button secondary" type="submit">Decline</button>
+          </form>
+        </span>
+      </div>
     </li>
     {% endfor %}
   </ul>

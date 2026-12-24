@@ -341,7 +341,7 @@ def chosen_in(client):
 def test_the_choice_shows_name_handle_and_avatar(client, store, organizations, accounts):
     member_of_amce(organizations)
     accounts["alice"] = an_account("alice", display_name="Alice", avatar="https://profed.example.com/media/a.png")
-    accounts["amce_"] = an_account("amce_", display_name="AMCE")
+    accounts["o1"] = an_account("amce_", display_name="AMCE")
 
     with patch("profed.components.api.c2s.oauth.router.get_app", return_value=APP):
         response = client.get(f"/oauth/choices/{chosen_in(client)}")

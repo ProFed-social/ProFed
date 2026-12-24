@@ -48,7 +48,14 @@ async def test_a_new_organization_is_created_in_its_own_name(fake_bus):
 async def test_an_edited_organization_is_updated(fake_bus):
     [event] = await activities_for(fake_bus, message(1, "updated", "amce_", actor()))
 
-    assert (event["event_type"], event["object_id"]) == ("Update", "https://profed.example/actors/amce_#update")
+    assert (event["event_type"], event["object_id"]) == (
+        "Update", f"https://profed.example/actors/amce_#update/{source_key('organization_actors').message_id(1)}")
+
+
+async def test_every_change_is_an_activity_of_its_own(fake_bus):
+    events = await activities_for(fake_bus, *(message(n, "updated", "amce_", actor()) for n in (1, 2)))
+
+    assert len({event["object_id"] for event in events}) == 2
 
 
 async def test_a_deleted_organization_deletes_itself(fake_bus):
@@ -72,4 +79,17 @@ async def test_the_component_starts_ready(fake_bus):
     await organization_activities.OrganizationActivities({}, lambda: reported.append("ready"))
 
     assert reported == ["ready"]
+
+
+@pytest.mark.parametrize("event_type, payload", [("updated", actor()), ("deleted", {})])
+async def test_changes_and_deletions_are_public(fake_bus, event_type, payload):
+    [event] = await activities_for(fake_bus, message(1, event_type, "amce_", payload))
+
+    assert event["payload"]["activity"]["to"] == ["https://www.w3.org/ns/activitystreams#Public"]
+
+
+async def test_a_new_organization_is_told_to_nobody(fake_bus):
+    [event] = await activities_for(fake_bus, message(1, "created", "amce_", actor()))
+
+    assert "to" not in event["payload"]["activity"]
 

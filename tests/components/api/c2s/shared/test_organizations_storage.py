@@ -36,23 +36,45 @@ def executed(conn):
     return [(flat(call.args[0]), list(call.args[1:])) for call in conn.execute.await_args_list]
 
 
+def asked(call):
+    return flat(call.await_args.args[0]), list(call.await_args.args[1:])
+
+
 async def test_the_schema_has_organizations_roles_and_offers(store, conn):
     await store.ensure_schema()
 
     statements = [sql for sql, _ in executed(conn)]
-    assert any("api.organizations" in sql and "handle TEXT NOT NULL UNIQUE" in sql for sql in statements)
+    assert any("EXISTS api.organizations (" in sql and "segment TEXT NOT NULL" in sql for sql in statements)
+    assert any("INDEX" in sql and "api.organizations (handle)" in sql for sql in statements)
+    assert not any("UNIQUE" in sql for sql in statements)
     assert any("PRIMARY KEY (organization, username, role)" in sql for sql in statements)
-    assert any("api.organization_offers" in sql and "initiator TEXT NOT NULL" in sql for sql in statements)
+    assert any("api.organization_offers" in sql for sql in statements)
 
 
 @pytest.mark.parametrize("owner, columns", [({"user": "alice"}, ["alice", None]),
                                             ({"organization": "o1"}, [None, "o1"])])
 async def test_a_founding_splits_the_owner(store, conn, owner, columns):
-    await store.founded("o2", "press.amce_", owner, {"name": "Press"})
+    await store.founded("o2", "press", owner, {"name": "Press"})
 
-    [(sql, arguments)] = executed(conn)
-    assert "ON CONFLICT (id) DO NOTHING" in sql
-    assert arguments == ["o2", "press.amce_", *columns, {"name": "Press"}]
+    sql, arguments = asked(conn.fetchrow)
+    assert "ON CONFLICT (id) DO NOTHING RETURNING id" in sql
+    assert arguments == ["o2", "press", *reversed(columns), {"name": "Press"}]
+
+
+async def test_a_founding_takes_the_handle_of_the_parent_and_needs_it(store, conn):
+    await store.founded("o2", "press", {"organization": "o1"}, {})
+
+    sql, _ = asked(conn.fetchrow)
+    assert ("$2::text || COALESCE((SELECT '.' || above.handle FROM api.organizations AS above "
+            "WHERE above.id = $3::text), '_')") in sql
+    assert "WHERE $3::text IS NULL OR EXISTS (SELECT 1 FROM api.organizations AS known" in sql
+
+
+@pytest.mark.parametrize("row, founded", [({"id": "o2"}, True), (None, False)])
+async def test_a_founding_says_whether_it_counts(store, conn, row, founded):
+    conn.fetchrow.return_value = row
+
+    assert await store.founded("o2", "press", {"organization": "o1"}, {}) is founded
 
 
 async def test_an_edit_merges_into_the_profile(store, conn):
@@ -61,41 +83,6 @@ async def test_an_edit_merges_into_the_profile(store, conn):
     [(sql, arguments)] = executed(conn)
     assert "profile = profile || $2::jsonb" in sql
     assert arguments == ["o1", {"slogan": None}]
-
-
-async def test_a_new_offer_replaces_the_pending_one(store, conn):
-    await store.offered("o1", "f2", "bob", "mia")
-
-    [(sql, arguments)] = executed(conn)
-    assert "ON CONFLICT (organization) DO UPDATE" in sql
-    assert "initiator = EXCLUDED.initiator" in sql
-    assert arguments == ["o1", "f2", "bob", "mia"]
-
-
-async def test_only_the_matching_offer_is_closed(store, conn):
-    await store.closed("o1", "f1")
-
-    [(sql, arguments)] = executed(conn)
-    assert "organization = $1 AND offer = $2" in sql
-    assert arguments == ["o1", "f1"]
-
-
-async def test_an_accepted_offer_hands_over_and_closes(store, conn):
-    await store.accepted("o1", "f1")
-
-    [(handover, arguments), (closing, _)] = executed(conn)
-    assert "owner_user = t.recipient, owner_organization = NULL" in handover
-    assert "t.offer = $2" in handover
-    assert arguments == ["o1", "f1"]
-    assert closing.startswith("DELETE FROM api.organization_offers")
-
-
-async def test_the_configured_admin_owns_the_organization(store, conn):
-    await store.configured("m1", "root")
-
-    [(sql, arguments)] = executed(conn)
-    assert "owner_user = $2, owner_organization = NULL" in sql
-    assert arguments == ["m1", "root"]
 
 
 async def test_an_organization_is_found_by_its_handle(store, conn):
@@ -107,12 +94,33 @@ async def test_an_organization_is_found_by_its_handle(store, conn):
 
 
 async def test_a_deletion_leaves_nothing_behind(store, conn):
-    await store.deleted("o1")
+    conn.fetch.return_value = [{"id": "o1", "depth": 0}, {"id": "o2", "depth": 1}]
 
-    assert [(sql.split(" WHERE")[0], arguments) for sql, arguments in executed(conn)] == [
-        ("DELETE FROM api.organization_offers", ["o1"]),
-        ("DELETE FROM api.organization_roles", ["o1"]),
-        ("DELETE FROM api.organizations", ["o1"])]
+    assert [row["id"] for row in await store.deleted("o1")] == ["o2", "o1"]
+
+    [_, roles] = executed(conn)
+    assert roles == ("DELETE FROM api.organization_roles WHERE organization = ANY($1::text[])", [["o2", "o1"]])
+
+
+async def test_an_offer_names_the_handle_of_the_organization_it_goes_to(store, conn):
+    conn.fetchrow.return_value = {"offer": "f1", "recipient_handle": "beta_"}
+
+    assert await store.offer("o1") == {"offer": "f1", "recipient_handle": "beta_"}
+
+    sql, arguments = asked(conn.fetchrow)
+    assert "LEFT JOIN api.organizations AS recipient ON recipient.id = t.recipient_organization" in sql
+    assert arguments == ["o1"]
+
+
+async def test_offers_reach_the_person_and_who_manages_the_organization_or_the_one_above(store, conn):
+    await store.offers_for("alice")
+
+    sql, arguments = asked(conn.fetch)
+    assert "WHERE t.recipient_user = $1 OR EXISTS" in sql
+    assert "r.username = $1 AND r.role = 'manager'" in sql
+    assert "answering.id IN (recipient.id, recipient.owner_organization)" in sql
+    assert "(answering.owner_user = $1 OR r.username IS NOT NULL)" in sql
+    assert arguments == ["alice"]
 
 
 async def test_the_roles_held_are_a_set(store, conn):
@@ -120,13 +128,6 @@ async def test_the_roles_held_are_a_set(store, conn):
 
     assert await store.roles_in("bob", "o1") == {"manager", "member"}
     assert conn.fetch.await_args.args[1:] == ("o1", "bob")
-
-
-async def test_the_subtree_is_listed_deepest_first(store, conn):
-    conn.fetch.return_value = [{"id": "o3"}, {"id": "o2"}, {"id": "o1"}]
-
-    assert await store.subtree("o1") == ["o3", "o2", "o1"]
-    assert "ORDER BY depth DESC" in flat(conn.fetch.await_args.args[0])
 
 
 async def test_mine_covers_ownership_and_roles(store, conn):

@@ -79,3 +79,19 @@ async def test_the_account_keeps_the_actor_url_as_uri():
 
     assert published[0]["payload"]["uri"] == "https://r.test/users/bob"
 
+
+@pytest.mark.asyncio
+async def test_the_account_says_where_it_moved_and_what_it_was():
+    bus, published = _fake_bus()
+    payload = {"acct": "bob@r.test",
+               "actor_url": "https://r.test/users/bob",
+               "actor_data": {"type": "Person",
+                              "movedTo": "https://new.test/users/bob",
+                              "alsoKnownAs": ["https://older.test/users/bob"]}}
+
+    with patch.object(mod, "message_bus", return_value=bus):
+        await mod._discovered("bob@r.test", payload, 1)
+
+    assert published[0]["payload"]["moved_to"] == "https://new.test/users/bob"
+    assert published[0]["payload"]["also_known_as"] == ["https://older.test/users/bob"]
+

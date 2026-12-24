@@ -65,12 +65,12 @@ async def test_an_actor_is_remembered_by_acct(store, fake_conn):
 
 
 @pytest.mark.asyncio
-async def test_an_actor_is_forgotten_by_acct(store, fake_conn):
-    await store.forget_actor("ghost@r.io")
+async def test_an_actor_is_forgotten_by_its_address(store, fake_conn):
+    await store.forget_actor("https://r.io/ghost")
 
     sql, *args = fake_conn.execute.await_args.args
-    assert "DELETE FROM polish_activities.actors" in sql
-    assert args == ["ghost@r.io"]
+    assert " ".join(sql.split()) == "DELETE FROM polish_activities.actors WHERE actor_url = $1"
+    assert args == ["https://r.io/ghost"]
 
 
 @pytest.mark.asyncio

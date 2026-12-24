@@ -26,7 +26,8 @@ def zurich(**more):
 
 
 def document(profile=None, key: str | None = "PUBLIC KEY", handle: str = "amce_", **relatives):
-    return Organization.from_profile(handle,
+    return Organization.from_profile("4f2a_",
+                                     handle,
                                      profile or {},
                                      key,
                                      "2026-12-19T10:00:00+00:00",
@@ -37,7 +38,7 @@ def test_an_organization_is_an_actor_of_its_own_type():
     shown = document({"name": "AMCE Solutions", "summary": "<p>Things</p>"})
 
     assert {key: shown[key] for key in ("id", "type", "url", "preferredUsername", "name", "summary", "published")} == {
-        "id": "https://profed.example/actors/amce_",
+        "id": "https://profed.example/actors/4f2a_",
         "type": "Organization",
         "url": "https://profed.example/@amce_",
         "preferredUsername": "amce_",
@@ -49,13 +50,19 @@ def test_an_organization_is_an_actor_of_its_own_type():
 def test_an_organization_has_the_endpoints_and_key_of_an_actor():
     shown = document()
 
-    assert (shown["inbox"], shown["outbox"], shown["followers"]) == ("https://profed.example/actors/amce_/inbox",
-                                                                     "https://profed.example/actors/amce_/outbox",
-                                                                     "https://profed.example/actors/amce_/followers")
-    assert shown["publicKey"] == {"id": "https://profed.example/actors/amce_#main-key",
+    assert (shown["inbox"], shown["outbox"], shown["followers"]) == ("https://profed.example/actors/4f2a_/inbox",
+                                                                     "https://profed.example/actors/4f2a_/outbox",
+                                                                     "https://profed.example/actors/4f2a_/followers")
+    assert shown["publicKey"] == {"id": "https://profed.example/actors/4f2a_#main-key",
                                   "type": "Key",
-                                  "owner": "https://profed.example/actors/amce_",
+                                  "owner": "https://profed.example/actors/4f2a_",
                                   "publicKeyPem": "PUBLIC KEY"}
+
+
+def test_another_handle_changes_the_name_and_the_page_but_no_address():
+    before, after = document(handle="amce_"), document(handle="acme_")
+
+    assert {key for key in before if before[key] != after[key]} == {"preferredUsername", "url"}
 
 
 def test_a_fresh_organization_says_nothing_it_does_not_know():
@@ -176,15 +183,15 @@ def test_the_relatives_are_terms_of_schema_org():
 
 
 def test_a_suborganization_refers_to_the_actor_of_its_parent():
-    assert document(handle="press.amce_", parent="amce_")["parentOrganization"] == {
+    assert document(handle="press.amce_", parent="5e3b_")["parentOrganization"] == {
         "type": "Organization",
-        "id": "https://profed.example/actors/amce_"}
+        "id": "https://profed.example/actors/5e3b_"}
 
 
 def test_an_organization_refers_to_the_actors_of_its_direct_children():
-    assert document(children=("dev.amce_", "press.amce_"))["subOrganization"] == [
-        {"type": "Organization", "id": "https://profed.example/actors/dev.amce_"},
-        {"type": "Organization", "id": "https://profed.example/actors/press.amce_"}]
+    assert document(children=("5e3b_", "6d4c_"))["subOrganization"] == [
+        {"type": "Organization", "id": "https://profed.example/actors/5e3b_"},
+        {"type": "Organization", "id": "https://profed.example/actors/6d4c_"}]
 
 
 def test_a_root_without_children_has_no_relatives():

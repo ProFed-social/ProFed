@@ -154,3 +154,27 @@ async def test_resuming_without_unfinished_processes_submits_nothing(component):
     assert await unknown_actors.resume() == 0
     assert unknown_actors._workers.submitted == []
 
+
+def change(sequence_id, entry):
+    return (sequence_id, "changed_url", entry, NOW, {})
+
+
+async def submitted(fake_bus, monkeypatch, entry):
+    workers = _FakeWorkers()
+    monkeypatch.setattr(unknown_actors, "_workers", workers)
+    fake_bus.topic("unknown_actors").messages = [change(11, entry)]
+    await unknown_actors.handle_events()
+    return workers.submitted
+
+
+async def test_a_changed_actor_is_fetched_again_although_it_was_just_resolved(fake_bus, monkeypatch):
+    gate.try_start("https://a.test/actors/alice", NOW)
+    gate.done("https://a.test/actors/alice", NOW)
+
+    assert await submitted(fake_bus, monkeypatch, "https://a.test/actors/alice") == [(("unknown_actors", 11),
+                                                                                      "https://a.test/actors/alice")]
+
+
+async def test_a_changed_actor_of_ours_is_not_fetched(fake_bus, monkeypatch):
+    assert await submitted(fake_bus, monkeypatch, "https://example.com/actors/alice") == []
+

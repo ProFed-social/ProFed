@@ -193,3 +193,15 @@ async def test_the_person_behind_an_organization_stays_out_of_the_outbox(fake_st
 
     assert fake_storage.add.await_args.args[:2] == ("amce_", {"id": amce_like_id(), "type": "Like", **amce_like()})
 
+
+@with_activities([("Update",
+                   f"{ALICE_URL}#update/1",
+                   {"username": "alice",
+                    "activity": {"actor": ALICE_URL,
+                                 "to": ["https://www.w3.org/ns/activitystreams#Public"],
+                                 "object": {"id": ALICE_URL, "type": "Person"}}})])
+async def test_changes_of_the_actor_are_no_posts(fake_bus, fake_storage):
+    await projection.handle_user_events()
+
+    fake_storage.add.assert_not_awaited()
+

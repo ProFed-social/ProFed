@@ -5,10 +5,7 @@ from typing import List, Optional
 from profed.core.persistence.base_storage import BaseStorage, init_pool
 
 
-class _Storage(BaseStorage):
-    def __init__(self, pool):
-        super().__init__(pool)
-
+class MeLinksStorage(BaseStorage):
     async def ensure_schema(self) -> None:
         await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               me_links.link
@@ -16,6 +13,10 @@ class _Storage(BaseStorage):
                                      profile_url TEXT NOT NULL,
                                      link_url    TEXT NOT NULL,
                                      PRIMARY KEY (actor_url, link_url))""")
+        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
+                              me_links.profile
+                                    (profile_url TEXT PRIMARY KEY,
+                                     actor_url   TEXT NOT NULL)""")
         await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               me_links.verification
                                     (actor_url        TEXT        NOT NULL,
@@ -61,6 +62,34 @@ class _Storage(BaseStorage):
                               WHERE actor_url = $1""",
                            actor_url)
 
+    async def remember_profile(self, actor_url: str, profile_url: str) -> None:
+        await self.execute("""INSERT INTO
+                                  me_links.profile
+                                      (profile_url, actor_url)
+                              VALUES
+                                  ($1, $2)
+                              ON CONFLICT (profile_url) DO UPDATE
+                                  SET actor_url = EXCLUDED.actor_url""",
+                           profile_url,
+                           actor_url)
+
+    async def forget_profiles(self, actor_url: str) -> None:
+        await self.execute("""DELETE FROM
+                                  me_links.profile
+                              WHERE
+                                  actor_url = $1""",
+                           actor_url)
+
+    async def profiles_of(self, actor_url: str) -> List[str]:
+        return [row["profile_url"]
+                for row in await self.fetch_all("""SELECT
+                                                       profile_url
+                                                   FROM
+                                                       me_links.profile
+                                                   WHERE
+                                                       actor_url = $1""",
+                                                actor_url)]
+
     async def links_of(self, actor_url: str) -> List[str]:
         rows = await self.fetch_all("""SELECT link_url
                                        FROM me_links.link
@@ -69,11 +98,20 @@ class _Storage(BaseStorage):
         return [row["link_url"] for row in rows]
 
     async def links_from_profile(self, profile_url: str) -> List[str]:
-        rows = await self.fetch_all("""SELECT link_url
-                                       FROM me_links.link
-                                       WHERE profile_url = $1""",
-                                    profile_url)
-        return [row["link_url"] for row in rows]
+        return [row["link_url"]
+                for row in await self.fetch_all("""SELECT
+                                                       link_url
+                                                   FROM
+                                                       me_links.link
+                                                   WHERE
+                                                       profile_url = $1 OR
+                                                       actor_url IN (SELECT
+                                                                         actor_url
+                                                                     FROM
+                                                                         me_links.profile
+                                                                     WHERE
+                                                                         profile_url = $1)""",
+                                                profile_url)]
 
     async def record_verification(self,
                                   actor_url: str,
@@ -232,15 +270,15 @@ class _Storage(BaseStorage):
                                     lease)
 
 
-_instance: Optional[_Storage] = None
+_instance: Optional[MeLinksStorage] = None
 
 
 async def init(config: dict) -> None:
     global _instance
-    _instance = _Storage(await init_pool(config))
+    _instance = MeLinksStorage(await init_pool(config))
 
 
-async def storage() -> _Storage:
+async def storage() -> MeLinksStorage:
     if _instance is None:
         raise RuntimeError("me_links storage not initialised")
     return _instance

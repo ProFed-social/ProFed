@@ -13,8 +13,6 @@ from profed.components.api.s2s.actor import router as actor_router
 from profed.components.api.s2s.actor import storage as actor_storage
 from profed.components.api.s2s.inbox import projection as inbox_projection
 from profed.components.api.s2s.inbox import storage as inbox_storage
-from profed.components.api.s2s.webfinger import projection as webfinger_projection
-from profed.components.api.s2s.webfinger import storage as webfinger_storage
 from profed.models.activity_pub import Organization
 
 from _fakes import FakeKeyValueStorage, configured
@@ -26,15 +24,16 @@ def instance():
         yield
 
 
-def document(handle="amce_"):
-    return Organization.from_profile(handle,
+def document(organization_id="4f2a_", handle="amce_"):
+    return Organization.from_profile(organization_id,
+                                     handle,
                                      {"name": "AMCE Solutions", "slogan": "We make things", "kind": "nonprofit"},
                                      "PUBLIC KEY",
                                      "2026-12-19T10:00:00+00:00").model_dump(by_alias=True, exclude_none=True)
 
 
-def message(sequence_id, event_type, handle, payload):
-    return (sequence_id, event_type, handle, datetime(2026, 12, 19, tzinfo=timezone.utc), payload)
+def message(sequence_id, event_type, name, payload):
+    return (sequence_id, event_type, name, datetime(2026, 12, 19, tzinfo=timezone.utc), payload)
 
 
 @pytest.fixture
@@ -58,11 +57,11 @@ async def followed(fake_bus, projection, *messages):
 
 
 async def test_the_actor_endpoint_serves_an_organization(fake_bus, documents):
-    await followed(fake_bus, actor_projection, message(1, "created", "amce_", document()))
+    await followed(fake_bus, actor_projection, message(1, "created", "4f2a_", document()))
     app = FastAPI()
     app.include_router(actor_router.router)
 
-    response = TestClient(app).get("/actors/amce_")
+    response = TestClient(app).get("/actors/4f2a_")
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/activity+json")
@@ -78,36 +77,64 @@ async def test_the_actor_endpoint_serves_an_organization(fake_bus, documents):
 async def test_a_deleted_organization_is_gone_from_the_actor_endpoint(fake_bus, documents):
     await followed(fake_bus,
                    actor_projection,
-                   message(1, "created", "press.amce_", document("press.amce_")),
-                   message(2, "deleted", "press.amce_", {}))
+                   message(1, "created", "5e3b_", document("5e3b_", "press.amce_")),
+                   message(2, "deleted", "5e3b_", {}))
     app = FastAPI()
     app.include_router(actor_router.router)
 
-    assert TestClient(app).get("/actors/press.amce_").status_code == 404
+    assert TestClient(app).get("/actors/5e3b_").status_code == 404
 
 
-@pytest.mark.parametrize("projection, storage_module", [(webfinger_projection, webfinger_storage),
-                                                        (inbox_projection, inbox_storage)])
-async def test_webfinger_and_inbox_know_an_organization(fake_bus, projection, storage_module):
-    known = names(storage_module)
+async def test_the_handle_of_an_organization_is_no_address(fake_bus, documents):
+    await followed(fake_bus, actor_projection, message(1, "created", "4f2a_", document()))
+    app = FastAPI()
+    app.include_router(actor_router.router)
 
-    await followed(fake_bus, projection, message(1, "created", "amce_", document()), message(2, "deleted", "amce_", {}))
-
-    known.add.assert_awaited_once_with("amce_")
-    known.delete.assert_awaited_once_with("amce_")
+    assert TestClient(app).get("/actors/amce_").status_code == 404
 
 
-@pytest.mark.parametrize("projection, storage_module", [(webfinger_projection, webfinger_storage),
-                                                        (inbox_projection, inbox_storage),
-                                                        (actor_projection, None)])
-async def test_a_rebuild_reads_persons_and_organizations(fake_bus, documents, projection, storage_module):
-    known = names(storage_module) if storage_module is not None else None
+async def test_the_inbox_knows_an_organization(fake_bus):
+    known = names(inbox_storage)
+
+    await followed(fake_bus,
+                   inbox_projection,
+                   message(1, "created", "4f2a_", document()),
+                   message(2, "deleted", "4f2a_", {}))
+
+    known.add.assert_awaited_once_with("4f2a_")
+    known.delete.assert_awaited_once_with("4f2a_")
+
+
+def everybody(fake_bus):
     fake_bus.topic("person").messages = [message(1, "created", "alice", {"id": "https://profed.example/actors/alice",
                                                                          "preferredUsername": "alice"})]
-    fake_bus.topic("organization_actors").messages = [message(1, "created", "amce_", document())]
+    fake_bus.topic("organization_actors").messages = [message(1, "created", "4f2a_", document())]
 
-    await projection.rebuild()
 
-    assert ({call.args[0] for call in known.add.await_args_list} if known is not None else
-            {name for name in ("alice", "amce_") if await documents.fetch(name) is not None}) == {"alice", "amce_"}
+async def test_a_rebuilt_inbox_knows_persons_and_organizations(fake_bus):
+    known = names(inbox_storage)
+    everybody(fake_bus)
+
+    await inbox_projection.rebuild()
+
+    assert {call.args[0] for call in known.add.await_args_list} == {"alice", "4f2a_"}
+
+
+async def test_a_rebuilt_actor_endpoint_knows_persons_and_organizations(fake_bus, documents):
+    everybody(fake_bus)
+
+    await actor_projection.rebuild()
+
+    assert set(documents.rows) == {"alice", "4f2a_"}
+
+
+async def test_a_snapshot_is_kept_under_the_address(fake_bus, documents):
+    known = names(inbox_storage)
+    fake_bus.topic("organization_actors").snapshots = [(7, [document()])]
+
+    await actor_projection.rebuild()
+    await inbox_projection.rebuild()
+
+    assert set(documents.rows) == {"4f2a_"}
+    known.add.assert_awaited_once_with("4f2a_")
 

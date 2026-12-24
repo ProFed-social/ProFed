@@ -1,35 +1,53 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.core.persistence.projections import build_projection
-from profed.topics import known_accounts
-from .storage import storage
+from datetime import datetime
+
+from profed.core.persistence.projections import build_projection, with_emitted_at, with_event_type, with_sequence_id
+from profed.identity import is_local_url
+from profed.topics import followers, incoming_activities
+from profed.util import noop
+
+from . import storage
+from .answers import follow_of, rejected, settled
 
 
-async def _init() -> None:
-    await (await storage()).ensure_schema()
+async def requested(object_id: str, payload: dict, emitted_at: datetime) -> None:
+    follower, following = object_id.split("|", 1)
+
+    if is_local_url(follower):
+        await (await storage.storage()).requested(follower, following, emitted_at)
+        await settled(follower, following)
 
 
-async def _store(payload: dict) -> None:
-    await (await storage()).upsert(payload["url"], int(payload["id"]))
+async def closed(object_id: str, payload: dict, emitted_at: datetime) -> None:
+    await (await storage.storage()).closed(*object_id.split("|", 1))
 
 
-async def _created(object_id: str, payload: dict) -> None:
-    await _store(payload)
+async def answered(event_type: str, object_id: str, payload: dict, emitted_at: datetime, sequence_id: int) -> None:
+    follow = follow_of(event_type, object_id, payload)
+
+    if follow is not None and event_type == "Accept":
+        await (await storage.storage()).accepted(*follow, sequence_id, emitted_at)
+        await settled(*follow)
+    elif follow is not None:
+        await rejected(*follow, sequence_id)
 
 
-async def _updated(object_id: str, payload: dict) -> None:
-    await _store(payload)
+handle_followers, rebuild_followers, _ = build_projection(topic=followers,
+                                                          init=noop,
+                                                          on_snapshot_item=noop,
+                                                          on_message_type={"requested": requested,
+                                                                           "accepted": closed,
+                                                                           "rejected": closed,
+                                                                           "deleted": closed},
+                                                          event_handler_signature=with_emitted_at)
 
-
-async def _snapshot(item: dict) -> None:
-    await _store(item)
-
-
-handle_events, rebuild, _ = \
-    build_projection(topic=known_accounts,
-                     init=_init,
-                     on_snapshot_item=_snapshot,
-                     on_message_type={"created": _created,
-                                      "updated": _updated})
+handle_answers, rebuild_answers, _ = build_projection(topic=incoming_activities,
+                                                      init=noop,
+                                                      on_snapshot_item=noop,
+                                                      on_message_type={"Accept": answered, "Reject": answered},
+                                                      event_handler_signature=(with_event_type &
+                                                                               with_emitted_at &
+                                                                               with_sequence_id))
 

@@ -4,6 +4,8 @@
 from typing import Any, Optional
 
 from profed.models.activity_pub.attribution import attributed_ids
+from profed.models.activity_pub.audience import about_its_actor, id_of
+from profed.models.activity_pub.moving import moving
 from profed.models.activity_pub.vocabulary import public_collection
 
 
@@ -15,18 +17,17 @@ def parts_of(activity: dict) -> tuple[dict, dict]:
     return activity, activity["object"] if isinstance(activity.get("object"), dict) else {}
 
 
+def changed_actors(activity: dict) -> tuple[str, ...]:
+    return (tuple(attributed_ids(activity["actor"]))
+            if activity.get("type") == "Update" and about_its_actor(activity) else
+            moving(activity) or ())
+
+
 def mentions_in(part: dict) -> list[dict]:
     return [tag for tag in (part.get("tag") or []) if isinstance(tag, dict) and tag.get("type") == "Mention"]
 
 
 def actor_urls(activity: dict) -> set[str]:
-    def as_url(value: Any) -> Optional[str]:
-        return (value
-                if isinstance(value, str) else
-                value.get("id")
-                if isinstance(value, dict) else
-                None)
-
     def audience(part: dict) -> list[str]:
         return [url
                 for key in ("to", "cc")
@@ -37,7 +38,7 @@ def actor_urls(activity: dict) -> set[str]:
         return obj.get("object") if isinstance(obj, dict) and activity.get("type") == "Undo" else None
 
     def named(obj: Any) -> list[Any]:
-        return [as_url(activity.get("actor")),
+        return [id_of(activity.get("actor")),
                 *(attributed_ids(obj.get("attributedTo")) if isinstance(obj, dict) else []),
                 obj if isinstance(obj, str) and activity.get("type") in actor_object_verbs() else None,
                 undone(obj)]

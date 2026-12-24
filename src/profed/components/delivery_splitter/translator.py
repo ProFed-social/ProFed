@@ -8,9 +8,10 @@ from profed.core.message_bus import message_bus
 from profed.core.persistence.projections import (build_projection, with_event_type, with_emitted_at)
 from profed.topics import deliverable_activities
 from profed.identity import actor_url_from_username
+from profed.models.activity_pub.audience import about_its_actor
 from profed.models.activity_pub.vocabulary import public_collection
 from profed.util import noop
-from .projections import recipients_at
+from .projections import followed_at, recipients_at
 from .storage import storage
 
 
@@ -74,11 +75,14 @@ def _addresses_followers(activity: dict, actor_url: str) -> bool:
 
 
 async def _followers_and_mentions(activity: dict, username: str, emitted_at) -> set[str]:
-    actor_url = actor_url_from_username(username)
-    return ((await recipients_at(actor_url, emitted_at)
-             if _addresses_followers(activity, actor_url) else
-             set()) |
-            _mentioned_actors(activity))
+    async def interested(actor_url: str) -> set[str]:
+        return (await recipients_at(actor_url, emitted_at) |
+                (await followed_at(actor_url, emitted_at) if about_its_actor(activity) else set()))
+
+    async def addressed(actor_url: str) -> set[str]:
+        return await interested(actor_url) if _addresses_followers(activity, actor_url) else set()
+
+    return await addressed(actor_url_from_username(username)) | _mentioned_actors(activity)
 
 
 async def _create_recipients(object_url: str, activity: dict, username: str, emitted_at) -> set[str]:
@@ -98,7 +102,8 @@ async def _announce_recipients(object_url: str, activity: dict, username: str, e
 
 
 async def _delete_recipients(object_url: str, activity: dict, username: str, emitted_at) -> set[str]:
-    return await (await storage()).get_recipients(object_url)
+    return (await (await storage()).get_recipients(object_url) |
+            (await _followers_and_mentions(activity, username, emitted_at) if about_its_actor(activity) else set()))
 
 
 async def _undo_announce_recipients(object_url: str, activity: dict, username: str, emitted_at) -> set[str]:

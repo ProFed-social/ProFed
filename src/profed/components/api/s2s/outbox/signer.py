@@ -55,7 +55,7 @@ async def signer_of(method: str, path: str, headers: dict, now: Optional[datetim
 
     if not verify_request(method, path, lowered, b"", known["public_key_pem"]):
         logger.warning("outbox: signature of %s does not match the stored key", actor_url)
-        await request_actor(actor_url)
+        await request_actor(known["actor_url"])
         return None
 
     return known

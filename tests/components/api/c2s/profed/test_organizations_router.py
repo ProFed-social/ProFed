@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -14,11 +15,14 @@ from profed.components.api.c2s.oauth import projection as oauth_projection
 from profed.components.api.c2s.profed.organizations import router as organizations_module
 from profed.components.api.c2s.shared.actors import storage as actors_storage
 from profed.components.api.c2s.shared.auth import current_token, current_user
+from profed.components.api.c2s.shared.organizations import names as organizations_names
 from profed.components.api.c2s.shared.organizations import storage as organizations_storage
+from profed.components.api.config import cfg
+from profed.handles import is_marked_as_organization
 from profed.models.mastodon import placeholder_avatar
-from profed.topics.organizations_topic import founding
+from profed.topics.organizations_topic import naming
 
-from _fakes import FakeOrganizations, organization_row
+from _fakes import FakeOrganizationNames, FakeOrganizations, organization_row
 
 
 def amce():
@@ -29,7 +33,7 @@ def press():
     return organization_row("o2", "press.amce_", None, "o1", name="AMCE Press")
 
 
-def as_claims(monkeypatch, claims, store, users=("alice", "bob", "carol"), token=None, accounts=None):
+def as_claims(monkeypatch, claims, store, users=("alice", "bob", "carol"), token=None, accounts=None, names=None):
     async def known_user(name):
         return name in users
 
@@ -37,6 +41,8 @@ def as_claims(monkeypatch, claims, store, users=("alice", "bob", "carol"), token
         return (accounts or {}).get(username)
 
     monkeypatch.setattr(organizations_storage, "storage", AsyncMock(return_value=store))
+    monkeypatch.setattr(organizations_names, "storage", AsyncMock(return_value=FakeOrganizationNames(names)))
+    monkeypatch.setitem(cfg, "organization_name_lock_days", 365.0)
     monkeypatch.setattr(actors_storage, "storage", AsyncMock(return_value=SimpleNamespace(fetch=fetch)))
     monkeypatch.setattr(organizations_module, "known_user", known_user)
     app = FastAPI()
@@ -48,8 +54,13 @@ def as_claims(monkeypatch, claims, store, users=("alice", "bob", "carol"), token
     return TestClient(app)
 
 
-def as_user(monkeypatch, username, store, users=("alice", "bob", "carol"), accounts=None):
-    return as_claims(monkeypatch, {"preferred_username": username, "sub": username}, store, users, accounts=accounts)
+def as_user(monkeypatch, username, store, users=("alice", "bob", "carol"), accounts=None, names=None):
+    return as_claims(monkeypatch,
+                     {"preferred_username": username, "sub": username},
+                     store,
+                     users,
+                     accounts=accounts,
+                     names=names)
 
 
 def an_account(username, **details):
@@ -57,15 +68,30 @@ def an_account(username, **details):
 
 
 def bob_for_amce():
-    return {"preferred_username": "amce_", "sub": "amce_", "person": "bob", "organization": "o1"}
+    return {"preferred_username": "o1", "sub": "o1", "person": "bob", "organization": "o1"}
 
 
-def offered_to(recipient, initiator="alice"):
-    return {"o1": {"offer": "f1", "recipient": recipient, "initiator": initiator}}
+def offered_to(user=None, initiator="alice", organization=None, offered="o1"):
+    return {offered: {"offer": "f1",
+                      "recipient_user": user,
+                      "recipient_organization": organization,
+                      "initiator": initiator}}
 
 
 def both():
     return ["manager", "member"]
+
+
+def days_ago(days):
+    return datetime.now(timezone.utc) - timedelta(days=days)
+
+
+def given_up(days, claims=1, parent=None, segment="acme"):
+    return {(parent, segment): {"claims": claims, "released_at": days_ago(days)}}
+
+
+def in_use(parent=None, segment="acme"):
+    return {(parent, segment): {"claims": 1, "released_at": None}}
 
 
 def published(fake_bus):
@@ -92,7 +118,7 @@ def test_my_organizations_carry_my_roles(monkeypatch):
 
 def test_my_organizations_show_their_own_pictures(monkeypatch):
     store = FakeOrganizations([organization_row()], [("o1", "bob", "manager")])
-    accounts = {"amce_": an_account("amce_", avatar="https://profed.example/media/amce.png")}
+    accounts = {"o1": an_account("amce_", avatar="https://profed.example/media/amce.png")}
 
     response = as_user(monkeypatch, "bob", store, accounts=accounts).get("/organizations")
 
@@ -116,14 +142,31 @@ def test_offers_to_me_are_listed(monkeypatch):
                                                  "handle": "amce_",
                                                  "name": "AMCE Solutions",
                                                  "avatar": placeholder_avatar(),
-                                                 "roles": []},
+                                                 "roles": [],
+                                                 "segment": "amce"},
                                 "offer": "f1",
-                                "initiator": "alice"}]
+                                "initiator": "alice",
+                                "to": {"user": "bob"}}]
+
+
+def beta(owner="bob"):
+    return organization_row("o5", "beta_", owner, name="Beta")
+
+
+def test_offers_to_an_organization_reach_who_manages_it(monkeypatch):
+    store = FakeOrganizations([organization_row(), beta()], [("o5", "carol", "manager")], offered_to(organization="o5"))
+
+    offers = {user: as_user(monkeypatch, user, store).get("/organizations/offers").json()
+              for user in ("alice", "bob", "carol")}
+
+    assert offers["alice"] == []
+    assert [entry["to"] for entry in offers["bob"]] == [{"organization": "o5", "handle": "beta_"}]
+    assert offers["carol"] == offers["bob"]
 
 
 def test_the_identities_of_a_person_name_the_active_one(monkeypatch):
     store = FakeOrganizations([organization_row()], [("o1", "bob", "member")])
-    accounts = {"bob": an_account("bob", display_name="Bob"), "amce_": an_account("amce_", display_name="AMCE")}
+    accounts = {"bob": an_account("bob", display_name="Bob"), "o1": an_account("amce_", display_name="AMCE")}
 
     response = as_user(monkeypatch, "bob", store, accounts=accounts).get("/identities")
 
@@ -163,12 +206,14 @@ def test_founding_a_root_organization(monkeypatch, fake_bus):
     assert response.status_code == 202
     assert response.json() == {"id": event["object_id"], "handle": "amce_"}
     assert event["event_type"] == "founded"
-    assert {key: event["payload"][key] for key in ("by", "handle", "owner", "name")} == {"by": "alice",
-                                                                                         "handle": "amce_",
-                                                                                         "owner": {"user": "alice"},
-                                                                                         "name": "AMCE"}
+    assert {key: event["payload"][key] for key in ("by", "segment", "owner", "name")} == {
+        "by": "alice",
+        "segment": "amce",
+        "owner": {"user": "alice"},
+        "name": "AMCE"}
     assert event["payload"]["private_key_pem"].startswith("-----BEGIN")
-    assert founding("amce_") in fake_bus.topic("organizations")._published_ids
+    assert naming("amce") in fake_bus.topic("organizations")._published_ids
+    assert is_marked_as_organization(event["object_id"]) and event["object_id"] != "amce_"
 
 
 def test_a_founding_without_display_name_has_no_name(monkeypatch, fake_bus):
@@ -209,7 +254,8 @@ def test_a_suborganization_belongs_to_its_parent(monkeypatch, fake_bus):
 
     [event] = published(fake_bus)
     assert response.json()["handle"] == "press.amce_"
-    assert event["payload"]["owner"] == {"organization": "o1"}
+    assert (event["payload"]["segment"], event["payload"]["owner"]) == ("press", {"organization": "o1"})
+    assert naming("press", "o1") in fake_bus.topic("organizations")._published_ids
 
 
 def test_a_member_does_not_found_suborganizations(monkeypatch, fake_bus):
@@ -254,7 +300,7 @@ def test_a_manager_also_sees_roles_and_offer(monkeypatch):
     assert body["my_roles"] == ["manager"]
     assert body["roles"] == [{"username": "bob", "role": "manager", "name": "bob", "avatar": placeholder_avatar()},
                              {"username": "carol", "role": "member", "name": "carol", "avatar": placeholder_avatar()}]
-    assert body["offer"] == {"offer": "f1", "recipient": "dave", "initiator": "alice"}
+    assert body["offer"] == {"offer": "f1", "initiator": "alice", "to": {"user": "dave"}}
 
 
 def test_the_people_with_roles_show_their_faces(monkeypatch):
@@ -271,7 +317,7 @@ def test_the_people_with_roles_show_their_faces(monkeypatch):
 
 def test_the_suborganizations_are_listed_for_those_who_manage(monkeypatch):
     store = FakeOrganizations([organization_row(), press(), organization_row("o3", "lab.amce_", None, "o1")])
-    accounts = {"press.amce_": an_account("press.amce_", display_name="AMCE Press")}
+    accounts = {"o2": an_account("press.amce_", display_name="AMCE Press")}
 
     body = as_user(monkeypatch, "alice", store, accounts=accounts).get("/organizations/o1").json()
 
@@ -286,7 +332,7 @@ def test_the_suborganizations_are_listed_for_those_who_manage(monkeypatch):
 
 
 @pytest.mark.parametrize("username, roles, expected",
-                         [("alice", [], ["edit", "manage", "dispose"]),
+                         [("alice", [], ["edit", "manage", "rename", "dispose"]),
                           ("bob", [("o1", "bob", "member")], ["edit"]),
                           ("bob", [("o1", "bob", "manager")], ["manage"]),
                           ("bob", [("o1", "bob", "manager"), ("o1", "bob", "member")], ["edit", "manage"]),
@@ -300,7 +346,17 @@ def test_the_rights_tell_what_the_page_may_offer(monkeypatch, username, roles, e
 def test_a_moderator_may_dispose_of_a_foreign_organization(monkeypatch):
     store = moderated(organization_row(), roles=[("m1", "mia", "member")])
 
-    assert as_user(monkeypatch, "mia", store).get("/organizations/o1").json()["rights"] == ["dispose"]
+    body = as_user(monkeypatch, "mia", store).get("/organizations/o1").json()
+
+    assert body["rights"] == ["dispose"]
+    assert body["offer"] is None and "roles" not in body
+
+
+def test_an_offer_to_an_organization_names_its_handle(monkeypatch):
+    store = FakeOrganizations([organization_row(), beta()], offers=offered_to(organization="o5"))
+
+    assert as_user(monkeypatch, "alice", store).get("/organizations/o1").json()["offer"]["to"] == {
+        "organization": "o5", "handle": "beta_"}
 
 
 def test_the_moderation_organization_is_never_disposed_of(monkeypatch):
@@ -312,7 +368,9 @@ def test_the_moderation_organization_is_never_disposed_of(monkeypatch):
 def test_the_owner_of_the_parent_manages_a_suborganization(monkeypatch):
     store = FakeOrganizations([organization_row(), press()])
 
-    assert as_user(monkeypatch, "alice", store).get("/organizations/o2").json()["rights"] == ["manage", "dispose"]
+    assert as_user(monkeypatch, "alice", store).get("/organizations/o2").json()["rights"] == ["manage",
+                                                                                              "rename",
+                                                                                              "dispose"]
 
 
 def test_a_suborganization_names_its_owner(monkeypatch):
@@ -600,25 +658,63 @@ def test_offering_a_root_organization_to_another_user(monkeypatch, fake_bus):
     assert event["payload"] == {"by": "alice", "offer": response.json()["offer"], "to": {"user": "bob"}}
 
 
-def test_a_suborganization_moves_instead(monkeypatch, fake_bus):
-    store = FakeOrganizations([organization_row(), press()])
+def family(*roles, offers=None):
+    return FakeOrganizations([organization_row(),
+                              press(),
+                              organization_row("o3", "de.press.amce_", None, "o2"),
+                              beta()],
+                             roles,
+                             offers)
 
-    response = as_user(monkeypatch, "alice", store).post("/organizations/o2/transfer", data={"to": "bob"})
 
-    assert (response.status_code, response.json()["detail"]) == (422, "suborganizations_move")
+def offering(monkeypatch, organization, to, username="alice", store=None):
+    return as_user(monkeypatch, username, store or family()).post(f"/organizations/{organization}/transfer",
+                                                                  data={"to": to})
 
 
-def test_an_owner_does_not_offer_to_itself(monkeypatch, fake_bus):
-    response = as_user(monkeypatch, "alice", amce()).post("/organizations/o1/transfer", data={"to": "alice"})
+@pytest.mark.parametrize("organization, to, recipient", [("o1", "beta_", {"organization": "o5"}),
+                                                         ("o2", "beta_", {"organization": "o5"}),
+                                                         ("o2", "bob", {"user": "bob"}),
+                                                         ("o2", "alice", {"user": "alice"})])
+def test_every_organization_goes_to_persons_and_organizations(monkeypatch, fake_bus, organization, to, recipient):
+    response = offering(monkeypatch, organization, to)
+
+    assert response.status_code == 202
+    assert published(fake_bus) == [{"event_type": "transfer_offered",
+                                    "object_id": organization,
+                                    "payload": {"by": "alice", "offer": response.json()["offer"], "to": recipient}}]
+
+
+@pytest.mark.parametrize("organization, to", [("o1", "alice"), ("o2", "amce_")])
+def test_an_owner_does_not_offer_to_itself(monkeypatch, fake_bus, organization, to):
+    response = offering(monkeypatch, organization, to)
 
     assert (response.status_code, response.json()["detail"]) == (422, "already_owner")
-
-
-def test_an_offer_to_an_unknown_user_is_refused(monkeypatch, fake_bus):
-    response = as_user(monkeypatch, "alice", amce()).post("/organizations/o1/transfer", data={"to": "zoe"})
-
-    assert response.status_code == 404
     assert published(fake_bus) == []
+
+
+@pytest.mark.parametrize("to, detail", [("zoe", "unknown_user"),
+                                        ("zoe_", "unknown_organization"),
+                                        ("", "unknown_user")])
+def test_an_offer_to_nobody_is_refused(monkeypatch, fake_bus, to, detail):
+    response = offering(monkeypatch, "o1", to)
+
+    assert (response.status_code, response.json()["detail"]) == (404, detail)
+    assert published(fake_bus) == []
+
+
+@pytest.mark.parametrize("to", ["amce_", "press.amce_", "de.press.amce_"])
+def test_an_organization_never_belongs_to_itself(monkeypatch, fake_bus, to):
+    response = offering(monkeypatch, "o1", to)
+
+    assert (response.status_code, response.json()["detail"]) == (422, "circular")
+    assert published(fake_bus) == []
+
+
+def test_open_offers_count_as_if_they_were_accepted(monkeypatch, fake_bus):
+    response = offering(monkeypatch, "o1", "beta_", store=family(offers=offered_to(organization="o3", offered="o5")))
+
+    assert (response.status_code, response.json()["detail"]) == (422, "circular")
 
 
 def test_a_manager_does_not_give_the_organization_away(monkeypatch, fake_bus):
@@ -646,16 +742,84 @@ def test_withdrawing_without_offer_is_not_found(monkeypatch, fake_bus):
     assert (response.status_code, response.json()["detail"]) == (404, "no_offer")
 
 
+def accepting(monkeypatch, username, store, organization="o1", name="", names=None):
+    return as_user(monkeypatch, username, store, names=names).post(f"/organizations/{organization}/transfer/accept",
+                                                                   data={"name": name})
+
+
 @pytest.mark.parametrize("initiator", ["alice", "mia"])
 def test_an_accepted_transfer_names_who_started_it(monkeypatch, fake_bus, initiator):
     store = FakeOrganizations([organization_row()], offers=offered_to("bob", initiator))
 
-    response = as_user(monkeypatch, "bob", store).post("/organizations/o1/transfer/accept")
+    response = accepting(monkeypatch, "bob", store)
 
-    assert response.status_code == 202
+    assert (response.status_code, response.json()) == (202, {"id": "o1", "handle": "amce_"})
     assert published(fake_bus) == [{"event_type": "transfer_accepted",
                                     "object_id": "o1",
-                                    "payload": {"by": "bob", "offer": "f1", "initiator": initiator}}]
+                                    "payload": {"by": "bob",
+                                                "offer": "f1",
+                                                "initiator": initiator,
+                                                "to": {"user": "bob"}}}]
+    assert fake_bus.topic("organizations")._published_ids == set()
+
+
+def accepted_by(user, to, segment):
+    return {"by": user, "offer": "f1", "initiator": "alice", "to": to, "segment": segment}
+
+
+@pytest.mark.parametrize("name, segment", [("", "press"), ("press", "press"), (" media ", "media")])
+def test_a_suborganization_becomes_one_of_its_own(monkeypatch, fake_bus, name, segment):
+    response = accepting(monkeypatch, "bob", family(offers=offered_to("bob", offered="o2")), "o2", name)
+
+    assert (response.status_code, response.json()) == (202, {"id": "o2", "handle": f"{segment}_"})
+    assert published(fake_bus)[0]["payload"] == accepted_by("bob", {"user": "bob"}, segment)
+    assert fake_bus.topic("organizations")._published_ids == {naming(segment)}
+
+
+@pytest.mark.parametrize("user", ["bob", "carol"])
+def test_who_manages_an_organization_takes_another_one_in(monkeypatch, fake_bus, user):
+    store = family(("o5", "carol", "manager"), offers=offered_to(organization="o5"))
+
+    response = accepting(monkeypatch, user, store, "o1", "acme")
+
+    assert (response.status_code, response.json()["handle"]) == (202, "acme.beta_")
+    assert published(fake_bus)[0]["payload"] == accepted_by(user, {"organization": "o5"}, "acme")
+    assert fake_bus.topic("organizations")._published_ids == {naming("acme", "o5")}
+
+
+def test_a_new_owner_may_choose_a_new_name(monkeypatch, fake_bus):
+    response = accepting(monkeypatch, "bob", family(offers=offered_to("bob")), name="acme")
+
+    assert response.json()["handle"] == "acme_"
+    assert published(fake_bus)[0]["payload"] == accepted_by("bob", {"user": "bob"}, "acme")
+    assert fake_bus.topic("organizations")._published_ids == {naming("acme")}
+
+
+@pytest.mark.parametrize("name, names, status_code, detail", [("acme", in_use(), 409, "name_taken"),
+                                                              ("mod", None, 422, "reserved_name"),
+                                                              ("Acme", None, 422, "invalid_name")])
+def test_a_name_that_is_not_free_is_refused(monkeypatch, fake_bus, name, names, status_code, detail):
+    response = accepting(monkeypatch, "bob", family(offers=offered_to("bob")), name=name, names=names)
+
+    assert (response.status_code, response.json()["detail"]) == (status_code, detail)
+    assert published(fake_bus) == []
+
+
+def test_the_name_has_to_be_free_where_it_is_going(monkeypatch, fake_bus):
+    store = family(offers=offered_to(organization="o5"))
+
+    assert accepting(monkeypatch, "bob", store, names=in_use("o5", "amce")).status_code == 409
+    assert accepting(monkeypatch, "bob", store, names=in_use(None, "amce")).status_code == 202
+
+
+def test_only_one_of_two_new_owners_gets_a_free_name(monkeypatch, fake_bus):
+    store = family(offers={**offered_to("bob", offered="o2"), **offered_to("bob", offered="o1")})
+
+    assert accepting(monkeypatch, "bob", store, "o2", "acme").status_code == 202
+
+    second = accepting(monkeypatch, "bob", store, "o1", "acme")
+    assert (second.status_code, second.json()["detail"]) == (409, "name_taken")
+    assert len(published(fake_bus)) == 1
 
 
 def test_the_recipient_declines_an_offer(monkeypatch, fake_bus):
@@ -679,16 +843,28 @@ def test_nobody_else_answers_an_offer(monkeypatch, fake_bus, answer):
     assert published(fake_bus) == []
 
 
-def test_deleting_takes_the_suborganizations_along(monkeypatch, fake_bus):
-    store = FakeOrganizations([organization_row(), press(), organization_row("o3", "de.press.amce_", None, "o2")])
+@pytest.mark.parametrize("answer", ["accept", "decline"])
+def test_members_do_not_answer_for_their_organization(monkeypatch, fake_bus, answer):
+    store = family(("o5", "carol", "member"), offers=offered_to(organization="o5"))
 
-    response = as_user(monkeypatch, "alice", store).delete("/organizations/o1")
+    response = as_user(monkeypatch, "carol", store).post(f"/organizations/o1/transfer/{answer}")
+
+    assert (response.status_code, response.json()["detail"]) == (404, "no_offer")
+    assert published(fake_bus) == []
+
+
+def test_an_organization_declines_through_its_owner(monkeypatch, fake_bus):
+    store = family(offers=offered_to(organization="o5"))
+
+    assert as_user(monkeypatch, "bob", store).post("/organizations/o1/transfer/decline").status_code == 202
+    assert published(fake_bus)[0]["payload"] == {"by": "bob", "offer": "f1"}
+
+
+def test_one_deletion_stands_for_the_suborganizations_as_well(monkeypatch, fake_bus):
+    response = as_user(monkeypatch, "alice", family()).delete("/organizations/o1")
 
     assert response.status_code == 202
-    assert [(event["event_type"], event["object_id"]) for event in published(fake_bus)] == [("deleted", "o3"),
-                                                                                            ("deleted", "o2"),
-                                                                                            ("deleted", "o1")]
-    assert published(fake_bus)[0]["payload"] == {"by": "alice"}
+    assert published(fake_bus) == [{"event_type": "deleted", "object_id": "o1", "payload": {"by": "alice"}}]
 
 
 def test_a_manager_of_the_parent_deletes_a_suborganization(monkeypatch, fake_bus):
@@ -734,8 +910,7 @@ def test_a_moderator_deletes_any_organization(monkeypatch, fake_bus, moderator, 
     response = as_user(monkeypatch, moderator, store).delete("/organizations/o1")
 
     assert response.status_code == 202
-    assert [(event["object_id"], event["payload"]) for event in published(fake_bus)] == [("o2", {"by": moderator}),
-                                                                                         ("o1", {"by": moderator})]
+    assert [(event["object_id"], event["payload"]) for event in published(fake_bus)] == [("o1", {"by": moderator})]
 
 
 def test_a_manager_of_the_moderators_does_not_moderate(monkeypatch, fake_bus):
@@ -799,4 +974,152 @@ def test_the_moderators_may_have_suborganizations(monkeypatch, fake_bus):
     response = as_user(monkeypatch, "root", moderated()).post("/organizations", data={"name": "abuse", "parent": "m1"})
 
     assert response.json()["handle"] == "abuse.mod_"
+
+
+def suborganizations_with(monkeypatch, **accounts):
+    store = FakeOrganizations([organization_row(), organization_row("o2", "press.amce_", None, "o1", name=None)])
+
+    return as_user(monkeypatch, "alice", store, accounts=accounts).get("/organizations/o1").json()["suborganizations"]
+
+
+def test_a_suborganization_shows_the_account_at_its_address(monkeypatch):
+    press_account = an_account("press.amce_", display_name="AMCE Press", avatar="https://profed.example/media/p.png")
+
+    assert suborganizations_with(monkeypatch, o2=press_account) == [{"id": "o2",
+                                                                     "handle": "press.amce_",
+                                                                     "name": "AMCE Press",
+                                                                     "avatar": "https://profed.example/media/p.png"}]
+
+
+def test_a_suborganization_without_account_and_name_shows_its_handle(monkeypatch):
+    assert suborganizations_with(monkeypatch)[0]["name"] == "press.amce_"
+
+
+def test_a_suborganization_may_carry_the_name_of_the_moderators(monkeypatch, fake_bus):
+    response = as_user(monkeypatch, "alice", amce()).post("/organizations", data={"name": "mod", "parent": "o1"})
+
+    assert (response.status_code, response.json()["handle"]) == (202, "mod.amce_")
+
+
+def renaming(monkeypatch, username="alice", store=None, names=None, organization="o1", name="acme"):
+    return as_user(monkeypatch, username, store or amce(), names=names).put(f"/organizations/{organization}/name",
+                                                                            data={"name": name})
+
+
+def test_the_owner_renames(monkeypatch, fake_bus):
+    response = renaming(monkeypatch, name=" acme ")
+
+    assert (response.status_code, response.json()) == (202, {"id": "o1", "handle": "acme_"})
+    assert published(fake_bus) == [{"event_type": "renamed",
+                                    "object_id": "o1",
+                                    "payload": {"by": "alice", "segment": "acme"}}]
+    assert naming("acme") in fake_bus.topic("organizations")._published_ids
+
+
+def test_a_suborganization_changes_only_its_own_part(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row(), press()], [("o1", "bob", "manager")])
+
+    response = renaming(monkeypatch, "bob", store, organization="o2", name="media")
+
+    assert (response.status_code, response.json()["handle"]) == (202, "media.amce_")
+    assert published(fake_bus)[0]["payload"] == {"by": "bob", "segment": "media", "parent": "o1"}
+    assert naming("media", "o1") in fake_bus.topic("organizations")._published_ids
+
+
+def test_a_manager_does_not_rename(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "manager"), ("o1", "bob", "member")])
+
+    response = renaming(monkeypatch, "bob", store)
+
+    assert (response.status_code, published(fake_bus)) == (403, [])
+
+
+def test_a_moderator_does_not_rename(monkeypatch, fake_bus):
+    response = renaming(monkeypatch, "mia", moderated(organization_row(), roles=[("m1", "mia", "member")]))
+
+    assert (response.status_code, published(fake_bus)) == (403, [])
+
+
+def test_the_moderators_keep_their_handle(monkeypatch, fake_bus):
+    response = renaming(monkeypatch, "root", moderated(), organization="m1")
+
+    assert (response.status_code, response.json()["detail"]) == (422, "moderation_organization")
+    assert published(fake_bus) == []
+
+
+def test_an_unknown_organization_is_not_renamed(monkeypatch, fake_bus):
+    assert renaming(monkeypatch, organization="o9").status_code == 404
+
+
+@pytest.mark.parametrize("name, detail", [("amce", "same_name"),
+                                          ("mod", "reserved_name"),
+                                          ("Acme", "invalid_name"),
+                                          ("press.acme", "invalid_name"),
+                                          ("", "invalid_name")])
+def test_a_name_that_cannot_be_is_refused(monkeypatch, fake_bus, name, detail):
+    response = renaming(monkeypatch, name=name)
+
+    assert (response.status_code, response.json()["detail"]) == (422, detail)
+    assert published(fake_bus) == []
+
+
+def test_a_name_in_use_is_refused(monkeypatch, fake_bus):
+    response = renaming(monkeypatch, names=in_use())
+
+    assert (response.status_code, response.json()["detail"]) == (409, "name_taken")
+    assert published(fake_bus) == []
+
+
+def test_a_name_in_use_elsewhere_is_free_here(monkeypatch, fake_bus):
+    assert renaming(monkeypatch, names=in_use(parent="o7")).status_code == 202
+
+
+def locked_until(response):
+    assert (response.status_code, response.json()["detail"]["error"]) == (409, "name_locked")
+    return datetime.fromisoformat(response.json()["detail"]["until"])
+
+
+def test_a_name_given_up_lately_is_locked(monkeypatch, fake_bus):
+    until = locked_until(renaming(monkeypatch, names=given_up(364)))
+
+    assert timedelta(hours=23) < until - datetime.now(timezone.utc) < timedelta(hours=25)
+    assert published(fake_bus) == []
+
+
+def test_a_name_given_up_long_ago_is_free_again(monkeypatch, fake_bus):
+    assert renaming(monkeypatch, names=given_up(366, claims=3)).status_code == 202
+    assert naming("acme", None, 3) in fake_bus.topic("organizations")._published_ids
+
+
+def test_the_lock_follows_the_setting_of_today(monkeypatch, fake_bus):
+    client = as_user(monkeypatch, "alice", amce(), names=given_up(0))
+    monkeypatch.setitem(cfg, "organization_name_lock_days", 0.0)
+
+    assert client.put("/organizations/o1/name", data={"name": "acme"}).status_code == 202
+
+
+def test_founding_respects_the_lock_as_well(monkeypatch, fake_bus):
+    client = as_user(monkeypatch, "bob", FakeOrganizations(), names=given_up(1))
+
+    locked_until(client.post("/organizations", data={"name": "acme"}))
+    assert published(fake_bus) == []
+
+
+def test_only_one_of_two_gets_a_free_name(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row(), organization_row("o5", "other_", "bob")])
+
+    assert renaming(monkeypatch, "alice", store).status_code == 202
+
+    second = renaming(monkeypatch, "bob", store, organization="o5")
+    assert (second.status_code, second.json()["detail"]) == (409, "name_taken")
+    assert len(published(fake_bus)) == 1
+
+
+def test_the_page_learns_the_own_part_and_the_lock(monkeypatch):
+    client = as_user(monkeypatch, "alice", FakeOrganizations([organization_row(), press()]))
+    monkeypatch.setitem(cfg, "organization_name_lock_days", 30.0)
+
+    body = client.get("/organizations/o2").json()
+
+    assert (body["handle"], body["segment"], body["name_lock_days"]) == ("press.amce_", "press", 30.0)
 

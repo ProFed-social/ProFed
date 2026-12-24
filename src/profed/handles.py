@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import re
+from uuid import uuid4
 
 
 def valid_segment(segment: str) -> bool:
@@ -10,6 +11,14 @@ def valid_segment(segment: str) -> bool:
 
 def organization_handle(segment: str, parent: str | None = None) -> str:
     return f"{segment}.{parent}" if parent else f"{segment}_"
+
+
+def segments_of(handle: str) -> list[str]:
+    return handle[:-1].split(".")[::-1]
+
+
+def new_organization_id() -> str:
+    return f"{uuid4().hex}_"
 
 
 def is_marked_as_organization(name: str) -> bool:

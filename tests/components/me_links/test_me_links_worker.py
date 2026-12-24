@@ -519,3 +519,13 @@ async def test_the_claim_waits_its_own_moment_before_it_is_written(fake_bus):
 
     assert seen == [0]
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner, state", [(ACTOR, "verified"), ("https://p.test/users/bob", "unverified")])
+async def test_a_page_pointing_to_a_former_address_counts_while_it_is_ours(fake_bus, component, owner, state):
+    await component.remember_profile(owner, "https://p.test/@former_")
+
+    await _check(_page("read", ["https://p.test/@former_"]), fake_bus, component)
+
+    assert _published(fake_bus) == [(state, f"{ACTOR}|{LINK}")]
+

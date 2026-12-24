@@ -34,7 +34,7 @@ def test_media_active_flag_set_after_init():
 
 
 def acting_claims():
-    return {"preferred_username": "amce_", "sub": "amce_", "person": "alice", "organization": "o1"}
+    return {"preferred_username": "o1", "sub": "o1", "person": "alice", "organization": "o1"}
 
 
 def uploaded_with(claims):
@@ -52,7 +52,7 @@ def uploaded_with(claims):
 def test_an_upload_for_an_organization_records_the_person():
     called = uploaded_with(acting_claims())
 
-    assert (called.args[0], called.kwargs) == ("amce_", {"person": "alice"})
+    assert (called.args[0], called.kwargs) == ("o1", {"person": "alice"})
 
 
 def test_an_upload_for_oneself_records_nobody_else():

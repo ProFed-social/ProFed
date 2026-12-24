@@ -20,6 +20,12 @@
    - 3.3 [Object Types](#33-object-types)
    - 3.4 [Relation to Mastodon and Friendica](#34-relation-to-mastodon-and-friendica)
    - 3.5 [Who Posted for an Organization](#35-who-posted-for-an-organization)
+   - 3.6 [Addresses of Organizations](#36-addresses-of-organizations)
+   - 3.7 [Changed Handles](#37-changed-handles)
+   - 3.8 [Renaming an Organization](#38-renaming-an-organization)
+   - 3.9 [Handing an Organization Over](#39-handing-an-organization-over)
+   - 3.10 [Accounts That Move](#310-accounts-that-move)
+   - 3.11 [Who May Say What](#311-who-may-say-what)
 4. [Discussion](#4-discussion)
 - [Appendix A: JSON-LD Examples](#appendix-a-json-ld-examples)
 - [Appendix B: Microformats2 Field Mapping](#appendix-b-microformats2-field-mapping)
@@ -213,6 +219,72 @@ Only ProFed servers receive the list. Every other server — and any server whos
 Reading such a list, ProFed accepts the entries as IRIs or as objects with an `id`. It credits a member only if the list starts with the activity's `actor` and the member lives on the same origin (scheme and host) as that actor; any other list names no member. The member is kept with the post, resolved like any other account, and shown only if the author is an organization. The client API carries the members as Mastodon accounts in `profed.attributed_to`; the web client shows them as "by Alice Example" under the organization's name.
 
 Which member acted is recorded for everything done in the organization's name, not only for posts: deleting, liking, sharing and reacting, following and answering follow requests, bookmarks, the default settings for posting, and uploaded media. Each of these events carries the member next to the organization, so that it can be traced afterwards who did what. The record stays on the server and is never sent to another one. What members do to the organization itself (its profile, roles, transfer and deletion) is recorded with the organization's own events.
+
+### 3.6 Addresses of Organizations
+
+An organization has a handle such as `press.amce_`, which says where it belongs, and an ID that never changes. Its actor URL is built from the ID, `https://<domain>/actors/<32 hex digits>_`, and so is everything below it: inbox, outbox, followers, key and the IRIs of its posts. `parentOrganization` and `subOrganization` name the same URLs. Follow relations and posts therefore hang on the organization itself and not on its current name.
+
+The handle appears in three places only: as `preferredUsername`, in the `url` of the profile page (`https://<domain>/@press.amce_`), and in WebFinger. Asked for the handle, WebFinger answers with the actor URL; asked for the actor URL, it answers with the current handle as `subject`. The ID ends in an underscore like the handle does, which keeps it out of the names of persons. There is no account under it: `@<ID>@<domain>` cannot be looked up.
+
+Actor URLs of persons are unchanged, `https://<domain>/actors/<name>`.
+
+### 3.7 Changed Handles
+
+ProFed binds everything it knows about an actor to the actor URL: follow relations, posts, mentions and the account itself. A handle may change at any time without affecting any of them.
+
+When an actor changes, ProFed sends an `Update` with the actor as `object`, under an activity ID of its own for every change. It goes to the followers of the actor and to the accounts the actor follows, because the servers of both show it. The `Delete` of an actor goes the same way. When it receives such an `Update`, it does not take over the embedded document. It fetches the actor and asks WebFinger for the new handle, so a handle is only shown if its own server confirms it. The account keeps the ID that clients know it by, and posts that mention the actor name the current handle. If another actor later gets the old handle, it becomes an account of its own.
+
+### 3.8 Renaming an Organization
+
+The owner of an organization can change its part of the handle: `amce_` becomes `acme_`, or `press.amce_` becomes `media.amce_`. An organization stores nothing but its own part and its parent, so the handles of everything below it follow. The actor URL stays (section 3.6), and with it posts, followers, followed accounts, keys, members and settings.
+
+Each organization whose handle changed sends an `Update` (section 3.7). There is no `Move`: source and target would be the same actor, which Mastodon takes for an account that moved to itself and nobody can follow any more.
+
+The old handle keeps working as an address. WebFinger answers it with the current handle as `subject`, `/@amce_` redirects to `/@acme_` with status 302, a mention of it reaches the organization, and a website that links back to the old profile page still verifies its link. This ends when somebody else gets the old handle; the handles below it end with it.
+
+A handle that was given up by renaming or deletion is locked, for the former holder as well. The lock lasts a year unless the administrator sets another time. Two requests for the same free handle cannot both succeed, because the topic accepts only one event for a name and the number of times it has been given away.
+
+### 3.9 Handing an Organization Over
+
+An organization can be handed to a person or to another organization. A person who takes over a suborganization turns it into an organization of its own; an organization that takes one in becomes its parent. Suborganizations move along, and members and managers keep their roles.
+
+The owner offers it, and the recipient accepts: the person, or the owner or a manager of the organization. Whoever accepts chooses the organization's part of the handle, so `press.amce_` can become `press_` or `media.beta_`. What section 3.8 says about old handles, locks and the `Update` to other servers holds here too. The former and the new parent also send an `Update`, because their `subOrganization` changed.
+
+An organization can never belong to itself, not even through others. ProFed therefore refuses an offer that would close a circle, and it treats every open offer as if it had been accepted already. Otherwise two offers could each be harmless and close a circle together. The check when an offer is made is only there to give an answer quickly. What counts is the order of the events in the topic `organizations`: of two offers that close a circle together, the later one has no effect, and neither has an acceptance after the offer was withdrawn. Every projection that needs the hierarchy applies the same rules (`federation/organization_tree.py`) and so arrives at the same result.
+
+Deleting an organization deletes everything that is below it at that point in the topic.
+
+### 3.10 Accounts That Move
+
+An account on another server can move to a new address, on the same or on a different server. The old account then sends a `Move` to its followers, with itself as `actor` and `object` and the new account as `target`. ProFed handles this in the same way for persons and organizations.
+
+ProFed does not act on the `Move` alone. It fetches both actors again and follows the move only if both confirm it: the old actor has to name the new one in `movedTo`, and the new actor has to name the old one in `alsoKnownAs`. Neither a forged `Move` nor a server that speaks only for one of the two accounts can lead followers elsewhere. The confirmation may arrive after the `Move`; ProFed acts as soon as it has both. A server that announces a move without setting `movedTo` is not followed.
+
+Every local follower of the old account then follows the new one, and the old follow is undone. If the new account approves its followers by hand, the follow becomes a request there. Whoever follows the new account already only leaves the old one. This concerns only those who followed the old account when the `Move` arrived: whoever follows it again later keeps doing so. Where an organization follows the account, no member is recorded with these events (section 3.5), because nobody did it.
+
+The posts stay with the old account, as they do on the server they came from. Its profile page says where the account moved and links there, and it can no longer be followed. The client API carries the new account in `moved`, like Mastodon does.
+
+Two cases are not covered. ProFed ignores the pull mode of FEP-7628, in which the new account sends the `Move`. And an account cannot move to a ProFed server yet, because no actor here can name a former address in `alsoKnownAs`.
+
+### 3.11 Who May Say What
+
+A valid signature shows who sent an activity, not that the sender may say it. The inbox therefore passes an activity on only if three things hold:
+
+- The `actor` of the activity is the actor whose key signed the request.
+- The `id` of the activity is on the same origin (scheme and host) as this actor.
+- For `Create`, `Update`, `Delete` and `Undo`, the object is on this origin too. Nobody can change or delete what is kept on another server. A server answers for its own accounts, so ProFed does not check whether one account of a server touches the post of another.
+
+Everything else is answered with 202, logged and discarded. An error status would only make the sender try again.
+
+This also discards activities that a server passes on for somebody else. Mastodon does so with replies: it forwards them to the followers of the author of the original post and signs the request itself. The copy carries a Linked Data signature, which ProFed does not read. Such replies still arrive if ProFed reads the `replies` collection of the original post.
+
+An object that ProFed fetches must have its `id` and its author (the first entry of `attributedTo`) on the host it was fetched from.
+
+An `Accept` counts only while the follow request it answers is open, so nobody can add themselves to the accounts somebody follows.
+
+The key that signed a request belongs to an actor. ProFed finds the actor by the `keyId`: usually it is the actor URL with a fragment (`#main-key`), but it can also be an address of its own (`/main-key`, as GoToSocial does it). In that case it has to be the `id` of the `publicKey` in the actor document, and on the same origin as the actor.
+
+ProFed signs its own requests as well, also when it looks up the inbox for a delivery, because some servers answer signed requests only.
 
 ---
 

@@ -3,7 +3,7 @@
 
 from typing import Optional
 from profed.federation import pages
-from profed.topics.incoming_activities_topic import REACTION_VERBS
+from profed.topics.incoming_activities_topic import reaction_verbs
 from profed.topics.statuses_topic import inner_object_id
 
 
@@ -29,7 +29,7 @@ def retry_hint(response) -> Optional[str]:
 
 
 def is_reaction_of(item: dict, object_url: str) -> bool:
-    return (item.get("type") in REACTION_VERBS and
+    return (item.get("type") in reaction_verbs() and
             isinstance(item.get("id"), str) and
             isinstance(item.get("actor"), str) and
             bool(item.get("id")) and

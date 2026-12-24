@@ -17,6 +17,8 @@ class _Storage(BaseStorage):
                                      follower  TEXT      NOT NULL,
                                      valid     TSTZRANGE NOT NULL,
                                      PRIMARY KEY (following, follower))""")
+        await self.execute("""CREATE INDEX IF NOT EXISTS follower_history_follower
+                              ON delivery_splitter.follower_history (follower)""")
         await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS
                               delivery_splitter.object_recipients
                                     (object_url TEXT  PRIMARY KEY,
@@ -69,6 +71,18 @@ class _Storage(BaseStorage):
                                     following,
                                     at)
         return {row["follower"] for row in rows}
+
+    async def followed_at(self, follower: str, at) -> set[str]:
+        return {row["following"]
+                for row in await self.fetch_all("""SELECT
+                                                       following
+                                                   FROM
+                                                       delivery_splitter.follower_history
+                                                   WHERE
+                                                       follower = $1 AND
+                                                       valid @> $2::timestamptz""",
+                                                follower,
+                                                at)}
 
 
 _instance: _Storage | None = None

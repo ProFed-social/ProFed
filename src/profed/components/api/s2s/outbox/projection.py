@@ -4,7 +4,7 @@
 from profed.core.persistence.projections import build_projection, with_event_type
 from profed.topics import deliverable_activities
 from profed.components.api.s2s.outbox.storage import init as init_storage, storage
-from profed.models.activity_pub.audience import recipients_of, visibility_of
+from profed.models.activity_pub.audience import about_its_actor, recipients_of, visibility_of
 
 
 async def init(config: dict) -> None:
@@ -28,7 +28,8 @@ async def _apply_item(data: dict) -> None:
 
 
 async def _store_activity(event_type: str, object_id: str, payload: dict) -> None:
-    await _add(payload["username"], {"id": object_id, "type": event_type, **payload["activity"]})
+    if not about_its_actor(payload["activity"]):
+        await _add(payload["username"], {"id": object_id, "type": event_type, **payload["activity"]})
 
 
 handle_user_events, rebuild, reset_last_seen = \

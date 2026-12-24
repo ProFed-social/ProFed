@@ -116,13 +116,13 @@ async def _publish_result(actor_url, profile_url, link_url, state, page, known, 
                    "content_hash": page.content_hash or (known or {}).get("content_hash")})
 
 
-def _state_of(page, known, profile_url: str) -> str | None:
+def _state_of(page, known, profile_urls: list[str]) -> str | None:
     return (None
             if page.state in ("failed", "unchanged") else
             "gone"
             if page.state in ("not_found", "tombstone") else
             "verified"
-            if fetch.points_back(page.links, profile_url) else
+            if any(fetch.points_back(page.links, profile_url) for profile_url in profile_urls) else
             "unverified")
 
 
@@ -149,11 +149,10 @@ async def check(actor_url: str,
                  await fetch.perform(link_url, known, instance_key.signer(), _config["max_bytes"])),
                 known)
 
-    async def state_page_and_known(page, known, profile_url):
-        return page, known, _state_of(page, known, profile_url)
+    async def state_page_and_known(page, known):
+        return page, known, _state_of(page, known, [profile_url, *await (await storage()).profiles_of(actor_url)])
 
-    page, known, state = await state_page_and_known(*(await page_and_known(*(await f_known(actor_url, link_url)))),
-                                                    profile_url)
+    page, known, state = await state_page_and_known(*(await page_and_known(*(await f_known(actor_url, link_url)))))
 
     if state is not None:
         await _publish_result(actor_url, profile_url, link_url, state, page, known, now)

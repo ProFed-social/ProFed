@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import pytest
+
 from profed.components.actor_extractor import extract
 
 
@@ -114,4 +116,30 @@ def test_accts_ignore_a_name_without_a_domain():
 
 def test_accts_of_an_activity_without_mentions_are_empty():
     assert extract.accts(_note()) == set()
+
+
+def changed(object, type="Update"):
+    return extract.changed_actors({"type": type, "actor": "https://a.test/users/17", "object": object})
+
+
+@pytest.mark.parametrize("object", [{"id": "https://a.test/users/17", "type": "Person"}, "https://a.test/users/17"])
+def test_an_update_of_its_own_actor_names_the_changed_one(object):
+    assert changed(object) == ("https://a.test/users/17",)
+
+
+@pytest.mark.parametrize("object, type", [({"id": "https://a.test/notes/1", "type": "Note"}, "Update"),
+                                          ({"id": "https://a.test/users/18", "type": "Person"}, "Update"),
+                                          ({"type": "Person"}, "Update"),
+                                          (None, "Update"),
+                                          ({"id": "https://a.test/users/17", "type": "Person"}, "Create")])
+def test_nothing_else_changes_an_actor(object, type):
+    assert changed(object, type) == ()
+
+
+def test_a_move_changes_both_the_old_and_the_new_actor():
+    assert extract.changed_actors({"type": "Move",
+                                   "actor": "https://a.test/users/17",
+                                   "object": "https://a.test/users/17",
+                                   "target": "https://b.test/users/3"}) == ("https://a.test/users/17",
+                                                                            "https://b.test/users/3")
 

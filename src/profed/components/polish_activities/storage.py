@@ -38,10 +38,12 @@ class _Storage(BaseStorage):
                            acct,
                            actor_url)
 
-    async def forget_actor(self, acct: str) -> None:
-        await self.execute("""DELETE FROM polish_activities.actors
-                              WHERE acct = $1""",
-                           acct)
+    async def forget_actor(self, actor_url: str) -> None:
+        await self.execute("""DELETE FROM
+                                  polish_activities.actors
+                              WHERE
+                                  actor_url = $1""",
+                           actor_url)
 
     async def url_for(self, acct: str) -> Optional[str]:
         row = await self.fetch_one("""SELECT actor_url

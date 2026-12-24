@@ -19,7 +19,7 @@ def keys(monkeypatch):
 
 def founded(handle):
     return {"by": "alice",
-            "handle": handle,
+            "segment": handle[:-1].split(".")[0],
             "owner": {"user": "alice"},
             "public_key_pem": "PUBLIC KEY",
             "private_key_pem": "PRIVATE KEY"}
@@ -31,7 +31,7 @@ async def test_an_organization_signs_with_the_keys_it_was_founded_with(fake_bus,
 
     await organization_keys.rebuild()
 
-    keys.upsert_user_key.assert_awaited_once_with("press.amce_", "PUBLIC KEY", "PRIVATE KEY")
+    keys.upsert_user_key.assert_awaited_once_with("o1", "PUBLIC KEY", "PRIVATE KEY")
 
 
 async def test_a_deleted_organization_keeps_its_keys_for_the_deletion(fake_bus, keys):

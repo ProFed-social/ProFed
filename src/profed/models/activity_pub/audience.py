@@ -1,8 +1,18 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from typing import Any, Optional
+
 from .attribution import attributed_ids
 from .vocabulary import public_collection
+
+
+def id_of(value: Any) -> Optional[str]:
+    return value if isinstance(value, str) else value.get("id") if isinstance(value, dict) else None
+
+
+def about_its_actor(activity: dict) -> bool:
+    return id_of(activity.get("actor")) is not None and id_of(activity.get("object")) == id_of(activity.get("actor"))
 
 
 def audience_of(activity: dict) -> set[str]:

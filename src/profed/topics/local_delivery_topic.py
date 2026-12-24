@@ -4,12 +4,12 @@
 from typing import Optional, Dict
 from profed.core.message_bus import message_bus
 from profed.topics.common import ActivityEvent, validate_payload, validate_verb
-from profed.topics.incoming_activities_topic import _KNOWN_VERBS
+from profed.topics.incoming_activities_topic import known_verbs
 
 
 def validate_local_delivery_event(event_type: str, payload: Dict) -> Optional[Dict]:
     return (None
-            if not validate_verb(event_type, _KNOWN_VERBS, "local_delivery") else
+            if not validate_verb(event_type, known_verbs(), "local_delivery") else
             validate_payload(ActivityEvent, payload, "local_delivery"))
 
 
@@ -24,7 +24,8 @@ async def publish_local_delivery(event_type: str, object_id: str, username: str,
                       payload={"username": username, "activity": activity},
                       message_id=message_id)
 
-topic = {"name":              "local_delivery",
-         "validate":          validate_local_delivery_event,
+
+topic = {"name": "local_delivery",
+         "validate": validate_local_delivery_event,
          "snapshot_validate": validate_local_delivery_snapshot_item}
 

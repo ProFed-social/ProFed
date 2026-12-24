@@ -1,12 +1,13 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from .organization_tree import FakeOrganizationTree
 
-class FakeOrganizations:
+
+class FakeOrganizations(FakeOrganizationTree):
     def __init__(self, rows=(), roles=(), offers=None):
-        self.rows = {row["id"]: row for row in rows}
+        super().__init__(rows, offers)
         self.role_rows = set(roles)
-        self.offer_rows = dict(offers or {})
 
     async def organization(self, organization):
         return self.rows.get(organization)
@@ -30,25 +31,24 @@ class FakeOrganizations:
                 if row["owner_user"] == username or await self.roles_in(username, row["id"])]
 
     async def offer(self, organization):
-        return self.offer_rows.get(organization)
+        def shown(offer):
+            return {**offer, "recipient_handle": self.rows.get(offer["recipient_organization"], {}).get("handle")}
+
+        return shown(self.offer_rows[organization]) if organization in self.offer_rows else None
 
     async def offers_for(self, username):
-        return [{**self.rows[organization], "offer": offer["offer"], "initiator": offer["initiator"]}
+        def answers(recipient):
+            return recipient["owner_user"] == username or (recipient["id"], username, "manager") in self.role_rows
+
+        return [{**self.rows[organization], **(await self.offer(organization) or {})}
                 for organization, offer in self.offer_rows.items()
-                if offer["recipient"] == username]
+                if (offer["recipient_user"] == username or
+                    offer["recipient_organization"] is not None and
+                    answers(self.rows[offer["recipient_organization"]]))]
 
     async def children(self, organization):
         return sorted((row for row in self.rows.values() if row["owner_organization"] == organization),
                       key=lambda row: row["handle"])
-
-    async def subtree(self, organization):
-        def below(at):
-            return [found
-                    for row in self.rows.values()
-                    if row["owner_organization"] == at
-                    for found in below(row["id"])] + [at]
-
-        return below(organization)
 
 
 def organization_row(organization_id: str = "o1",
@@ -57,8 +57,21 @@ def organization_row(organization_id: str = "o1",
                      owner_organization: str | None = None,
                      **profile):
     return {"id": organization_id,
+            "segment": handle[:-1].split(".")[0],
             "handle": handle,
             "owner_user": owner_user,
             "owner_organization": owner_organization,
             "profile": {"name": "AMCE Solutions", **profile}}
+
+
+class FakeOrganizationNames:
+    def __init__(self, claims=None, holders=None):
+        self.claims = dict(claims or {})
+        self.holders = dict(holders or {})
+
+    async def claim(self, parent, segment):
+        return self.claims.get((parent, segment))
+
+    async def holder(self, handle):
+        return self.holders.get(handle)
 

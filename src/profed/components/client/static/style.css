@@ -1715,6 +1715,19 @@ details.warning[open] .warning-less { display: inline; }
   border-left: 3px solid var(--accent);
   background: var(--chip-bg);
 }
+.moved-notice {
+  display: grid;
+  gap: .5rem;
+  margin: 1.5rem 0 0;
+  padding: .7rem .9rem;
+  border-left: 3px solid var(--accent);
+  background: var(--chip-bg);
+}
+.moved-notice p { margin: 0; }
+.moved-notice .moved-hint { color: var(--muted); font-size: .9rem; }
+.moved-account { display: flex; align-items: center; gap: .7rem; min-width: 0; color: CanvasText; text-decoration: none; }
+.moved-account:hover .identity-name { text-decoration: underline; }
+.moved-account .avatar { width: 44px; height: 44px; font-size: .9rem; background: Canvas; }
 .organizations-empty,
 .organization-hint { color: var(--muted); }
 .organization-list { list-style: none; display: grid; gap: .5rem; padding: 0; margin: 0; }
@@ -1739,6 +1752,9 @@ details.warning[open] .warning-less { display: inline; }
   font-size: .8rem;
 }
 .organization-offer { color: var(--muted); font-size: .9rem; }
+.organization-answer { flex: 1 1 100%; display: grid; gap: .6rem; }
+.organization-answer .inline-error { margin: 0; }
+.organization-answer .organization-actions { margin-left: 0; }
 .organization-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-left: auto; }
 .organization-actions form { margin: 0; }
 .organization-active { color: var(--accent); font-size: .9rem; }
@@ -1852,5 +1868,12 @@ details.warning[open] .warning-less { display: inline; }
 .organization-offer-open { margin: 0 0 .5rem; }
 .organizations a.button { display: inline-block; text-decoration: none; }
 .organization-danger summary { color: var(--warn); cursor: pointer; }
-.organization-danger p { max-width: 36rem; }
+.organization-danger p,
+.organization-danger ul { max-width: 36rem; }
+.organization-danger ul { display: grid; gap: .3rem; padding-left: 1.2rem; }
+.organization-danger[open] summary { margin-bottom: .6rem; }
+.handle-parts { display: flex; align-items: center; gap: .25rem; font-weight: 400; }
+.organization-found .handle-parts input { flex: 1 1 8rem; min-width: 0; }
+.organization-found label.organization-confirm { display: flex; align-items: center; gap: .5rem; font-weight: 400; }
+.organization-found .organization-confirm input { width: auto; }
 .organizations .button.danger { border-color: var(--warn); background: var(--warn); }

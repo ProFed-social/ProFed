@@ -3,9 +3,13 @@
 
 import asyncio
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+
+from profed.handles import is_marked_as_organization
+from profed.identity import acct_from_username, domain
 
 from .errors import ClientRoute
 from .api_client import api_client
@@ -25,6 +29,21 @@ async def _account_from_handle(handle: str):
     lookup.raise_for_status()
 
     return lookup.json()
+
+
+def moved_to(handle: str, account: dict) -> Optional[str]:
+    def name() -> str:
+        return handle.removesuffix(f"@{domain()}")
+
+    return (account["username"]
+            if (is_marked_as_organization(name()) and
+                name() != account["username"] and
+                account["acct"] == acct_from_username(account["username"])) else
+            None)
+
+
+def forwarded(username: str, rest: str = "") -> RedirectResponse:
+    return RedirectResponse(f"/@{quote(username)}{rest}", status_code=302)
 
 
 FIRST_PAGE = "limit=20"
@@ -50,8 +69,10 @@ async def _relationship(account_id, token):
     return data[0] if data else None
 
 
-def _follow_button(handle, relationship):
-    return environment().get_template("follow_button.html").render(handle=handle, relationship=relationship)
+def follow_button(handle: str, account: dict, relationship: dict) -> str:
+    return environment().get_template("follow_button.html").render(handle=handle,
+                                                                   account=account,
+                                                                   relationship=relationship)
 
 
 async def _follow_action(handle: str, action: str, token: str) -> HTMLResponse:
@@ -59,13 +80,14 @@ async def _follow_action(handle: str, action: str, token: str) -> HTMLResponse:
         response.raise_for_status()
         return response
 
-    async def extract_json_response(account, action, token):
+    async def related(account: dict) -> dict:
         return raise_for_status(await api_client().post(f"/api/v1/accounts/{account['id']}/{action}",
                                                         token=token)).json()
 
-    return HTMLResponse(_follow_button(handle, await extract_json_response(await _account_from_handle(handle),
-                                                                           action,
-                                                                           token)))
+    async def answered(account: dict) -> HTMLResponse:
+        return HTMLResponse(follow_button(handle, account, await related(account)))
+
+    return await answered(await _account_from_handle(handle))
 
 
 def _viewing_other(account, session):
@@ -90,6 +112,9 @@ async def labels_for(account: dict) -> dict:
 
 @router.get("/@{handle}", response_class=HTMLResponse)
 async def profile(request: Request, handle: str):
+    account = await _account_from_handle(handle)
+    current = moved_to(handle, account)
+
     async def render_template(request, handle, account, session, relationship, statuses, next_page):
         return environment().get_template("profile.html").render(account=account,
                                                                  statuses=statuses,
@@ -111,10 +136,9 @@ async def profile(request: Request, handle: str):
                                       None),
                                      *await _account_page(account["id"], FIRST_PAGE, (session or {}).get("token")))
 
-    return HTMLResponse(await render_response(request,
-                                              handle,
-                                              await _account_from_handle(handle),
-                                              await current_user_optional(request)))
+    return (HTMLResponse(await render_response(request, handle, account, await current_user_optional(request)))
+            if current is None else
+            forwarded(current))
 
 
 @router.get("/@{handle}/more", response_class=HTMLResponse)
@@ -144,12 +168,17 @@ async def more(request: Request, handle: str, following: Optional[str] = None):
 @router.get("/@{handle}/feed.xml")
 async def feed(request: Request, handle: str):
     account = await _account_from_handle(handle)
-    return Response(environment().get_template("feed.xml").render(account=account,
-                                                                  statuses=await _account_statuses(account["id"]),
-                                                                  profile_url=str(request.url_for("profile",
-                                                                                                  handle=handle)),
-                                                                  feed_url=str(request.url)),
-                    media_type="application/rss+xml")
+    current = moved_to(handle, account)
+
+    async def rendered() -> Response:
+        return Response(environment().get_template("feed.xml").render(account=account,
+                                                                      statuses=await _account_statuses(account["id"]),
+                                                                      profile_url=str(request.url_for("profile",
+                                                                                                      handle=handle)),
+                                                                      feed_url=str(request.url)),
+                        media_type="application/rss+xml")
+
+    return await rendered() if current is None else forwarded(current, "/feed.xml")
 
 
 @router.post("/@{handle}/follow", response_class=HTMLResponse)

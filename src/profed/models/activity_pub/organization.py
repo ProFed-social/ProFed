@@ -43,8 +43,8 @@ def industry_of(code: Optional[str]) -> Optional[dict]:
     return {"code": code, "scheme": "ISIC Rev. 5", "name": titles()[code]} if code in titles() else None
 
 
-def related(handle: str) -> dict:
-    return {"type": "Organization", "id": actor_url_from_username(handle)}
+def related(organization_id: str) -> dict:
+    return {"type": "Organization", "id": actor_url_from_username(organization_id)}
 
 
 def picture(reference: Optional[dict], variant: str) -> Optional[dict]:
@@ -112,13 +112,14 @@ class Organization(Actor):
 
     @classmethod
     def from_profile(cls,
+                     organization_id: str,
                      handle: str,
                      profile: dict,
                      public_key_pem: Optional[str],
                      published: Optional[str],
                      parent: Optional[str] = None,
                      children: tuple[str, ...] = ()) -> "Organization":
-        actor_url = actor_url_from_username(handle)
+        actor_url = actor_url_from_username(organization_id)
         locations = profile.get("locations") or []
         return cls(id=actor_url,
                    url=profile_url_from_username(handle),

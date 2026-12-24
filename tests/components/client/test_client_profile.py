@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import re
+
 import pytest
 from unittest.mock import AsyncMock, Mock, patch
 from profed.components.client import profile, templating
@@ -51,21 +53,30 @@ async def test_relationship_error_returns_none():
 
 
 def test_follow_button_following_renders_unfollow():
-    html = profile._follow_button("bob@remote.example", {"following": True, "requested": False})
+    html = profile.follow_button("bob@remote.example", {}, {"following": True, "requested": False})
     assert "Unfollow" in html
     assert "/@bob@remote.example/unfollow" in html
 
 
 def test_follow_button_requested_renders_requested():
-    html = profile._follow_button("bob@remote.example", {"following": False, "requested": True})
+    html = profile.follow_button("bob@remote.example", {}, {"following": False, "requested": True})
     assert "Requested" in html
     assert "/unfollow" in html
 
 
 def test_follow_button_none_renders_follow():
-    html = profile._follow_button("bob@remote.example", {"following": False, "requested": False})
+    html = profile.follow_button("bob@remote.example", {}, {"following": False, "requested": False})
     assert "Follow" in html
     assert "/@bob@remote.example/follow" in html
+
+
+@pytest.mark.parametrize("relationship, action", [({"following": True}, "unfollow"),
+                                                  ({"requested": True}, "unfollow"),
+                                                  ({}, None)])
+def test_an_account_that_moved_can_only_be_left(relationship, action):
+    html = profile.follow_button("bob@remote.example", {"moved": {"acct": "bob@new.example"}}, relationship)
+
+    assert re.findall(r'hx-post="/@bob@remote.example/(\w+)"', html) == ([action] if action else [])
 
 
 @pytest.mark.asyncio

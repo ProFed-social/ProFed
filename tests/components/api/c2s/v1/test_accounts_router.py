@@ -35,6 +35,16 @@ CRED_ACCOUNT = LOCAL_ACCOUNT.model_copy(update={"source": {"privacy": "public",
                                                            "follow_requests_count": 0}})
 
 
+async def unmoved(account):
+    return account
+
+
+@pytest.fixture(autouse=True)
+def nobody_moved():
+    with patch("profed.components.api.c2s.v1.accounts.router.with_successor", new=unmoved):
+        yield
+
+
 @pytest.fixture
 def client():
     accounts_module.init({})
@@ -1005,8 +1015,24 @@ def test_a_single_account_names_the_software_behind_its_fields(anon_client, path
     assert (response.json()["fields"][0]["software"], response.json()["organization"]["slogan"]) == ("gitea", "News")
 
 
+@pytest.mark.parametrize("path, lookup", [("/accounts/lookup?acct=press@remote.example", "lookup_by_acct"),
+                                          ("/accounts/3", "lookup_by_id")])
+def test_a_single_account_shows_where_it_moved(anon_client, path, lookup):
+    async def moved(account):
+        return account.model_copy(update={"moved": LOCAL_ACCOUNT})
+
+    with (configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}),
+          patch(f"profed.components.api.c2s.v1.accounts.router.{lookup}",
+                AsyncMock(return_value=organization_account())),
+          patch("profed.components.api.c2s.v1.accounts.router.with_relatives", unmoved),
+          patch("profed.components.api.c2s.v1.accounts.router.with_successor", moved)):
+        shown = anon_client.get(path).json()
+
+    assert (shown["acct"], shown["moved"]["acct"]) == ("press@remote.example", "alice@example.com")
+
+
 def acting_claims():
-    return {"preferred_username": "amce_", "sub": "amce_", "person": "alice", "organization": "o1"}
+    return {"preferred_username": "o1", "sub": "o1", "person": "alice", "organization": "o1"}
 
 
 @pytest.fixture
@@ -1019,7 +1045,10 @@ def acting_client():
 
 
 def bob() -> Account:
-    return Account.from_actor(ROW["actor_data"], acct=ROW["acct"], uri=ROW["actor_url"], url=ROW["actor_url"])
+    return Account.from_actor(ROW["actor_data"],
+                              acct=ROW["acct"],
+                              uri=ROW["actor_url"],
+                              url="https://remote.example/@bob")
 
 
 def carol() -> Account:
@@ -1092,4 +1121,117 @@ def test_an_answer_for_oneself_records_nobody_else(client, fake_bus):
 
     assert recorded(fake_bus, "followers") == [("accepted", None)]
     assert recorded(fake_bus, "raw_activities") == [("Accept", None)]
+
+
+def edges(fake_bus):
+    return [(message["event_type"], message["object_id"]) for message in fake_bus.topic("followers").published]
+
+
+@pytest.mark.parametrize("path, event", [("follow", "requested"), ("unfollow", "deleted")])
+def test_an_organization_follows_under_its_address(acting_client, fake_bus, path, event):
+    followed(acting_client, path)
+
+    assert edges(fake_bus) == [(event, f"https://example.com/actors/o1|{ROW['actor_url']}")]
+
+
+@pytest.mark.parametrize("decision, edge, verb", decisions())
+def test_an_answer_names_the_address_and_not_the_page_of_who_asked(acting_client, fake_bus, decision, edge, verb):
+    decided(acting_client, bob(), decision)
+
+    assert edges(fake_bus) == [(edge, f"{ROW['actor_url']}|https://example.com/actors/o1")]
+
+
+def asked_of_the_follows(client, method, path, **answers):
+    follows = AsyncMock(**{name: AsyncMock(return_value=answer) for name, answer in answers.items()})
+    with (patch("profed.components.api.c2s.v1.accounts.router.follows_storage", AsyncMock(return_value=follows)),
+          patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=bob())),
+          patch("profed.components.api.c2s.v1.accounts.router.lookup_by_id", AsyncMock(return_value=bob()))):
+        assert client.request(method, path).status_code == 200
+    return follows
+
+
+def test_the_relationships_of_an_organization_are_those_of_its_address(acting_client):
+    follows = asked_of_the_follows(acting_client,
+                                   "GET",
+                                   "/accounts/relationships?id[]=42",
+                                   relationships=FLAGS_FOLLOWING)
+
+    follows.relationships.assert_awaited_once_with("https://example.com/actors/o1", [42])
+
+
+def test_the_follow_requests_of_an_organization_are_those_of_its_address(acting_client):
+    follows = asked_of_the_follows(acting_client, "GET", "/follow_requests", follow_requests=[])
+
+    follows.follow_requests.assert_awaited_once_with("https://example.com/actors/o1")
+
+
+def test_an_undone_follow_is_looked_up_by_both_addresses(acting_client, fake_bus):
+    follows = asked_of_the_follows(acting_client, "POST", "/accounts/42/unfollow", get=None)
+
+    follows.get.assert_awaited_once_with("https://example.com/actors/o1", ROW["actor_url"])
+
+
+def test_a_follow_request_is_looked_up_by_both_addresses(acting_client, fake_bus):
+    follows = asked_of_the_follows(acting_client, "POST", "/follow_requests/42/authorize", get=None)
+
+    follows.get.assert_awaited_once_with(ROW["actor_url"], "https://example.com/actors/o1")
+
+
+def test_the_posts_of_an_organization_are_counted_under_its_address(client):
+    counted = AsyncMock(count=AsyncMock(return_value=3))
+    follows = AsyncMock(count_followers=AsyncMock(return_value=5), count_following=AsyncMock(return_value=2))
+    amce = Account.from_actor({"type": "Organization", "name": "AMCE Solutions"},
+                              acct="amce_@example.com",
+                              uri="https://example.com/actors/o1",
+                              url="https://example.com/@amce_")
+
+    with (patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=amce)),
+          patch("profed.components.api.c2s.v1.accounts.router.with_relatives", AsyncMock(side_effect=lambda a: a)),
+          patch("profed.components.api.c2s.v1.accounts.router.user_statuses_storage", AsyncMock(return_value=counted)),
+          patch("profed.components.api.c2s.v1.accounts.router.follows_storage", AsyncMock(return_value=follows))):
+        assert client.get("/accounts/lookup?acct=amce_").json()["statuses_count"] == 3
+
+    counted.count.assert_awaited_once_with("o1")
+    follows.count_followers.assert_awaited_once_with("https://example.com/actors/o1")
+    follows.count_following.assert_awaited_once_with("https://example.com/actors/o1")
+
+
+def amce_with_follows(client, path, **answers):
+    follows = AsyncMock(**{name: AsyncMock(return_value=answer) for name, answer in answers.items()})
+    amce = Account.from_actor({"type": "Organization"},
+                              acct="amce_@example.com",
+                              uri="https://example.com/actors/o1",
+                              url="https://example.com/@amce_")
+    accounts = {"7": amce, bob().uri: bob()}
+    with (patch("profed.components.api.c2s.v1.accounts.router.follows_storage", AsyncMock(return_value=follows)),
+          patch("profed.components.api.c2s.v1.accounts.router._resolve_account",
+                AsyncMock(side_effect=lambda query, config: accounts.get(query)))):
+        return client.get(path).json(), follows
+
+
+@pytest.mark.parametrize("path, asked", [("followers", "get_followers"), ("following", "get_following")])
+def test_lists_of_follows_are_read_by_address(client, path, asked):
+    shown, follows = amce_with_follows(client,
+                                       f"/accounts/7/{path}",
+                                       **{asked: [bob().uri, "https://gone.example/users/nobody"]})
+
+    assert [account["acct"] for account in shown] == [bob().acct]
+    getattr(follows, asked).assert_awaited_once_with("https://example.com/actors/o1")
+
+
+def test_a_request_is_recorded_before_it_is_sent(client):
+    order = []
+
+    def noting(name):
+        return AsyncMock(side_effect=lambda *args, **details: order.append((name, args[0])))
+
+    bob = LOCAL_ACCOUNT.model_copy(update={"uri": "https://remote.example/users/bob"})
+
+    with (configured({"profed": {"run": "api"}, "api": {"domain": "example.com"}}),
+          patch("profed.components.api.c2s.v1.accounts.router._resolve_account", AsyncMock(return_value=bob)),
+          patch("profed.components.api.c2s.v1.accounts.router.publish_follower_edge", noting("edge")),
+          patch("profed.components.api.c2s.v1.accounts.router.publish_raw_activity", noting("activity"))):
+        assert client.post("/accounts/1/follow").status_code == 200
+
+    assert order == [("edge", "requested"), ("activity", "Follow")]
 

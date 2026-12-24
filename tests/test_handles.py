@@ -1,10 +1,17 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import re
+
 import pytest
 
-from profed.handles import is_marked_as_organization, is_organization_handle, moderation_handle, organization_handle
-from profed.handles import valid_segment
+from profed.handles import (is_marked_as_organization,
+                            is_organization_handle,
+                            moderation_handle,
+                            new_organization_id,
+                            organization_handle,
+                            segments_of,
+                            valid_segment)
 
 
 @pytest.mark.parametrize("segment", ["amce", "press", "r2-d2", "human_resources", "a", "x9"])
@@ -51,4 +58,23 @@ def test_names_without_the_marker_are_free_for_users(name):
 
 def test_the_moderators_have_their_own_handle():
     assert moderation_handle() == "mod_"
+
+
+def test_the_id_of_an_organization_is_kept_from_users():
+    assert is_marked_as_organization(new_organization_id())
+
+
+def test_no_two_organizations_share_an_id():
+    assert len({new_organization_id() for _ in range(100)}) == 100
+
+
+def test_the_id_of_an_organization_fits_into_an_address():
+    assert re.fullmatch(r"[0-9a-f]{32}_", new_organization_id())
+
+
+@pytest.mark.parametrize("handle, segments", [("amce_", ["amce"]),
+                                              ("press.amce_", ["amce", "press"]),
+                                              ("web.press.big_co_", ["big_co", "press", "web"])])
+def test_the_parts_of_a_handle_start_at_the_root(handle, segments):
+    assert segments_of(handle) == segments
 

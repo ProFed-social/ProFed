@@ -9,6 +9,7 @@ import pytest
 from profed.components.organization_account import storage as storage_module
 from profed.components.organization_account import translator
 from profed.core.message_bus.source_key import source_key
+from profed.identity import account_id
 
 from _fakes import configured
 
@@ -68,14 +69,14 @@ def actor_url(name):
     return f"https://profed.example/actors/{name}"
 
 
-def actor(handle="amce_"):
-    return {"id": actor_url(handle),
+def actor(organization_id="4f2a_", handle="amce_"):
+    return {"id": actor_url(organization_id),
             "type": "Organization",
             "preferredUsername": handle,
             "url": f"https://profed.example/@{handle}",
             "name": "AMCE Solutions",
-            "inbox": f"{actor_url(handle)}/inbox",
-            "outbox": f"{actor_url(handle)}/outbox",
+            "inbox": f"{actor_url(organization_id)}/inbox",
+            "outbox": f"{actor_url(organization_id)}/outbox",
             "published": "2026-12-19T10:00:00+00:00"}
 
 
@@ -88,20 +89,26 @@ def accounts(fake_bus):
 
 
 async def test_an_organization_becomes_an_account(fake_bus, counts):
-    fake_bus.topic("organization_actors").messages = [message(3, "created", "amce_", actor())]
+    fake_bus.topic("organization_actors").messages = [message(3, "created", "4f2a_", actor())]
 
     await translator.handle_organization_events()
 
     [event] = accounts(fake_bus)
-    assert (event["event_type"], event["object_id"]) == ("created", "amce_")
-    assert (event["payload"]["acct"], event["payload"]["display_name"]) == ("amce_@profed.example", "AMCE Solutions")
+    assert (event["event_type"], event["object_id"]) == ("created", "4f2a_")
+    assert {key: event["payload"][key] for key in ("id", "acct", "username", "uri", "url", "display_name")} == {
+        "id": account_id("4f2a_@profed.example"),
+        "acct": "amce_@profed.example",
+        "username": "amce_",
+        "uri": actor_url("4f2a_"),
+        "url": "https://profed.example/@amce_",
+        "display_name": "AMCE Solutions"}
     assert source_key("organization_actors").message_id(3) in fake_bus.topic("accounts")._published_ids
 
 
 async def test_an_edited_organization_keeps_its_counts(fake_bus, counts):
-    counts.edges.add((actor_url("alice"), actor_url("amce_")))
-    counts.statuses.add(("amce_", "https://profed.example/notes/1"))
-    fake_bus.topic("organization_actors").messages = [message(4, "updated", "amce_", actor())]
+    counts.edges.add((actor_url("alice"), actor_url("4f2a_")))
+    counts.statuses.add(("4f2a_", "https://profed.example/notes/1"))
+    fake_bus.topic("organization_actors").messages = [message(4, "updated", "4f2a_", actor())]
 
     await translator.handle_organization_events()
 
@@ -110,21 +117,21 @@ async def test_an_edited_organization_keeps_its_counts(fake_bus, counts):
 
 
 async def test_a_deleted_organization_is_no_account_any_more(fake_bus, counts):
-    fake_bus.topic("organization_actors").messages = [message(5, "deleted", "amce_", {})]
+    fake_bus.topic("organization_actors").messages = [message(5, "deleted", "4f2a_", {})]
 
     await translator.handle_organization_events()
 
     assert [(event["event_type"], event["object_id"], event["payload"]) for event in accounts(fake_bus)] == [
-        ("deleted", "amce_", {})]
+        ("deleted", "4f2a_", {})]
 
 
 async def test_a_person_following_an_organization_counts_for_the_organization(fake_bus, counts):
-    fake_bus.topic("followers").messages = [message(1, "accepted", f"{actor_url('alice')}|{actor_url('amce_')}", {})]
+    fake_bus.topic("followers").messages = [message(1, "accepted", f"{actor_url('alice')}|{actor_url('4f2a_')}", {})]
 
     await translator.handle_followers_events()
 
     assert [(event["event_type"], event["object_id"], event["payload"]) for event in accounts(fake_bus)] == [
-        ("followers_changed", "amce_", {"count": 1})]
+        ("followers_changed", "4f2a_", {"count": 1})]
 
 
 async def test_edges_between_persons_are_counted_elsewhere(fake_bus, counts):
@@ -136,8 +143,8 @@ async def test_edges_between_persons_are_counted_elsewhere(fake_bus, counts):
 
 
 async def test_an_organization_that_is_not_followed_any_more_counts_down(fake_bus, counts):
-    counts.edges.add((actor_url("alice"), actor_url("amce_")))
-    fake_bus.topic("followers").messages = [message(2, "deleted", f"{actor_url('alice')}|{actor_url('amce_')}", {})]
+    counts.edges.add((actor_url("alice"), actor_url("4f2a_")))
+    fake_bus.topic("followers").messages = [message(2, "deleted", f"{actor_url('alice')}|{actor_url('4f2a_')}", {})]
 
     await translator.handle_followers_events()
 
@@ -146,13 +153,13 @@ async def test_an_organization_that_is_not_followed_any_more_counts_down(fake_bu
 
 async def test_the_statuses_of_an_organization_are_counted(fake_bus, counts):
     fake_bus.topic("activities").messages = [message(1, "Create", "n1", {
-        "username": "amce_",
-        "activity": {"actor": actor_url("amce_"), "object": {"id": "n1", "type": "Note"}}})]
+        "username": "4f2a_",
+        "activity": {"actor": actor_url("4f2a_"), "object": {"id": "n1", "type": "Note"}}})]
 
     await translator.handle_statuses_events()
 
     assert [(event["event_type"], event["object_id"], event["payload"]) for event in accounts(fake_bus)] == [
-        ("statuses_changed", "amce_", {"count": 1})]
+        ("statuses_changed", "4f2a_", {"count": 1})]
 
 
 async def test_the_statuses_of_a_person_are_counted_elsewhere(fake_bus, counts):

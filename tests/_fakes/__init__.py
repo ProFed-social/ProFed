@@ -6,7 +6,9 @@ from .media_storage import FakeMediaStorage
 from .key_value_storage import FakeKeyValueStorage
 from .background_task import background_task_driver
 from .config import configured
-from .organizations import FakeOrganizations, organization_row
+from .organization_tree import FakeOrganizationTree
+from .organizations import FakeOrganizationNames, FakeOrganizations, organization_row
+from .webfinger import FakeWebfingerStorage
 
 
 __all__ = ["FakeLastSnapshot",
@@ -17,6 +19,9 @@ __all__ = ["FakeLastSnapshot",
            "FakeKeyValueStorage",
            "background_task_driver",
            "configured",
+           "FakeOrganizationTree",
+           "FakeOrganizationNames",
            "FakeOrganizations",
-           "organization_row"]
+           "organization_row",
+           "FakeWebfingerStorage"]
 

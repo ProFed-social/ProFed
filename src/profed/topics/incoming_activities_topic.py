@@ -8,36 +8,37 @@ from profed.sanitize import sanitize_document
 from profed.topics.common import ActivityEvent, validate_payload, validate_verb
 
 
-_KNOWN_VERBS = {"Create",
-                "Update",
-                "Delete",
-                "Follow",
-                "Accept",
-                "Reject",
-                "Undo",
-                "Like",
-                "EmojiReact",
-                "Announce",
-                "Block"}
+def known_verbs() -> set[str]:
+    return {"Create",
+            "Update",
+            "Delete",
+            "Follow",
+            "Accept",
+            "Reject",
+            "Undo",
+            "Like",
+            "EmojiReact",
+            "Announce",
+            "Block",
+            "Move"}
 
 
-REACTION_VERBS = {"Like", "EmojiReact"}
+def reaction_verbs() -> set[str]:
+    return {"Like", "EmojiReact"}
 
 
-def _undone_type(activity: Dict) -> Optional[str]:
+def undone_type(activity: Dict) -> Optional[str]:
     undone = activity.get("object")
     return undone.get("type") if isinstance(undone, dict) else None
 
 
 def is_reaction(event_type: str, activity: Dict) -> bool:
-    return (event_type in REACTION_VERBS
-            if event_type != "Undo" else
-            _undone_type(activity) in REACTION_VERBS)
+    return (event_type if event_type != "Undo" else undone_type(activity)) in reaction_verbs()
 
 
 def validate_incoming_activities_event(event_type: str, payload: Dict) -> Optional[Dict]:
     return (None
-            if not validate_verb(event_type, _KNOWN_VERBS, "incoming_activities") else
+            if not validate_verb(event_type, known_verbs(), "incoming_activities") else
             validate_payload(ActivityEvent, payload, "incoming_activities"))
 
 
@@ -59,7 +60,8 @@ async def publish_incoming(event_type: str, object_id: str, username: str, activ
                       payload={"username": username, "activity": activity},
                       message_id=message_id)
 
-topic = {"name":              "incoming_activities",
-         "validate":          validate_incoming_activities_event,
+
+topic = {"name": "incoming_activities",
+         "validate": validate_incoming_activities_event,
          "snapshot_validate": validate_incoming_activities_snapshot_item}
 

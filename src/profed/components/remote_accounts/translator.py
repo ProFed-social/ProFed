@@ -6,6 +6,7 @@ from profed.core.message_bus import message_bus
 from profed.core.message_bus.source_key import source_key
 from profed.core.persistence.projections import build_projection, with_sequence_id
 from profed.topics import remote_actors
+from profed.models.activity_pub.moving import also_known_as, moved_to
 from profed.models.mastodon import Account
 from profed.util import noop
 
@@ -30,7 +31,9 @@ async def _discovered(object_id, payload, sequence_id) -> None:
     async with message_bus().topic("known_accounts").publish() as publish:
         await publish(event_type="updated",
                       object_id=object_id,
-                      payload=account.model_dump(),
+                      payload={**account.model_dump(),
+                               "moved_to": moved_to(actor),
+                               "also_known_as": also_known_as(actor)},
                       message_id=_REMOTE_ACTORS_SOURCE.message_id(sequence_id))
 
 

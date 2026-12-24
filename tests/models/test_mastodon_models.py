@@ -604,3 +604,22 @@ def test_from_actor_reads_discoverability(discoverable):
                               uri="https://example.com/actors/alice",
                               url="https://example.com/@alice").discoverable is discoverable
 
+
+def amce_id() -> str:
+    return account_id("4f2a_@example.com")
+
+
+def test_an_organization_shows_its_handle_and_is_known_by_its_address():
+    account = Account.from_actor({"type": "Organization", "name": "AMCE Solutions"},
+                                 acct="amce_@example.com",
+                                 uri="https://example.com/actors/4f2a_",
+                                 url="https://example.com/@amce_")
+
+    assert (account.id, account.username, account.acct) == (amce_id(), "amce_", "amce_@example.com")
+
+
+def test_a_mention_of_an_organization_points_at_its_account():
+    assert mentions_from_tag([{"type": "Mention",
+                               "href": "https://example.com/actors/4f2a_",
+                               "name": "@amce_@example.com"}])[0]["id"] == amce_id()
+

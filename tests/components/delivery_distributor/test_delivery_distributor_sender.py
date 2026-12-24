@@ -333,3 +333,14 @@ async def test_a_local_member_sees_who_posted_for_the_organization(fake_bus, mon
     assert fake_bus.topic("local_delivery").published[0]["payload"]["activity"]["object"]["attributedTo"] == [
         organization_url(), member_url()]
 
+
+async def test_the_inbox_is_looked_up_with_a_signature(monkeypatch):
+    asked = AsyncMock(return_value=Mock(json=Mock(return_value={"inbox": "https://far.example/inbox"})))
+    monkeypatch.setattr(sender, "HttpClient", Mock(return_value=Mock(get=asked)))
+    monkeypatch.setattr(sender.instance_key, "signer", Mock(return_value="signed by the instance"))
+
+    assert await sender._fetch_inbox_url("https://far.example/users/tobi") == "https://far.example/inbox"
+
+    [request] = asked.await_args_list
+    assert (request.args[0], request.kwargs["sign"]) == ("https://far.example/users/tobi", "signed by the instance")
+

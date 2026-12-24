@@ -29,8 +29,14 @@ async def make_statuses(rows: list[dict], viewer: str | None = None) -> list[Sta
     def members_of(row: dict) -> list[str]:
         return row["content"]["status"].get("profed", {}).get("attributed_to", [])
 
+    def mentioned_in(row: dict) -> list[dict]:
+        return row["content"]["status"].get("mentions") or []
+
     def actor_urls(row: dict) -> list[str]:
-        return ([row["actor_url"], row["content"]["actor"], *members_of(row)] +
+        return ([row["actor_url"],
+                 row["content"]["actor"],
+                 *members_of(row),
+                 *(mention["url"] for mention in mentioned_in(row))] +
                 ([row["parent_content"]["actor"]] if row.get("parent_content") else []))
 
     def reply_urls() -> list[str]:
@@ -62,6 +68,11 @@ async def make_statuses(rows: list[dict], viewer: str | None = None) -> list[Sta
                     if row.get("parent_content") else
                     None)
 
+        def current(mention: dict) -> dict:
+            return ({**mention, **accounts[mention["url"]].model_dump(include={"id", "username", "acct"})}
+                    if mention["url"] in accounts else
+                    mention)
+
         def credited(author: Account) -> dict:
             return ({"attributed_to": [account(url) for url in members_of(row)]}
                     if author.organization is not None and members_of(row) else
@@ -73,6 +84,7 @@ async def make_statuses(rows: list[dict], viewer: str | None = None) -> list[Sta
                                  "id": str(row["content"]["mastodon_id"]),
                                  **({"card": cards[0]} if cards else {}),
                                  "profed": {**({"cards": cards} if cards else {}), **credited(author)},
+                                 "mentions": [current(mention) for mention in mentioned_in(row)],
                                  "in_reply_to_id": known["replies"].get(status.get("in_reply_to_id")),
                                  "reply_to": reply(),
                                  "replies_count": known["counts"].get(url, 0),

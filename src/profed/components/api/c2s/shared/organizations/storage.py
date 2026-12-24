@@ -3,41 +3,50 @@
 
 from typing import Optional
 
-from profed.core.persistence.base_storage import BaseStorage, init_pool
+from profed.core.persistence.base_storage import init_pool
+from profed.federation.organization_tree import OrganizationTree
 from profed.models.scaled_images import still_shown, with_variants
 
 
-class OrganizationsStorage(BaseStorage):
+class OrganizationsStorage(OrganizationTree):
     async def ensure_schema(self) -> None:
         await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.organizations
                                   (id TEXT PRIMARY KEY,
-                                   handle TEXT NOT NULL UNIQUE,
+                                   segment TEXT NOT NULL,
+                                   handle TEXT NOT NULL,
                                    owner_user TEXT,
                                    owner_organization TEXT,
                                    profile JSONB NOT NULL)""")
+        await self.execute("""CREATE INDEX IF NOT EXISTS organizations_handle ON api.organizations (handle)""")
         await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.organization_roles
                                   (organization TEXT NOT NULL,
                                    username TEXT NOT NULL,
                                    role TEXT NOT NULL,
                                    PRIMARY KEY (organization, username, role))""")
-        await self.execute("""CREATE UNLOGGED TABLE IF NOT EXISTS api.organization_offers
-                                  (organization TEXT PRIMARY KEY,
-                                   offer TEXT NOT NULL,
-                                   recipient TEXT NOT NULL,
-                                   initiator TEXT NOT NULL)""")
+        await self.ensure_offers()
 
-    async def founded(self, organization: str, handle: str, owner: dict, profile: dict) -> None:
-        await self.execute("""INSERT INTO
-                                  api.organizations
-                                      (id, handle, owner_user, owner_organization, profile)
-                              VALUES
-                                  ($1, $2, $3, $4, $5)
-                              ON CONFLICT (id) DO NOTHING""",
-                           organization,
-                           handle,
-                           owner.get("user"),
-                           owner.get("organization"),
-                           profile)
+    async def founded(self, organization: str, segment: str, owner: dict, profile: dict) -> bool:
+        return await self.fetch_one(f"""INSERT INTO
+                                            api.organizations
+                                                (id, segment, handle, owner_user, owner_organization, profile)
+                                        SELECT
+                                            $1::text,
+                                            $2::text,
+                                            {self.founded_handle()},
+                                            $4::text,
+                                            $3::text,
+                                            $5::jsonb
+                                        WHERE
+                                            $3::text IS NULL OR
+                                            {self.known("$3")}
+                                        ON CONFLICT (id) DO NOTHING
+                                        RETURNING
+                                            id""",
+                                    organization,
+                                    segment,
+                                    owner.get("organization"),
+                                    owner.get("user"),
+                                    profile) is not None
 
     async def edited(self, organization: str, changes: dict) -> None:
         await self.execute("""UPDATE
@@ -83,77 +92,19 @@ class OrganizationsStorage(BaseStorage):
                            username,
                            role)
 
-    async def offered(self, organization: str, offer: str, recipient: str, initiator: str) -> None:
-        await self.execute("""INSERT INTO
-                                  api.organization_offers
-                                      (organization, offer, recipient, initiator)
-                              VALUES
-                                  ($1, $2, $3, $4)
-                              ON CONFLICT (organization) DO UPDATE
-                                  SET offer = EXCLUDED.offer,
-                                      recipient = EXCLUDED.recipient,
-                                      initiator = EXCLUDED.initiator""",
-                           organization,
-                           offer,
-                           recipient,
-                           initiator)
-
-    async def closed(self, organization: str, offer: str) -> None:
-        await self.execute("""DELETE FROM
-                                  api.organization_offers
-                              WHERE
-                                  organization = $1 AND
-                                  offer = $2""",
-                           organization,
-                           offer)
-
-    async def accepted(self, organization: str, offer: str) -> None:
-        await self.execute("""UPDATE
-                                  api.organizations AS o
-                              SET
-                                  owner_user = t.recipient,
-                                  owner_organization = NULL
-                              FROM
-                                  api.organization_offers AS t
-                              WHERE
-                                  o.id = $1 AND
-                                  t.organization = o.id AND
-                                  t.offer = $2""",
-                           organization,
-                           offer)
-        await self.closed(organization, offer)
-
-    async def configured(self, organization: str, admin: str) -> None:
-        await self.execute("""UPDATE
-                                  api.organizations
-                              SET
-                                  owner_user = $2,
-                                  owner_organization = NULL
-                              WHERE
-                                  id = $1""",
-                           organization,
-                           admin)
-
-    async def deleted(self, organization: str) -> None:
-        await self.execute("""DELETE FROM
-                                  api.organization_offers
-                              WHERE
-                                  organization = $1""",
-                           organization)
+    async def deleted(self, organization: str) -> list[dict]:
+        gone = await super().deleted(organization)
         await self.execute("""DELETE FROM
                                   api.organization_roles
                               WHERE
-                                  organization = $1""",
-                           organization)
-        await self.execute("""DELETE FROM
-                                  api.organizations
-                              WHERE
-                                  id = $1""",
-                           organization)
+                                  organization = ANY($1::text[])""",
+                           [row["id"] for row in gone])
+        return gone
 
     async def organization(self, organization: str) -> Optional[dict]:
         return await self.fetch_one("""SELECT
                                            id,
+                                           segment,
                                            handle,
                                            owner_user,
                                            owner_organization,
@@ -167,6 +118,7 @@ class OrganizationsStorage(BaseStorage):
     async def by_handle(self, handle: str) -> Optional[dict]:
         return await self.fetch_one("""SELECT
                                            id,
+                                           segment,
                                            handle,
                                            owner_user,
                                            owner_organization,
@@ -226,27 +178,49 @@ class OrganizationsStorage(BaseStorage):
 
     async def offer(self, organization: str) -> Optional[dict]:
         return await self.fetch_one("""SELECT
-                                           offer,
-                                           recipient,
-                                           initiator
+                                           t.offer,
+                                           t.recipient_user,
+                                           t.recipient_organization,
+                                           recipient.handle AS recipient_handle,
+                                           t.initiator
                                        FROM
-                                           api.organization_offers
+                                           api.organization_offers AS t
+                                           LEFT JOIN api.organizations AS recipient ON
+                                               recipient.id = t.recipient_organization
                                        WHERE
-                                           organization = $1""",
+                                           t.organization = $1""",
                                     organization)
 
     async def offers_for(self, username: str) -> list[dict]:
         return await self.fetch_all("""SELECT
                                            o.id,
+                                           o.segment,
                                            o.handle,
                                            o.profile,
                                            t.offer,
+                                           t.recipient_user,
+                                           t.recipient_organization,
+                                           recipient.handle AS recipient_handle,
                                            t.initiator
                                        FROM
                                            api.organization_offers AS t
                                            JOIN api.organizations AS o ON o.id = t.organization
+                                           LEFT JOIN api.organizations AS recipient ON
+                                               recipient.id = t.recipient_organization
                                        WHERE
-                                           t.recipient = $1
+                                           t.recipient_user = $1 OR
+                                           EXISTS (SELECT
+                                                       1
+                                                   FROM
+                                                       api.organizations AS answering
+                                                       LEFT JOIN api.organization_roles AS r ON
+                                                           r.organization = answering.id AND
+                                                           r.username = $1 AND
+                                                           r.role = 'manager'
+                                                   WHERE
+                                                       answering.id IN (recipient.id, recipient.owner_organization) AND
+                                                       (answering.owner_user = $1 OR
+                                                        r.username IS NOT NULL))
                                        ORDER BY
                                            o.handle""",
                                     username)
@@ -264,38 +238,12 @@ class OrganizationsStorage(BaseStorage):
                                            handle""",
                                     organization)
 
-    async def subtree(self, organization: str) -> list[str]:
-        return [row["id"]
-                for row in await self.fetch_all("""WITH RECURSIVE below AS
-                                                           (SELECT
-                                                                id,
-                                                                0 AS depth
-                                                            FROM
-                                                                api.organizations
-                                                            WHERE
-                                                                id = $1
-                                                        UNION ALL
-                                                            SELECT
-                                                                o.id,
-                                                                b.depth + 1
-                                                            FROM
-                                                                api.organizations AS o
-                                                                JOIN below AS b ON o.owner_organization = b.id)
-                                                   SELECT
-                                                       id
-                                                   FROM
-                                                       below
-                                                   ORDER BY
-                                                       depth DESC,
-                                                       id""",
-                                                organization)]
-
 
 def held():
     instance = {}
 
     async def init(config: dict) -> None:
-        instance["storage"] = OrganizationsStorage(await init_pool(config))
+        instance["storage"] = OrganizationsStorage(await init_pool(config), "api")
 
     async def storage() -> OrganizationsStorage:
         return instance["storage"]

@@ -36,3 +36,7 @@ followers_handle_events, followers_rebuild, _ = \
 async def recipients_at(following: str, at) -> set[str]:
     return await (await storage()).recipients_at(following, at)
 
+
+async def followed_at(follower: str, at) -> set[str]:
+    return await (await storage()).followed_at(follower, at)
+

@@ -80,9 +80,17 @@ def _host(url):
     return urlparse(url).hostname
 
 
+def attributed_actor(obj: dict) -> Optional[str]:
+    return next(iter(attributed_ids(obj.get("attributedTo"))), None)
+
+
+def is_from(obj: dict, url: str) -> bool:
+    return {_host(found) for found in (obj.get("id", ""), attributed_actor(obj)) if found is not None} == {_host(url)}
+
+
 def _from_object(obj, url, max_age) -> tuple:
     return (("failed", None, None)
-            if isinstance(obj, dict) and _host(obj.get("id", "")) != _host(url) else
+            if isinstance(obj, dict) and not is_from(obj, url) else
             ("tombstone", obj, None)
             if isinstance(obj, dict) and obj.get("type") == "Tombstone" else
             ("succeeded", obj, max_age))
@@ -155,10 +163,6 @@ async def _claim(object_id, referrer_id, attempt, not_found_count) -> bool:
 
 def _backfeed_id(object_id, version):
     return uuid.uuid5(uuid.NAMESPACE_URL, f"{object_id}#{version}")
-
-
-def attributed_actor(obj: dict) -> Optional[str]:
-    return next(iter(attributed_ids(obj.get("attributedTo"))), None)
 
 
 async def _backfeed(obj, version) -> None:

@@ -3,6 +3,7 @@
 
 import asyncio
 import pathlib
+import re
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 from profed.core.persistence.base_storage import BATCH, BaseStorage, batching, runs
@@ -324,7 +325,7 @@ UNBATCHED = {"api"}
 def _rebuilding():
     return sorted(path.parent.name
                   for path in COMPONENTS.glob("*/__init__.py")
-                  if "rebuild(" in path.read_text() and path.parent.name not in UNBATCHED)
+                  if re.search(r"rebuild\w*\(", path.read_text()) and path.parent.name not in UNBATCHED)
 
 
 @pytest.mark.parametrize("component", _rebuilding())
@@ -334,5 +335,5 @@ def test_a_component_batches_the_writes_of_its_rebuild(component):
 
 
 def test_the_components_that_rebuild_are_known():
-    assert len(_rebuilding()) == 14
+    assert len(_rebuilding()) == 15
 

@@ -4,10 +4,8 @@
 import pytest
 from unittest.mock import AsyncMock
 
-from profed.core import message_bus
-
 from profed.components.api.s2s.inbox import storage
-from profed.components.api.s2s.inbox.projection import rebuild, reset_last_seen
+from profed.components.api.s2s.inbox.projection import rebuild
 
 
 @pytest.fixture
@@ -23,9 +21,13 @@ def fake_storage():
     return instance
 
 
+def actor(username):
+    return {"id": f"https://example.com/actors/{username}", "preferredUsername": username}
+
+
 @pytest.mark.asyncio
 async def test_rebuild_success(fake_bus, fake_storage):
-    fake_bus.topic("person").snapshots = [(42, [{"preferredUsername": "alice"}])]
+    fake_bus.topic("person").snapshots = [(42, [actor("alice")])]
     await rebuild()
     fake_storage.add.assert_awaited_once_with("alice")
 
@@ -41,7 +43,7 @@ async def test_rebuild_no_snapshot(fake_bus, fake_storage):
 
 @pytest.mark.asyncio
 async def test_rebuild_add_failure(fake_bus, fake_storage):
-    fake_bus.topic("person").snapshots = [(42, [{"preferredUsername": "alice"}])]
+    fake_bus.topic("person").snapshots = [(42, [actor("alice")])]
     fake_storage.add.side_effect = RuntimeError("DB error")
 
     with pytest.raises(RuntimeError, match="DB error"):
@@ -50,17 +52,14 @@ async def test_rebuild_add_failure(fake_bus, fake_storage):
 
 @pytest.mark.asyncio
 async def test_projection_multiple_person(fake_bus, fake_storage):
-    fake_bus.topic("person").snapshots = [(10,
-                                           [{"preferredUsername": "alice"},
-                                            {"preferredUsername": "bob"}])]
+    fake_bus.topic("person").snapshots = [(10, [actor("alice"), actor("bob")])]
     await rebuild()
     assert fake_storage.add.await_count == 2
 
 
 @pytest.mark.asyncio
 async def test_projection_invalid_payload(fake_bus, fake_storage):
-    fake_bus.topic("person").snapshots = [(5,
-                                           [{"no_username": "alice"}])]
+    fake_bus.topic("person").snapshots = [(5, [{"no_username": "alice"}])]
     await rebuild()
     assert fake_storage.add.await_count == 0
 
@@ -68,10 +67,10 @@ async def test_projection_invalid_payload(fake_bus, fake_storage):
 @pytest.mark.asyncio
 async def test_projection_multiple_person_some_malformed(fake_bus, fake_storage):
     fake_bus.topic("person").snapshots = [(10,
-                                           [{"preferredUsername": "alice"},
+                                           [actor("alice"),
                                             {"preferredUsername": 43},
                                             {"no_username": "alice"},
-                                            {"preferredUsername": "bob"}])]
+                                            actor("bob")])]
     await rebuild()
     assert fake_storage.add.await_count == 2
 

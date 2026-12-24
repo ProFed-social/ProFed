@@ -1,9 +1,12 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import pytest
 from datetime import datetime, timezone
+
+import pytest
+
 from profed.components.person_activities import translator
+from profed.core.message_bus.source_key import source_key
 
 
 TS = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -54,7 +57,7 @@ async def test_person_updated_emits_update(fake_bus):
 
     published = _activities(fake_bus)
     assert [p["event_type"] for p in published] == ["Update"]
-    assert published[0]["object_id"] == f"{actor['id']}#update"
+    assert published[0]["object_id"] == f"{actor['id']}#update/{source_key('person').message_id(1)}"
     assert published[0]["payload"]["activity"]["object"]["id"] == actor["id"]
 
 

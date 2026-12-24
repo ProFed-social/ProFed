@@ -8,9 +8,11 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 from profed.components.api.c2s.shared.known_servers.service import software_of
+from profed.components.api.c2s.shared.organizations import names
 from profed.contacts import classified
 from profed.core.message_bus import message_bus
-from profed.identity import is_local, is_local_url
+from profed.handles import is_organization_handle
+from profed.identity import actor_url_from_username, is_local, is_local_url, username_from_acct
 from profed.logos import wanted_host
 from profed.models.mastodon import Account
 from profed.models.organization_facts import OrganizationFacts, Related
@@ -69,6 +71,10 @@ def _ttl(config: dict | None) -> int:
                 WEBFINGER_CACHE_TTL))
 
 
+async def _refreshed(row: dict, config: dict | None) -> dict:
+    return await _request_if(not _is_fresh(row, _ttl(config)), row, _request_actor_url, row["actor_url"])
+
+
 def _verified_at(entry: dict) -> str | None:
     return entry.get("checked_at") if entry.get("state") == "verified" else None
 
@@ -103,22 +109,35 @@ def _account_from_row(row: dict) -> Account:
 async def lookup_by_id(account_id: int, config: dict | None = None) -> Optional[Account]:
     row = await (await storage()).get_by_id(account_id)
     if row is not None:
-        return _account_from_row(await _request_if(not _is_fresh(row, _ttl(config)), row, _request_acct, row["acct"]))
+        return _account_from_row(await _refreshed(row, config))
+
+
+async def holder_of(acct: str) -> Optional[dict]:
+    async def held_by(organization: Optional[str]) -> Optional[dict]:
+        return (await (await storage()).get_by_actor_url(actor_url_from_username(organization))
+                if organization is not None else
+                None)
+
+    async def looked_up(handle: str) -> Optional[dict]:
+        return (await held_by(await (await names.storage()).holder(handle))
+                if is_local(acct) and is_organization_handle(handle) else
+                None)
+
+    return await looked_up(username_from_acct(acct))
 
 
 async def lookup_by_acct(acct: str, config: dict | None = None) -> Optional[Account]:
-    row = await _request_if_none(await (await storage()).get_by_acct(acct), _request_acct, acct)
+    row = await _request_if_none(await (await storage()).get_by_acct(acct) or await holder_of(acct),
+                                 _request_acct,
+                                 acct)
     if row is not None:
-        return _account_from_row(await _request_if(not _is_fresh(row, _ttl(config)), row, _request_acct, acct))
+        return _account_from_row(await _refreshed(row, config))
 
 
 async def lookup_by_actor_url(actor_url: str, config: dict | None = None) -> Optional[Account]:
     row = await _request_if_none(await (await storage()).get_by_actor_url(actor_url), _request_actor_url, actor_url)
     if row is not None:
-        return _account_from_row(await _request_if(not _is_fresh(row, _ttl(config)),
-                                                   row,
-                                                   _request_actor_url,
-                                                   actor_url))
+        return _account_from_row(await _refreshed(row, config))
 
 
 async def lookup_multiple(actor_urls: list[str], config: dict | None = None) -> dict[str, Account]:
@@ -173,6 +192,25 @@ async def with_software(account: Account) -> Account:
         return account.model_copy(update={"fields": [marked(field, known) for field in account.fields]})
 
     return await answered(await software_of(sorted({host for host in map(wanted, account.fields) if host})))
+
+
+async def with_successor(account: Account) -> Account:
+    def stated(row: Optional[dict], key: str):
+        return ((row or {}).get("account") or {}).get(key)
+
+    def succeeded(row: Optional[dict]) -> Account:
+        return (account.model_copy(update={"moved": _account_from_row(row)})
+                if row is not None and account.uri in (stated(row, "also_known_as") or []) else
+                account)
+
+    async def looked_up(successor: Optional[str]) -> Account:
+        return (succeeded(await _request_if_none(await (await storage()).get_by_actor_url(successor),
+                                                 _request_actor_url,
+                                                 successor))
+                if successor is not None else
+                account)
+
+    return await looked_up(stated(await (await storage()).get_by_actor_url(account.uri), "moved_to"))
 
 
 async def with_relatives(account: Account) -> Account:

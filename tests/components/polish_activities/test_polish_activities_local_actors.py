@@ -19,8 +19,8 @@ class FakeStorage:
     async def remember_actor(self, acct, actor_url):
         self.remembered.append((acct, actor_url))
 
-    async def forget_actor(self, acct):
-        self.forgotten.append(acct)
+    async def forget_actor(self, actor_url):
+        self.forgotten.append(actor_url)
 
 
 @pytest.fixture(autouse=True)
@@ -36,32 +36,32 @@ def message(sequence_id, event_type, name, payload):
 
 
 async def test_a_created_person_becomes_known(store):
-    await local_actors.changed("alice", {"id": "https://local.test/actors/alice"})
+    await local_actors.changed("alice", {"id": "https://local.test/actors/alice", "preferredUsername": "alice"})
 
     assert store.remembered == [("alice@local.test", "https://local.test/actors/alice")]
 
 
 async def test_an_updated_person_is_remembered_again(store):
-    await local_actors.changed("alice", {"id": "https://local.test/actors/alice2"})
+    await local_actors.changed("alice", {"id": "https://local.test/actors/alice2", "preferredUsername": "alice"})
 
     assert store.remembered[0][1] == "https://local.test/actors/alice2"
 
 
 async def test_a_deleted_person_is_forgotten(store):
-    await local_actors.deleted("alice", {"id": "https://local.test/actors/alice"})
+    await local_actors.deleted("alice", {})
 
-    assert store.forgotten == ["alice@local.test"]
+    assert store.forgotten == ["https://local.test/actors/alice"]
 
 
 async def test_persons_and_organizations_are_both_known(store, fake_bus):
     fake_bus.topic("person").messages = [message(1, "created", "alice", {"id": "https://local.test/actors/alice",
                                                                          "preferredUsername": "alice"})]
-    fake_bus.topic("organization_actors").messages = [message(1, "created", "amce_", {
-        "id": "https://local.test/actors/amce_",
+    fake_bus.topic("organization_actors").messages = [message(1, "created", "4f2a_", {
+        "id": "https://local.test/actors/4f2a_",
         "preferredUsername": "amce_"})]
 
     await local_actors.handle_events()
 
     assert sorted(store.remembered) == [("alice@local.test", "https://local.test/actors/alice"),
-                                        ("amce_@local.test", "https://local.test/actors/amce_")]
+                                        ("amce_@local.test", "https://local.test/actors/4f2a_")]
 

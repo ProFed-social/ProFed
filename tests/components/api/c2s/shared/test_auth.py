@@ -20,7 +20,7 @@ def bearer(token):
 
 
 def alice_for_amce() -> dict:
-    return {"preferred_username": "amce_", "sub": "amce_", "person": "alice", "organization": "o1"}
+    return {"preferred_username": "o1", "sub": "o1", "person": "alice", "organization": "o1"}
 
 
 @pytest.fixture
@@ -152,7 +152,7 @@ def test_acting_for_oneself_records_nobody_else():
 
 
 def test_an_organization_acts_under_its_own_actor_url():
-    assert auth.acting_url(alice_for_amce()) == "https://example.com/actors/amce_"
+    assert auth.acting_url(alice_for_amce()) == "https://example.com/actors/o1"
 
 
 def test_claims_without_a_name_are_refused():
