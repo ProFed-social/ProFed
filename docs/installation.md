@@ -218,6 +218,22 @@ author, licence and description, stays in the picture and in its scaled versions
 `exiftool`, which the image contains. Without it ProFed still accepts pictures, but stores them
 without metadata unless private metadata is to be kept and the picture needs no cropping.
 
+## Pictures in posts
+
+`POST /api/v2/media`, and `/api/v1/media` alike, takes the GPS position and the serial numbers of
+camera and lens out of a JPEG, PNG, WebP or GIF before it is stored. What phones append to a picture,
+such as a second image or a short video, goes as well, because it may carry a position of its own; a
+picture that needs the second image for its HDR effect shows as an ordinary one afterwards.
+Copyright, author, licence, description and all other metadata stay, and the pixels are not touched;
+an animation keeps moving. The form field `profed_keep_private` with the value `true` keeps the file
+exactly as it came. In the web client this is the checkbox *Keep GPS position and serial numbers in
+the pictures*, which appears as soon as a post has a picture.
+
+This needs `exiftool` as well. Without it, or when `exiftool` cannot read the metadata of a picture,
+ProFed draws the picture anew without any metadata instead of storing a position by accident.
+
+Videos, recordings and PDF files are stored as they come, including a position in a video.
+
 ## Acting for an organization
 
 The owner and the members of an organization act for it: they post, follow, like and share as

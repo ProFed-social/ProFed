@@ -6,6 +6,10 @@
 {% endmacro %}
 {% macro media_fields() %}
 <div class="compose-previews" hidden></div>
+<label class="compose-private" title="Copyright, author and description always stay in the file." hidden>
+  <input type="checkbox" name="profed_keep_private" value="true" autocomplete="off">
+  Keep GPS position and serial numbers in the pictures
+</label>
 <input class="compose-files" type="file" name="media"
        accept="image/*,video/*,audio/*,application/pdf" multiple hidden>
 {% endmacro %}

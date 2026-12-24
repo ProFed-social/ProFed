@@ -37,14 +37,14 @@ def acting_claims():
     return {"preferred_username": "o1", "sub": "o1", "person": "alice", "organization": "o1"}
 
 
-def uploaded_with(claims):
+def uploaded_with(claims, **fields):
     upload = AsyncMock(return_value={})
     media_module.init({})
     app = FastAPI()
     app.include_router(media_module.router)
     app.dependency_overrides[current_user] = lambda: claims
     with patch.object(media_module, "process_upload", upload):
-        TestClient(app).post("/media", files={"file": ("chart.png", b"png", "image/png")})
+        TestClient(app).post("/media", files={"file": ("chart.png", b"png", "image/png")}, data=fields)
 
     return upload.await_args_list[0]
 
@@ -52,9 +52,16 @@ def uploaded_with(claims):
 def test_an_upload_for_an_organization_records_the_person():
     called = uploaded_with(acting_claims())
 
-    assert (called.args[0], called.kwargs) == ("o1", {"person": "alice"})
+    assert (called.args[0], called.kwargs) == ("o1", {"person": "alice", "keep_private": False})
 
 
 def test_an_upload_for_oneself_records_nobody_else():
-    assert uploaded_with(CLAIMS).kwargs == {}
+    assert "person" not in uploaded_with(CLAIMS).kwargs
+
+
+@pytest.mark.parametrize("fields, kept", [({}, False),
+                                          ({"profed_keep_private": "false"}, False),
+                                          ({"profed_keep_private": "true"}, True)])
+def test_private_metadata_stays_only_on_request(fields, kept):
+    assert uploaded_with(CLAIMS, **fields).kwargs["keep_private"] is kept
 

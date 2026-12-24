@@ -5,12 +5,22 @@ import subprocess
 from unittest.mock import patch
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageSequence
 
 from profed.media import picture
-from profed.media.picture import Crop, Unusable, prepared
+from profed.media.picture import Crop, Unusable, attachment, prepared
 
-from _fakes.pictures import encoded, halves, looks, needs_exiftool, opened, personal, pixel, tag, tagged
+from _fakes.pictures import (encoded,
+                             frames,
+                             halves,
+                             looks,
+                             needs_exiftool,
+                             opened,
+                             personal,
+                             phone_picture,
+                             pixel,
+                             tag,
+                             tagged)
 
 
 def animated(image_format):
@@ -208,4 +218,103 @@ def test_a_jpeg_only_jpegtran_can_read_is_drawn_anew(monkeypatch):
 
     assert opened(result.data).size == (600, 300)
     assert looks(result.data, (5, 5)) == "red"
+
+
+def attached_formats():
+    return [("JPEG", "image/jpeg"), ("PNG", "image/png"), ("WEBP", "image/webp"), ("GIF", "image/gif")]
+
+
+@needs_exiftool()
+@pytest.mark.parametrize("image_format, content_type", attached_formats())
+@pytest.mark.parametrize("keep_private", [False, True])
+def test_an_attached_picture_loses_nothing_but_what_is_private(image_format, content_type, keep_private):
+    source = tagged(encoded(halves(), image_format), "-XMP-dc:Rights=CC BY Ann", "-XMP-exif:GPSLatitude=47.4")
+
+    result = attachment(source, keep_private=keep_private)
+
+    assert (result.width, result.height, result.content_type) == (600, 300, content_type)
+    assert opened(result.data).tobytes() == opened(source).tobytes()
+    assert tag(result.data, "Rights") == "CC BY Ann"
+    assert (tag(result.data, "GPSLatitude") != "") is keep_private
+
+
+@needs_exiftool()
+def test_a_picture_whose_private_part_is_wanted_is_not_touched():
+    source = phone_picture(*personal())
+
+    assert attachment(source, keep_private=True).data == source
+
+
+@needs_exiftool()
+@pytest.mark.parametrize("image_format", ["GIF", "WEBP", "PNG"])
+def test_an_attached_picture_keeps_moving(image_format):
+    source = tagged(animated(image_format), "-XMP-exif:GPSLatitude=47.4")
+
+    result = attachment(source)
+
+    assert frames(result.data) == frames(source)
+    assert tag(result.data, "GPSLatitude") == ""
+
+
+@needs_exiftool()
+def test_the_size_of_a_turned_picture_is_the_one_people_see():
+    source = tagged(encoded(halves()), "-n", "-Orientation=6")
+
+    result = attachment(source)
+
+    assert ((result.width, result.height), result.data) == ((300, 600), source)
+
+
+@needs_exiftool()
+@pytest.mark.parametrize("source, content_type", [(lambda: tagged(encoded(halves()), *personal()), "image/jpeg"),
+                                                  (lambda: phone_picture(*personal()), "image/jpeg"),
+                                                  (lambda: tagged(encoded(halves(), "PNG"), *personal()), "image/png"),
+                                                  (lambda: tagged(encoded(halves(), "WEBP"), *personal()),
+                                                   "image/webp"),
+                                                  (lambda: tagged(encoded(halves(), "GIF"), *personal()), "image/gif")])
+def test_an_attached_picture_that_cannot_be_cleaned_is_drawn_anew(source, content_type):
+    with patch.object(picture, "without_private", lambda _: None):
+        result = attachment(source())
+
+    assert (opened(result.data).size, result.content_type) == ((600, 300), content_type)
+    assert Image.MIME[opened(result.data).format or ""] == content_type
+    assert (looks(result.data, (5, 5)), looks(result.data, (594, 5))) == ("red", "blue")
+    assert (tag(result.data, "GPS*"), tag(result.data, "Artist")) == ("", "")
+
+
+@needs_exiftool()
+@pytest.mark.parametrize("image_format", ["GIF", "WEBP", "PNG"])
+def test_a_moving_picture_that_cannot_be_cleaned_is_drawn_anew_and_keeps_moving(image_format):
+    source = tagged(encoded(halves(),
+                            image_format,
+                            save_all=True,
+                            append_images=[Image.new("RGB", (600, 300), "green"), halves(600, 300, "blue", "red")],
+                            duration=[100, 250, 400],
+                            loop=3),
+                    *personal())
+
+    with patch.object(picture, "without_private", lambda _: None):
+        result = attachment(source)
+
+    assert opened(result.data).format == image_format
+    assert [duration for _, duration in frames(result.data)] == [100, 250, 400]
+    assert opened(result.data).info.get("loop") == 3
+    assert [looks(encoded(frame.convert("RGB"), "PNG"), (5, 5))
+            for frame in ImageSequence.Iterator(opened(result.data))][::2] == ["red", "blue"]
+    assert [tag(source, name) != "" for name in ("GPS*", "Description", "Artist")] == [True, True, True]
+    assert [tag(result.data, name) for name in ("GPS*", "Description", "Artist")] == ["", "", ""]
+
+
+@pytest.mark.parametrize("data, reason", [(b"no picture at all", "unsupported_media_type"),
+                                          (encoded(halves(), "PNG")[:-200], "invalid_image")])
+def test_what_is_no_picture_cannot_be_attached(data, reason):
+    with pytest.raises(Unusable, match=reason):
+        attachment(data)
+
+
+def test_a_comment_in_a_moving_picture_goes_when_it_is_drawn_anew():
+    source = encoded(halves(), "GIF", save_all=True, append_images=[halves(300, 600)], comment=b"in Bern")
+
+    with patch.object(picture, "without_private", lambda _: None):
+        assert b"Bern" not in attachment(source).data
 

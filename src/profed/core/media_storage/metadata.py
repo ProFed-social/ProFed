@@ -29,7 +29,7 @@ def carried() -> tuple[str, ...]:
 
 
 def private() -> tuple[str, ...]:
-    return ("-gps:all=", "-xmp:*gps*=", "-*SerialNumber=", "-MakerNotes:all=", "-trailer:all=")
+    return ("-gps:all=", "-xmp:*gps*=", "-*SerialNumber=", "-MakerNotes:all=", "-trailer:all=", "-MPF:all=")
 
 
 def private_names() -> tuple[str, ...]:

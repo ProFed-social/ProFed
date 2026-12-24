@@ -283,6 +283,20 @@ async def test_an_image_without_an_alt_text_is_uploaded_anyway(monkeypatch):
     assert client.post.call_args_list[0].kwargs["data"] == {"description": ""}
 
 
+async def test_the_wish_to_keep_private_metadata_goes_with_every_picture(monkeypatch):
+    _login(monkeypatch)
+    client = Mock(post=AsyncMock(side_effect=[_upload("first"), _upload("second"), _resp(200, _status())]))
+    _serving(monkeypatch, client)
+
+    await _post_multipart(_app(monkeypatch),
+                          "/compose",
+                          {"status": "look", "profed_keep_private": "true"},
+                          [("media", ("a.png", b"a", "image/png")), ("media", ("b.png", b"b", "image/png"))])
+
+    assert [call.kwargs["data"] for call in client.post.call_args_list[:2]] == \
+        [{"description": "", "profed_keep_private": "true"}] * 2
+
+
 async def test_a_failing_upload_stops_the_post(monkeypatch):
     _login(monkeypatch)
     client = Mock(post=AsyncMock(side_effect=[_resp(422), _resp(200, _status())]))

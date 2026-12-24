@@ -2,18 +2,18 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-import io
 from pathlib import Path
 from typing import NoReturn, Optional
 
-from PIL import Image
 from fastapi import HTTPException, UploadFile
 
 from profed.components.api.config import cfg
-from profed.core.media_storage import media_storage
+from profed.core.media_storage import StoredFile, media_storage
 from profed.core.message_bus import message_bus
 from profed.identity import acct_from_username
+from profed.media.picture import Picture, Unusable, attachment
 from profed.models import ImageMeta, MediaKind, MediaObject
+from profed.models.media_object import MediaMeta
 from profed.sanitize import strip_tags
 from profed.models.mastodon import MediaAttachment, MediaAttachmentMeta, MediaAttachmentMetadata
 from .probe import measured
@@ -60,7 +60,9 @@ def refused(status_code: int, detail: str) -> NoReturn:
 async def process_upload(username: str,
                          file: UploadFile,
                          description: Optional[str],
-                         person: Optional[str] = None) -> MediaAttachment:
+                         person: Optional[str] = None,
+                         *,
+                         keep_private: bool = False) -> MediaAttachment:
     def content_type() -> str:
         return file.content_type or ""
 
@@ -84,12 +86,6 @@ async def process_upload(username: str,
                                               if width and height else
                                               None))
 
-    async def picture(file_id: str, data: bytes):
-        def measured_image(size: tuple[int, int]) -> ImageMeta:
-            return ImageMeta(width=size[0], height=size[1])
-
-        return measured_image(Image.open(io.BytesIO(data)).size), media_storage().url_for(file_id)
-
     async def probed(file_id: str, data: bytes, kind: MediaKind):
         async def with_poster(metadata, poster: Optional[bytes]):
             if poster is not None:
@@ -107,8 +103,8 @@ async def process_upload(username: str,
 
         return from_measures(metadata.model_dump())
 
-    def mastodon_type(kind: MediaKind) -> str:
-        return "gifv" if kind is MediaKind.image and "gif" in content_type() else kind.mastodon_type
+    def mastodon_type(kind: MediaKind, stored_type: str) -> str:
+        return "gifv" if stored_type == "image/gif" else kind.mastodon_type
 
     async def visible(file_id: str) -> None:
         async def readable() -> None:
@@ -120,42 +116,56 @@ async def process_upload(username: str,
         except TimeoutError:
             refused(503, "attachment_not_ready")
 
-    async def publish_and_return(kind):
-        async def with_data(kind, data):
-            async def with_stored(kind, data, stored):
-                async def with_metadata(kind, data, stored, metadata, preview_url):
-                    async with message_bus().topic("media").publish() as publish:
-                        await publish(event_type="uploaded",
-                                      object_id=stored.file_id,
-                                      payload=MediaObject(url=stored.url,
-                                                          content_type=content_type(),
-                                                          size=stored.size,
-                                                          uploader=acct_from_username(username),
-                                                          person=person,
-                                                          filename=file.filename or None,
-                                                          description=strip_tags(description),
-                                                          metadata=metadata).model_dump(exclude_none=True))
+    async def announced(stored: StoredFile,
+                        kind: MediaKind,
+                        metadata: Optional[MediaMeta],
+                        preview_url: Optional[str]) -> MediaAttachment:
+        async with message_bus().topic("media").publish() as publish:
+            await publish(event_type="uploaded",
+                          object_id=stored.file_id,
+                          payload=MediaObject(url=stored.url,
+                                              content_type=stored.content_type,
+                                              size=stored.size,
+                                              uploader=acct_from_username(username),
+                                              person=person,
+                                              filename=file.filename or None,
+                                              description=strip_tags(description),
+                                              metadata=metadata).model_dump(exclude_none=True))
 
-                    await visible(stored.file_id)
+        await visible(stored.file_id)
 
-                    return MediaAttachment(id=stored.file_id,
-                                           type=mastodon_type(kind),
-                                           url=stored.url,
-                                           preview_url=preview_url,
-                                           mime_type=content_type(),
-                                           filename=file.filename or None,
-                                           description=strip_tags(description),
-                                           meta=shaped(metadata) if metadata else None)
+        return MediaAttachment(id=stored.file_id,
+                               type=mastodon_type(kind, stored.content_type),
+                               url=stored.url,
+                               preview_url=preview_url,
+                               mime_type=stored.content_type,
+                               filename=file.filename or None,
+                               description=strip_tags(description),
+                               meta=shaped(metadata) if metadata else None)
 
-                return await with_metadata(kind,
-                                           data,
-                                           stored,
-                                           *(await (picture(stored.file_id, data)
-                                                    if kind is MediaKind.image else
-                                                    probed(stored.file_id, data, kind))))
+    async def cleaned(data: bytes) -> Picture:
+        try:
+            return await asyncio.to_thread(attachment, data, keep_private=keep_private)
+        except Unusable as unusable:
+            refused(422, str(unusable))
 
-            return await with_stored(kind, data, await media_storage().store(data, content_type()))
-        return await with_data(kind, within_limit(await file.read(), kind))
+    async def picture(data: bytes) -> MediaAttachment:
+        async def kept(chosen: Picture) -> MediaAttachment:
+            stored = await media_storage().store(chosen.data, chosen.content_type)
+            return await announced(stored,
+                                   MediaKind.image,
+                                   ImageMeta(width=chosen.width, height=chosen.height),
+                                   media_storage().url_for(stored.file_id))
 
-    return await publish_and_return(kind=accepted())
+        return await kept(await cleaned(data))
+
+    async def recording(data: bytes, kind: MediaKind) -> MediaAttachment:
+        stored = await media_storage().store(data, content_type())
+        return await announced(stored, kind, *(await probed(stored.file_id, data, kind)))
+
+    async def taken(kind: MediaKind) -> MediaAttachment:
+        data = within_limit(await file.read(), kind)
+        return await (picture(data) if kind is MediaKind.image else recording(data, kind))
+
+    return await taken(accepted())
 

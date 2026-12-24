@@ -623,6 +623,14 @@ body:has(.conversations-layout) .compose-open { display: none; }
   cursor: pointer;
 }
 
+.compose-private:not([hidden]) {
+  display: flex;
+  align-items: baseline;
+  gap: .4rem;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
 .compose-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .compose-tool {
   display: inline-flex;

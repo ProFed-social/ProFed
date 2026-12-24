@@ -21,6 +21,11 @@ def init(config: dict) -> None:
 @router.post("/media")
 async def upload_media(claims: Annotated[dict, Depends(current_user)],
                        file: UploadFile = File(...),
-                       description: Optional[str] = Form(default=None)):
-    return await process_upload(claimed_username(claims), file, description, **recorded_person(claims))
+                       description: Optional[str] = Form(default=None),
+                       profed_keep_private: bool = Form(default=False)):
+    return await process_upload(claimed_username(claims),
+                                file,
+                                description,
+                                **recorded_person(claims),
+                                keep_private=profed_keep_private)
 

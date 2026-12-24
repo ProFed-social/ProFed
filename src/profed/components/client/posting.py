@@ -17,6 +17,7 @@ REASONS = {"file_too_large": "That file is too large.",
            "unsupported_media_type": "That file type is not supported.",
            "too many attachments": "That is more attachments than a post can carry.",
            "unknown attachment": "An attachment did not reach the server. Please try again.",
+           "invalid_image": "That picture cannot be read.",
            "attachment_not_ready": "An attachment is not ready yet. Please try again.",
            "status too long": "That post is too long."}
 
@@ -42,7 +43,7 @@ async def media_ids(request: Request, token: str) -> list[str]:
     async def uploaded(item, description):
         response = await api_client().post("/api/v1/media",
                                            files={"file": (item.filename, await item.read(), item.content_type)},
-                                           data={"description": description},
+                                           data={"description": description, **private_entry(form)},
                                            token=token)
         if response.status_code != 200:
             logger.warning("uploading an attachment failed: %s %s", response.status_code, response.text)
@@ -56,6 +57,10 @@ async def media_ids(request: Request, token: str) -> list[str]:
     chosen = [item for item in form.getlist("media") if isinstance(item, UploadFile) and item.filename]
 
     return list(await asyncio.gather(*(uploaded(item, description_of(index)) for index, item in enumerate(chosen))))
+
+
+def private_entry(form) -> dict:
+    return {"profed_keep_private": "true"} if form.get("profed_keep_private") else {}
 
 
 def language_entry(language: str) -> dict:

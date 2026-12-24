@@ -11,6 +11,8 @@ from profed.models import AudioMeta, DocumentMeta, VideoMeta
 from profed.components.api.c2s.shared.media import upload
 from profed.components.api.c2s.shared.media.upload import process_upload
 
+from _fakes.pictures import encoded, halves, needs_exiftool, personal, tag, tagged
+
 
 VIDEO_META = VideoMeta(width=1920, height=1080, duration=12.5)
 AUDIO_META = AudioMeta(duration=2.5)
@@ -264,4 +266,59 @@ async def test_an_upload_for_oneself_records_nobody_else(uploading):
     await process_upload("alice", _file(), None)
 
     assert "person" not in uploading.topic("media").published[0]["payload"]
+
+
+def stored_picture(storage) -> tuple[bytes, str]:
+    [(data, content_type)] = storage._files.values()
+    return data, content_type
+
+
+@needs_exiftool()
+@pytest.mark.parametrize("wishes, kept", [({}, False),
+                                          ({"keep_private": False}, False),
+                                          ({"keep_private": True}, True)])
+async def test_the_position_is_stored_only_on_request(uploading, fake_media_storage, wishes, kept):
+    await process_upload("alice",
+                         _file(tagged(encoded(halves()), *personal()), "image/jpeg", "lake.jpg"),
+                         None,
+                         **wishes)
+
+    data, _ = stored_picture(fake_media_storage)
+    assert (tag(data, "GPSLatitude") != "", tag(data, "LensSerialNumber") != "") == (kept, kept)
+    assert tag(data, "Copyright") == "CC BY Ann"
+
+
+@needs_exiftool()
+async def test_the_event_and_the_answer_describe_what_was_stored(uploading, fake_media_storage):
+    turned = tagged(encoded(halves()), "-n", "-Orientation=6", *personal())
+    answer = await process_upload("alice", _file(turned, "image/jpeg", "tower.jpg"), None)
+
+    payload = uploading.topic("media").published[0]["payload"]
+    assert (payload["metadata"]["width"], payload["metadata"]["height"]) == (300, 600)
+    assert answer.model_dump(exclude_none=True)["meta"]["original"] == {"width": 300, "height": 600}
+    assert payload["size"] == len(stored_picture(fake_media_storage)[0]) != len(turned)
+
+
+async def test_a_picture_is_announced_as_what_it_is(uploading, fake_media_storage):
+    answer = await process_upload("alice", _file(encoded(halves(), "WEBP"), "image/png", "chart.png"), None)
+
+    assert uploading.topic("media").published[0]["payload"]["content_type"] == "image/webp"
+    assert (answer.mime_type, stored_picture(fake_media_storage)[1]) == ("image/webp", "image/webp")
+
+
+@pytest.mark.parametrize("data, reason", [(b"no picture", "unsupported_media_type"),
+                                          (encoded(halves(), "PNG")[:-200], "invalid_image")])
+async def test_what_is_no_picture_is_refused_before_anything_is_stored(uploading, fake_media_storage, data, reason):
+    with pytest.raises(HTTPException) as refused:
+        await process_upload("alice", _file(data), None)
+
+    assert (refused.value.status_code, refused.value.detail) == (422, reason)
+    assert (fake_media_storage._files, uploading.topic("media").published) == ({}, [])
+
+
+async def test_a_recording_is_stored_as_it_came(uploading, fake_media_storage):
+    with _measured(VIDEO_META):
+        await process_upload("alice", _file(b"film", "video/mp4", "film.mp4"), None)
+
+    assert stored_picture(fake_media_storage) == (b"film", "video/mp4")
 

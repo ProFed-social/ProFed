@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageSequence
 
 
 def needs_exiftool():
@@ -66,4 +66,14 @@ def personal() -> tuple[str, ...]:
             "-ExifIFD:SerialNumber=4711",
             "-XMP-aux:SerialNumber=4711",
             "-LensSerialNumber=0815")
+
+
+def phone_picture(*arguments: str) -> bytes:
+    return tagged(encoded(halves(), "MPO", save_all=True, append_images=[Image.new("RGB", (300, 150), "green")]),
+                  *arguments)
+
+
+def frames(data: bytes) -> list[tuple[bytes, int | None]]:
+    return [(frame.convert("RGBA").tobytes(), frame.info.get("duration"))
+            for frame in ImageSequence.Iterator(opened(data))]
 

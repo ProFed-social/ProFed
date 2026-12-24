@@ -4,6 +4,8 @@
 from functools import cache
 import re
 
+import pytest
+
 from profed.components.client.templating import build_environment, standard_templates
 
 
@@ -61,6 +63,18 @@ def test_several_attachments_can_be_chosen_at_once():
 
     assert "multiple" in picker
     assert 'name="media"' in picker
+
+
+@pytest.mark.parametrize("page", ["editor", "chat"])
+def test_private_metadata_can_be_kept_but_nobody_is_asked_without_a_picture(page):
+    choice = re.search(r'<label class="compose-private"([^>]*)>(.*?)</label>',
+                       {"editor": _editor, "chat": _chat}[page](),
+                       re.DOTALL)
+
+    assert choice is not None
+    assert re.search(r"\bhidden$", choice[1])
+    assert 'name="profed_keep_private" value="true"' in choice[2]
+    assert "checked" not in choice[2]
 
 
 def test_the_file_dialog_offers_every_kind_we_accept():

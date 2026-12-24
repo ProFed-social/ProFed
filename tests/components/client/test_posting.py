@@ -11,7 +11,9 @@ def refused():
     return [{"type": "missing", "loc": ["body", "file"], "msg": "Field required"}]
 
 
-@pytest.mark.parametrize("response, shown", [(httpx.Response(422, json={"detail": "file_too_large"}),
+@pytest.mark.parametrize("response, shown", [(httpx.Response(422, json={"detail": "invalid_image"}),
+                                              "That picture cannot be read."),
+                                             (httpx.Response(422, json={"detail": "file_too_large"}),
                                               "That file is too large."),
                                              (httpx.Response(422, json={"detail": "something_new"}),
                                               "Sending failed. Please try again."),

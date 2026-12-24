@@ -10,6 +10,8 @@ from PIL import Image
 
 from profed.core.media_storage import variants
 
+from _fakes.pictures import encoded, halves, looks, needs_exiftool, opened, tag, tagged
+
 
 def _jpeg(width: int, height: int, mode: str = "RGB", color="red") -> bytes:
     img = Image.new(mode, (width, height), color=color)
@@ -209,4 +211,19 @@ async def test_box_image_transcodes_when_pillow_cannot_decode(fake_bus, fake_med
 
     assert seen == [broken]
     assert Image.open(io.BytesIO(fake_media_storage._files[f"{stored.file_id}_icon"][0])).size == (100, 100)
+
+
+@needs_exiftool()
+@pytest.mark.parametrize("make, wanted, size", [(variants.scale_image, {"width": 150}, (150, 300)),
+                                                (variants.scale_image, {"height": 150}, (75, 150)),
+                                                (variants.box_image, {"edge": 300}, (300, 300))])
+async def test_a_turned_picture_is_scaled_upright(fake_bus, fake_media_storage, make, wanted, size):
+    turned = tagged(encoded(halves()), "-n", "-Orientation=6", "-Artist=Ann")
+    stored = await fake_media_storage.store(turned, "image/jpeg")
+
+    await make(stored.file_id, "made", **wanted)
+
+    data = await fake_media_storage.retrieve(f"{stored.file_id}_made")
+    assert (opened(data).size, tag(data, "Orientation"), tag(data, "Artist")) == (size, "", "Ann")
+    assert [looks(data, (size[0] // 2, y)) for y in (5, size[1] - 5)] == ["red", "blue"]
 

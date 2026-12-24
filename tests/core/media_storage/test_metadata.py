@@ -9,7 +9,7 @@ from PIL import Image
 
 from profed.core.media_storage import metadata, variants
 
-from _fakes.pictures import encoded, halves, needs_exiftool, opened, personal, tag, tagged
+from _fakes.pictures import encoded, halves, needs_exiftool, opened, personal, phone_picture, tag, tagged
 
 
 def formats():
@@ -90,6 +90,24 @@ def test_the_private_part_is_taken_out(image_format):
 @pytest.mark.parametrize("image_format", formats())
 def test_a_picture_without_metadata_stays_as_it_is(image_format):
     assert metadata.without_private(encoded(halves(), image_format)) == encoded(halves(), image_format)
+
+
+@needs_exiftool()
+def test_the_second_picture_of_a_phone_goes_and_the_first_one_stays_as_it_is():
+    source = phone_picture(*personal())
+    cleaned = metadata.without_private(source)
+
+    assert cleaned is not None
+    assert (opened(source).format, opened(cleaned).format) == ("MPO", "JPEG")
+    assert opened(cleaned).tobytes() == opened(source).tobytes()
+    assert tag(cleaned, "Copyright") == "CC BY Ann"
+
+
+@needs_exiftool()
+def test_a_video_behind_the_picture_goes():
+    cleaned = metadata.without_private(encoded(halves()) + b"\x00\x00\x00\x18ftypmp42 filmed in Bern")
+
+    assert cleaned == encoded(halves())
 
 
 @pytest.mark.parametrize("failure", failures())

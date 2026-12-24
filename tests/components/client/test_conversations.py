@@ -572,6 +572,18 @@ async def test_a_chat_message_can_carry_an_image_with_its_alt_text(monkeypatch):
     assert posted[1]["json"]["media_ids"] == ["m1"]
 
 
+async def test_a_chat_message_passes_on_the_wish_to_keep_private_metadata(monkeypatch):
+    _login(monkeypatch)
+    posted = _sending(monkeypatch, uploads=["m1"])
+
+    await _post_multipart(_app(monkeypatch),
+                          "/conversations/42/reply",
+                          {"status": "schau mal", "profed_keep_private": "true"},
+                          {"media": ("a.png", b"a", "image/png")})
+
+    assert posted[0]["data"] == {"description": "", "profed_keep_private": "true"}
+
+
 async def test_a_chat_message_stays_direct_whatever_else_is_set(monkeypatch):
     _login(monkeypatch)
     posted = _sending(monkeypatch)

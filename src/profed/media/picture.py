@@ -4,7 +4,7 @@
 import io
 from typing import NamedTuple, NoReturn, Optional
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageSequence
 
 from profed.core.media_storage.metadata import transferred, without_private
 from profed.core.media_storage.variants import baseline_jpeg
@@ -30,6 +30,10 @@ class Unusable(ValueError):
 
 def content_types() -> dict[str, str]:
     return {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+
+
+def attached_types() -> dict[str, str]:
+    return {**content_types(), "GIF": "image/gif", "MPO": "image/jpeg"}
 
 
 def drawn_formats() -> dict[str, str]:
@@ -66,7 +70,7 @@ def decoded(data: bytes) -> tuple[Image.Image, bool]:
         return transcoded(), False
 
 
-def region(size: tuple[int, int], ratio: int, crop: Optional[Crop], centered: bool) -> tuple[int, int, int, int]:
+def region(size: tuple[int, int], ratio: int, crop: Optional[Crop], *, centered: bool) -> tuple[int, int, int, int]:
     def middle(width: int, height: int) -> tuple[int, int, int, int]:
         return ((size[0] - width) // 2,
                 (size[1] - height) // 2,
@@ -112,6 +116,45 @@ def drawn(image: Image.Image, box: tuple[int, int, int, int], drawn_format: str)
     return saved(bare(colored(image.crop(box))))
 
 
+def drawn_moving(data: bytes, image_format: str) -> bytes:
+    def opened() -> Image.Image:
+        return Image.open(io.BytesIO(data))
+
+    def shown_for(frame: Image.Image) -> float:
+        frame.load()
+        return frame.info.get("duration", 0)
+
+    def pace() -> dict:
+        return {"duration": [shown_for(frame) for frame in ImageSequence.Iterator(opened())],
+                **{key: value for key, value in opened().info.items() if key == "loop"}}
+
+    def saved(buffer: io.BytesIO) -> bytes:
+        opened().save(buffer, format=image_format, save_all=True, quality=95, comment=b"", **pace())
+        return buffer.getvalue()
+
+    return saved(io.BytesIO())
+
+
+def attachment(data: bytes, *, keep_private: bool = False) -> Picture:
+    def finished(image: Image.Image, upright: Image.Image, image_format: str) -> Picture:
+        def moving() -> bool:
+            return image_format == "GIF" or (image_format != "MPO" and getattr(image, "is_animated", False))
+
+        def redrawn() -> bytes:
+            return (drawn_moving(data, image_format)
+                    if moving() else
+                    drawn(upright, (0, 0, *upright.size), drawn_formats().get(image_format, image_format)))
+
+        return Picture(data if keep_private else without_private(data) or redrawn(),
+                       attached_types()[image_format],
+                       *upright.size)
+
+    def seen(image: Image.Image) -> Picture:
+        return finished(image, ImageOps.exif_transpose(image), image.format or "")
+
+    return seen(decoded(data)[0])
+
+
 def prepared(data: bytes,
              *,
              ratio: int,
@@ -139,7 +182,7 @@ def prepared(data: bytes,
                            box[2] - box[0],
                            box[3] - box[1])
 
-        return within(region(image.size, ratio, crop, centered))
+        return within(region(image.size, ratio, crop, centered=centered))
 
     def oriented(image: Image.Image, still: bool) -> Picture:
         def as_seen(upright: Image.Image) -> Picture:

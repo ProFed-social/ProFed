@@ -6,21 +6,29 @@
         function bind(form) {
             var held = {files: form.querySelector(".compose-files"),
                         previews: form.querySelector(".compose-previews"),
+                        privacy: form.querySelector(".compose-private"),
                         warning: form.querySelector(".compose-warning"),
                         warn: form.querySelector(".compose-warn"),
                         error: form.querySelector(".compose-error")};
             var chosen = new DataTransfer();
 
+            function flavourOf(file) {
+                var type = file.type || "";
+                return type.indexOf("image/") === 0 ? "image" :
+                       type.indexOf("video/") === 0 ? "video" :
+                       type.indexOf("audio/") === 0 ? "audio" :
+                       "file";
+            }
+
+            function offerPrivacy() {
+                held.privacy.hidden = !Array.prototype.some.call(chosen.files, function (file) {
+                    return flavourOf(file) === "image";
+                });
+                if ( held.privacy.hidden ) { held.privacy.querySelector("input").checked = false; }
+            }
+
             function render() {
                 function preview(file) {
-                    function flavourOf(file) {
-                        var type = file.type || "";
-                        return type.indexOf("image/") === 0 ? "image" :
-                               type.indexOf("video/") === 0 ? "video" :
-                               type.indexOf("audio/") === 0 ? "audio" :
-                               "file";
-                    }
-
                     function thumbnail(file, flavour) {
                         function revoking(element, event) {
                             element.src = URL.createObjectURL(file);
@@ -102,6 +110,7 @@
                 held.files.files = chosen.files;
                 held.previews.replaceChildren.apply(held.previews, figures);
                 held.previews.hidden = figures.length === 0;
+                offerPrivacy();
             }
 
             function take(picked) {

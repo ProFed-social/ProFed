@@ -6,7 +6,7 @@ import io
 import subprocess
 from typing import Awaitable, Callable, Optional
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from profed.core.media_storage import media_storage
 from profed.core.media_storage.metadata import transferred
@@ -37,14 +37,16 @@ async def scale_image(media_id: str,
                       on_complete: Optional[OnComplete] = None) -> tuple[int, int]:
     def scale_with_fallback(image_bytes, width, height):
         def scale_pillow(image_bytes, width, height):
-            img = Image.open(io.BytesIO(image_bytes))
-            if getattr(img, "is_animated", False):
+            opened = Image.open(io.BytesIO(image_bytes))
+            if getattr(opened, "is_animated", False):
                 raise ValueError("scale_image: cannot scale animated images")
+
+            fmt_in = opened.format
+            img = ImageOps.exif_transpose(opened)
 
             width = width or round(img.width * (float(height) / float(img.height)))
             height = height or round(img.height * (float(width) / float(img.width)))
 
-            fmt_in = img.format
             fmt_out = fmt_in if fmt_in in ("JPEG", "PNG", "WEBP") else "JPEG"
 
             img = img.convert("RGB" + ("A"
@@ -53,7 +55,7 @@ async def scale_image(media_id: str,
             buf = io.BytesIO()
             img.save(buf, format=fmt_out, **({"quality": 85} if fmt_out in ("JPEG", "WEBP") else {}))
 
-            return (transferred(image_bytes, buf.getvalue()),
+            return (transferred(image_bytes, buf.getvalue(), upright=True),
                     width,
                     height,
                     {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}[fmt_out])
@@ -85,10 +87,11 @@ async def box_image(media_id: str,
                     on_complete: Optional[OnComplete] = None) -> tuple[int, int]:
     def box_with_fallback(image_bytes, edge):
         def box_pillow(image_bytes, edge):
-            img = Image.open(io.BytesIO(image_bytes))
-            if getattr(img, "is_animated", False):
+            opened = Image.open(io.BytesIO(image_bytes))
+            if getattr(opened, "is_animated", False):
                 raise ValueError("box_image: cannot box animated images")
 
+            img = ImageOps.exif_transpose(opened)
             width = edge if img.width >= img.height else max(1, round(img.width * edge / img.height))
             height = edge if img.height >= img.width else max(1, round(img.height * edge / img.width))
 
@@ -99,7 +102,7 @@ async def box_image(media_id: str,
             buf = io.BytesIO()
             canvas.save(buf, format="JPEG", quality=85)
 
-            return transferred(image_bytes, buf.getvalue()), "image/jpeg"
+            return transferred(image_bytes, buf.getvalue(), upright=True), "image/jpeg"
 
         try:
             return box_pillow(image_bytes, edge)
