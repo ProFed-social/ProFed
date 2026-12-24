@@ -2,15 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import pytest
-from pydantic import ValidationError
 from profed.topics.incoming_activities_topic import (canonical_incoming,
                                                      publish_incoming,
                                                      validate_incoming_activities_event,
                                                      validate_incoming_activities_snapshot_item)
 
 
-PAYLOAD = {"username": "alice",
-           "activity": {"actor": "https://remote/bob"}}
+PAYLOAD = {"username": "alice", "activity": {"actor": "https://remote/bob"}}
 
 
 def test_valid_follow_event_returns_payload():
@@ -83,10 +81,12 @@ def test_emoji_react_is_a_known_verb():
 
 
 def test_the_canonical_form_splits_off_type_and_id():
-    assert canonical_incoming({"id": "https://example.com/follows/1",
-                               "type": "Follow",
-                               "actor": "https://example.com/actors/bob"}) == \
-           ("Follow", "https://example.com/follows/1", {"actor": "https://example.com/actors/bob"})
+    activity = {"actor": "https://example.com/actors/bob", "object": "https://example.com/actors/alice"}
+
+    assert canonical_incoming({"id": "https://example.com/follows/1", "type": "Follow", **activity}) == (
+        "Follow",
+        "https://example.com/follows/1",
+        activity)
 
 
 def test_the_canonical_form_is_sanitized():
@@ -97,7 +97,27 @@ def test_the_canonical_form_is_sanitized():
     assert "<script>" not in activity["object"]["content"]
 
 
-def test_a_malformed_actor_is_refused():
-    with pytest.raises(ValidationError):
-        canonical_incoming({"id": "https://example.com/follows/1", "type": "Follow", "actor": 42})
+def test_a_malformed_actor_is_left_out():
+    _, _, activity = canonical_incoming({"id": "https://example.com/follows/1",
+                                         "type": "Follow",
+                                         "actor": 42,
+                                         "object": "https://example.com/actors/alice"})
+
+    assert activity == {"object": "https://example.com/actors/alice"}
+
+
+@pytest.mark.parametrize("activity", [{"type": "Follow"},
+                                      {"type": "Follow", "object": 17},
+                                      {"type": "Announce", "object": {"type": "Note"}},
+                                      {"type": 17, "object": "https://example.com/actors/alice"},
+                                      {"id": 17, "type": "Follow", "object": "https://example.com/actors/alice"}])
+def test_an_activity_without_its_essentials_is_refused(activity):
+    with pytest.raises(ValueError):
+        canonical_incoming({"id": "https://example.com/follows/1", **activity})
+
+
+def test_a_verb_nobody_knows_may_come_without_an_object():
+    address = "https://example.com/1"
+
+    assert canonical_incoming({"id": address, "type": "Arrive"}) == ("Arrive", address, {})
 

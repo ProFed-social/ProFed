@@ -4,6 +4,8 @@
 from typing import Optional, Dict
 from profed.core.message_bus import message_bus
 from profed.models.activity_pub import IncomingActivity
+from profed.models.activity_pub.audience import id_of
+from profed.models.activity_pub.shapes import object_shape, shaped
 from profed.sanitize import sanitize_document
 from profed.topics.common import ActivityEvent, validate_payload, validate_verb
 
@@ -46,8 +48,16 @@ def validate_incoming_activities_snapshot_item(item) -> Optional[Dict]:
     return None
 
 
+def names_an_object(activity: dict) -> bool:
+    return "object" in activity and (activity["type"] != "Announce" or id_of(activity["object"]) is not None)
+
+
 def canonical_incoming(activity: dict) -> tuple[str, str, dict]:
-    canonical = IncomingActivity.model_validate(activity).model_dump(by_alias=True, exclude_none=True)
+    canonical = IncomingActivity.model_validate(shaped(activity, object_shape())).model_dump(by_alias=True,
+                                                                                             exclude_none=True)
+    if canonical["type"] in known_verbs() and not names_an_object(canonical):
+        raise ValueError(f"{canonical['type']} without an object")
+
     return (canonical["type"],
             canonical["id"],
             sanitize_document({key: value for key, value in canonical.items() if key not in ("type", "id")}))

@@ -125,3 +125,10 @@ async def test_request_without_token_sends_no_authorization():
 
     assert response.json()["authorization"] is None
 
+
+def test_a_query_does_not_send_a_request_out_of_the_house():
+    client = ApiClient(_local_app(), "https://example.test", "", False)
+
+    assert client._is_local("GET", "/api/v1/ping?levels=3&after=x")
+    assert not client._is_local("GET", "/nope?x=/items/42")
+

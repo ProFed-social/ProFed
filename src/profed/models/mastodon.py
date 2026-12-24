@@ -8,6 +8,7 @@ from typing import Any
 
 from .media_object import MediaKind
 from .activity_pub.attribution import credited
+from .activity_pub.shapes import listed
 from .activity_pub.vocabulary import public_collection
 from .organization_facts import OrganizationFacts, facts_of
 from .resume import Resume
@@ -107,9 +108,9 @@ def _mention_object(acct: str, url: str) -> dict:
     return {"id": account_id_of(url, acct), "username": acct.split("@")[0], "url": url, "acct": acct}
 
 
-def mentions_from_tag(tag: list) -> list[dict]:
+def mentions_from_tag(tag: list | dict) -> list[dict]:
     return [_mention_object(entry["name"].lstrip("@"), entry.get("href", ""))
-            for entry in tag
+            for entry in listed(tag)
             if isinstance(entry, dict) and entry.get("type") == "Mention" and entry.get("name")]
 
 
@@ -119,19 +120,18 @@ def placeholder_account(actor_url: str) -> Account:
     return Account(id="0", username=username, acct=acct, display_name=username, url=actor_url)
 
 
-def tags_from_tag(tag: list) -> list[dict]:
+def tags_from_tag(tag: list | dict) -> list[dict]:
     return [{"name": entry["name"].lstrip("#"), "url": entry.get("href", "")}
-            for entry in tag
+            for entry in listed(tag)
             if isinstance(entry, dict) and entry.get("type") == "Hashtag" and entry.get("name")]
 
 
 def property_value_fields(attachment) -> list[dict]:
     return [{"name": item["name"], "value": item["value"], "verified_at": None}
-            for item in (attachment or [])
+            for item in listed(attachment)
             if (isinstance(item, dict) and
                 item.get("type") == "PropertyValue" and
-                item.get("name") and
-                item.get("value"))]
+                all(isinstance(item.get(key), str) and item[key] for key in ("name", "value")))]
 
 
 def _href(value) -> str | None:
@@ -165,7 +165,7 @@ def _visibility(obj: dict, activity: dict, mentions: list[dict]) -> str:
             "private")
 
 
-def media_attachments_from_attachment(attachment: list) -> list[dict]:
+def media_attachments_from_attachment(attachment: list | dict) -> list[dict]:
     def attachment_url(entry: dict) -> str | None:
         return _href(entry.get("url"))
 
@@ -176,7 +176,7 @@ def media_attachments_from_attachment(attachment: list) -> list[dict]:
                         if isinstance(value, str) else
                         value.get("url") or value.get("href")
                         if isinstance(value, dict) else
-                        next((shown(item) for item in value if shown(item)), None)
+                        next(filter(None, map(shown, value)), None)
                         if isinstance(value, list) else
                         None)
 
@@ -203,7 +203,7 @@ def media_attachments_from_attachment(attachment: list) -> list[dict]:
                            width=item.get("width"),
                            height=item.get("height"))
 
-    return [entry_of(item) for item in attachment if isinstance(item, dict) and attachment_url(item)]
+    return [entry_of(item) for item in listed(attachment) if isinstance(item, dict) and attachment_url(item)]
 
 
 def preview_card(card: dict) -> dict:

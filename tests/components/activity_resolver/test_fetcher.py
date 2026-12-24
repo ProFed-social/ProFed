@@ -367,9 +367,10 @@ async def test_run_resolves_a_reference_backfeeds_then_exits(fake_bus, monkeypat
         async def get(self, object_id):
             return self.rows.pop(0) if len(self.rows) > 1 else self.rows[-1]
 
+    found = {"id": "https://r/1", "attributedTo": "https://r/users/bob"}
     storage_module._instance = FakeStorage(None, succeeded)
     monkeypatch.setattr(fetcher, "_sleep", AsyncMock())
-    monkeypatch.setattr(fetcher, "_fetch", AsyncMock(return_value=("succeeded", {"id": "https://r/1"}, None)))
+    monkeypatch.setattr(fetcher, "_fetch", AsyncMock(return_value=("succeeded", found, None)))
     fetcher._queues["https://r/1"] = asyncio.Queue()
     fetcher._queues["https://r/1"].put_nowait(fetcher.Reference("https://r/boost/1", OLD, "2026-03-01T00:00:00Z", None))
 
@@ -555,7 +556,7 @@ async def test_the_crawl_signs_its_requests_like_the_object_fetch():
 @pytest.mark.asyncio
 async def test_a_resolved_object_is_crawled_after_it_was_handed_on():
     order = []
-    obj = {"id": NOTE, "replies": REPLIES}
+    obj = {"id": NOTE, "attributedTo": NOTE, "replies": REPLIES}
     reference = fetcher.Reference(referrer=None, sought=None, inherited=None, sign=None)
 
     async def backfeed(resolved, version):
@@ -588,4 +589,33 @@ async def test_an_object_that_did_not_resolve_is_not_crawled():
         await _resolve(NOTE, fetcher.Reference(referrer=None, sought=None, inherited=None, sign=None), 1, 0, NOW)
 
     assert crawled == []
+
+
+@pytest.mark.parametrize("body", [["https://r/1"], "nonsense", 17])
+async def test_an_answer_that_is_no_object_is_a_failure(body):
+    with _responds(200, True, body):
+        assert (await _fetch("https://r/1"))[0] == "failed"
+
+
+async def test_only_what_has_the_expected_form_is_kept():
+    body = {"id": "https://r/1", "type": ["Note"], "attributedTo": "https://r/users/bob", "content": 17, "tag": {}}
+
+    with _responds(200, True, body):
+        _, found, _ = await _fetch("https://r/1")
+
+    assert found == {"id": "https://r/1", "type": "Note", "attributedTo": "https://r/users/bob", "tag": [{}]}
+
+
+async def test_an_object_without_an_author_is_not_handed_on():
+    reference = fetcher.Reference(referrer=None, sought=None, inherited=None, sign=None)
+    handed_on = AsyncMock()
+
+    with (patch.object(fetcher, "_claim", AsyncMock(return_value=True)),
+          patch.object(fetcher, "_fetch", AsyncMock(return_value=("succeeded", {"id": NOTE}, None))),
+          patch.object(fetcher, "_emit", AsyncMock()),
+          patch.object(fetcher, "_backfeed", handed_on),
+          patch.object(fetcher, "_crawl", handed_on)):
+        await _resolve(NOTE, reference, 1, 0, NOW)
+
+    handed_on.assert_not_awaited()
 

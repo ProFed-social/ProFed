@@ -17,7 +17,10 @@ def attributed_ids(value: Any) -> list[str]:
 
 
 def origin(url: str) -> tuple[str, str]:
-    return urlsplit(url).scheme.lower(), urlsplit(url).netloc.lower()
+    try:
+        return urlsplit(url).scheme.lower(), urlsplit(url).netloc.lower()
+    except ValueError:
+        return "", url
 
 
 def credited(actor: str, value: Any) -> list[str]:

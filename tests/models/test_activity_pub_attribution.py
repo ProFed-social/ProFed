@@ -3,7 +3,7 @@
 
 import pytest
 
-from profed.models.activity_pub.attribution import attributed_ids, credited
+from profed.models.activity_pub.attribution import attributed_ids, credited, origin
 
 
 def organization():
@@ -61,4 +61,9 @@ def test_the_actor_and_repeated_members_are_credited_once_at_most():
 
 def test_without_an_actor_no_one_is_credited():
     assert credited("", ["", member()]) == []
+
+
+def test_an_address_that_cannot_be_taken_apart_has_an_origin_of_its_own():
+    assert origin("http://[::1") == ("", "http://[::1")
+    assert origin("http://[::1") != origin("http://[::2")
 

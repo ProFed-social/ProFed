@@ -337,3 +337,75 @@ def test_a_component_batches_the_writes_of_its_rebuild(component):
 def test_the_components_that_rebuild_are_known():
     assert len(_rebuilding()) == 15
 
+
+def picky() -> tuple:
+    calls = []
+
+    def accepted(arguments):
+        if "bad" in arguments:
+            raise ValueError("bad")
+
+    async def execute(sql, *arguments):
+        await asyncio.sleep(0)
+        accepted(arguments)
+        calls.append(arguments)
+
+    async def executemany(sql, rows):
+        for arguments in rows:
+            accepted(arguments)
+        calls.extend(rows)
+
+    conn = MagicMock(execute=execute, executemany=executemany, fetch=AsyncMock(return_value=[]))
+    connected = MagicMock(__aenter__=AsyncMock(return_value=conn), __aexit__=AsyncMock(return_value=False))
+    return BaseStorage(MagicMock(acquire=MagicMock(return_value=connected))), calls
+
+
+@pytest.mark.parametrize("bad", [(1,), (2,), (3,), (1, 3), (1, 2, 3)])
+async def test_a_batch_leaves_out_only_the_rows_that_cannot_be_stored(caplog, bad):
+    store, calls = picky()
+
+    async with store.batched():
+        for number in (1, 2, 3):
+            await store.execute(INSERT, number, "bad" if number in bad else "good")
+
+    assert calls == [(number, "good") for number in (1, 2, 3) if number not in bad]
+    assert len([record for record in caplog.records if "cannot be stored" in record.getMessage()]) == len(bad)
+
+
+async def test_a_read_within_a_batch_does_not_stumble_over_an_earlier_row(caplog):
+    store, _ = picky()
+
+    async with store.batched():
+        await store.execute(INSERT, "bad")
+        assert await store.fetch_all("SELECT 1") == []
+
+    assert "cannot be stored" in caplog.text
+
+
+async def test_outside_a_batch_the_writer_is_told():
+    store, calls = picky()
+
+    with pytest.raises(ValueError):
+        await store.execute(INSERT, "bad")
+    await store.execute(INSERT, "good")
+
+    assert calls == [("good",)]
+
+
+async def test_only_the_writers_of_the_bad_rows_are_told():
+    store, calls = picky()
+
+    results = await asyncio.gather(*(store.execute(INSERT, *row) for row in (("a",), ("bad", 1), ("b",), ("bad", 2))),
+                                   return_exceptions=True)
+
+    assert [type(result).__name__ for result in results] == ["NoneType", "ValueError", "NoneType", "ValueError"]
+    assert sorted(calls) == [("a",), ("b",)]
+
+
+async def test_a_lost_connection_is_not_taken_for_a_bad_row():
+    store = BaseStorage(MagicMock(acquire=MagicMock(side_effect=OSError())))
+
+    with pytest.raises(OSError):
+        async with store.batched():
+            await store.execute(INSERT, 1)
+

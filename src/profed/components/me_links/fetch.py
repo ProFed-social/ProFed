@@ -1,12 +1,14 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
 import hashlib
 import logging
 from dataclasses import dataclass
 from typing import Optional
 import mf2py
 from profed.http.client import HttpClient
+from profed.outline import outline, page_tags
 
 
 logger = logging.getLogger(__name__)
@@ -33,7 +35,7 @@ def conditional_headers(known: Optional[dict]) -> dict:
 
 def me_links_of(html: str, url: str) -> list:
     try:
-        return mf2py.parse(doc=html, url=url).get("rels", {}).get("me", [])
+        return mf2py.parse(doc=outline(html, page_tags()), url=url).get("rels", {}).get("me", [])
     except Exception as exc:
         logger.warning("could not parse %s: %r", url, exc)
         return []
@@ -69,12 +71,13 @@ def classify(response, url: str) -> Page:
 
 async def perform(url: str, known: Optional[dict] = None, sign=None, max_bytes=None) -> Page:
     try:
-        return classify(await HttpClient().get(url,
-                                               headers={"Accept": ACCEPT, **conditional_headers(known)},
-                                               sign=sign,
-                                               raise_for_status=False,
-                                               max_bytes=max_bytes),
-                        url)
+        return await asyncio.to_thread(classify,
+                                       await HttpClient().get(url,
+                                                              headers={"Accept": ACCEPT, **conditional_headers(known)},
+                                                              sign=sign,
+                                                              raise_for_status=False,
+                                                              max_bytes=max_bytes),
+                                       url)
     except Exception as exc:
         logger.warning("could not fetch %s: %r", url, exc)
         return Page("failed", [])

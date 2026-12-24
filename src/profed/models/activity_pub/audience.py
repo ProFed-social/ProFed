@@ -20,10 +20,14 @@ def audience_of(activity: dict) -> set[str]:
         inner = activity.get("object")
         return [activity] + ([inner] if isinstance(inner, dict) else [])
 
+    def named(value: Any) -> list:
+        return value if isinstance(value, list) else [value]
+
     return {url
             for part in parts()
             for key in ("to", "cc")
-            for url in (part.get(key) or [])}
+            for url in named(part.get(key))
+            if isinstance(url, str) and url}
 
 
 def visibility_of(activity: dict) -> str:

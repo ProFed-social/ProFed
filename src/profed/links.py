@@ -4,7 +4,7 @@
 import re
 from html import escape, unescape
 
-from bs4 import BeautifulSoup
+from profed.outline import parsed
 
 
 _PIECE = re.compile(r"<a\b[^>]*>.*?</a\s*>|<[^>]*>|[^<]+|<", re.IGNORECASE | re.DOTALL)
@@ -42,7 +42,7 @@ def linked_urls(markup) -> list[str]:
                 not _NOT_A_LINK & set(anchor.get("class") or []))
 
     return (list(dict.fromkeys(str(anchor["href"])
-                               for anchor in BeautifulSoup(markup, "html.parser").find_all("a")
+                               for anchor in parsed(markup, {"a"}).find_all("a")
                                if wanted(anchor)))
             if isinstance(markup, str) else
             [])
@@ -56,18 +56,18 @@ def attachments(obj) -> list:
 
 
 def link_urls(obj) -> list:
-    return list(dict.fromkeys(entry["href"]
-                              for entry in attachments(obj)
-                              if isinstance(entry, dict) and
-                                 entry.get("type") == "Link" and
-                                 isinstance(entry.get("href"), str)))
+    def linked(entry) -> bool:
+        return isinstance(entry, dict) and entry.get("type") == "Link" and isinstance(entry.get("href"), str)
+
+    return list(dict.fromkeys(entry["href"] for entry in attachments(obj) if linked(entry)))
 
 
 def with_link_attachments(activity):
     def added(obj, existing):
-        return [{"type": "Link", "href": url}
-                for url in linked_urls(obj.get("content"))
-                if url not in {entry.get("href") for entry in existing if isinstance(entry, dict)}]
+        def missing(known):
+            return [{"type": "Link", "href": url} for url in linked_urls(obj.get("content")) if url not in known]
+
+        return missing([entry.get("href") for entry in existing if isinstance(entry, dict)])
 
     def obj_and_links(obj, existing):
         return obj, existing, (added(obj, existing) if isinstance(obj, dict) else [])

@@ -17,7 +17,8 @@ from profed.models.mastodon import (Account,
                                     MediaAttachmentMetadata,
                                     iso_timestamp,
                                     placeholder_account,
-                                    preview_card)
+                                    preview_card,
+                                    property_value_fields)
 
 
 def test_account_minimal():
@@ -622,4 +623,34 @@ def test_a_mention_of_an_organization_points_at_its_account():
     assert mentions_from_tag([{"type": "Mention",
                                "href": "https://example.com/actors/4f2a_",
                                "name": "@amce_@example.com"}])[0]["id"] == amce_id()
+
+
+@pytest.mark.parametrize("innermost, shown", [("https://a.example/t.png", "https://a.example/t.png"), (17, None)])
+def test_a_deeply_nested_thumbnail_takes_no_time(innermost, shown):
+    icon = innermost
+    for _ in range(60):
+        icon = [icon]
+
+    [entry] = media_attachments_from_attachment([{"type": "Document", "url": "https://a.example/x", "icon": icon}])
+
+    assert entry["preview_url"] == shown
+
+
+def test_a_single_entry_counts_like_a_list_with_one():
+    [mention] = mentions_from_tag({"type": "Mention", "name": "@a@b.example"})
+    [tag] = tags_from_tag({"type": "Hashtag", "name": "#x"})
+    [picture] = media_attachments_from_attachment({"type": "Image", "url": "https://a.example/x"})
+    [field] = property_value_fields({"type": "PropertyValue", "name": "n", "value": "v"})
+
+    assert (mention["acct"], tag["name"], picture["url"], field["name"]) == ("a@b.example",
+                                                                             "x",
+                                                                             "https://a.example/x",
+                                                                             "n")
+
+
+@pytest.mark.parametrize("field", [{"name": 17, "value": "v"},
+                                   {"name": "n", "value": ["v"]},
+                                   {"name": "", "value": "v"}])
+def test_a_field_consists_of_texts(field):
+    assert property_value_fields([{"type": "PropertyValue", **field}]) == []
 

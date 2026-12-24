@@ -47,23 +47,23 @@ def test_an_actor_request_goes_to_the_url_itself():
 
 
 def test_a_successful_response_yields_its_document():
-    assert fetch.classify(_response(200, JRD)) == ("request_succeeded", JRD)
+    assert fetch.classify("jrd", _response(200, JRD)) == ("request_succeeded", JRD)
 
 
 def test_a_gone_response_is_a_tombstone():
-    assert fetch.classify(_response(410)) == ("request_tombstone", None)
+    assert fetch.classify("jrd", _response(410)) == ("request_tombstone", None)
 
 
 def test_a_missing_response_is_not_found():
-    assert fetch.classify(_response(404)) == ("request_not_found", None)
+    assert fetch.classify("jrd", _response(404)) == ("request_not_found", None)
 
 
 def test_a_server_error_is_a_failure():
-    assert fetch.classify(_response(500)) == ("request_failed", None)
+    assert fetch.classify("jrd", _response(500)) == ("request_failed", None)
 
 
 def test_a_rate_limit_is_a_failure():
-    assert fetch.classify(_response(429)) == ("request_failed", None)
+    assert fetch.classify("jrd", _response(429)) == ("request_failed", None)
 
 
 @pytest.mark.asyncio
@@ -127,4 +127,30 @@ async def test_a_body_over_the_limit_becomes_a_failure():
     patcher, _ = _client(error=ResponseTooLarge("too much"))
     with patcher:
         assert await fetch.perform("actor", "https://a.test/a", None, 4096) == ("request_failed", None)
+
+
+@pytest.mark.parametrize("payload", [["https://a.test/actors/alice"], "nonsense", 17])
+def test_an_answer_that_is_no_object_is_a_failure(payload):
+    assert fetch.classify("actor", _response(200, payload)) == ("request_failed", None)
+
+
+@pytest.mark.parametrize("kind, payload, document",
+                         [("actor",
+                           {"id": "https://a.test/actors/alice", "name": ["Alice"], "summary": 17, "type": ["Person"]},
+                           {"id": "https://a.test/actors/alice", "type": "Person"}),
+                          ("jrd",
+                           {"subject": 17, "links": {"rel": "self", "href": "https://a.test/actors/alice", "type": []}},
+                           {"links": [{"rel": "self", "href": "https://a.test/actors/alice"}]})])
+def test_only_what_has_the_expected_form_is_kept(kind, payload, document):
+    assert fetch.classify(kind, _response(200, payload)) == ("request_succeeded", document)
+
+
+async def test_a_document_nested_too_deeply_is_a_failure():
+    payload = {"id": "x"}
+    for _ in range(100):
+        payload = {"id": payload}
+    patched, _ = _client(_response(200, payload))
+
+    with patched:
+        assert await fetch.perform("actor", "https://a.test/actors/alice") == ("request_failed", None)
 

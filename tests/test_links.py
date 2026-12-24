@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import random
+import time
 
 from profed import links
 from profed.sanitize import as2_html_fields
@@ -152,8 +153,8 @@ def test_attachments_without_an_attachment_is_empty():
 
 def test_with_link_attachments_appends_to_a_single_entry_that_is_not_in_a_list():
     image = {"type": "Document", "url": "https://a.test/i.png"}
-    out = links.with_link_attachments({"object": {"content": 'see <a href="https://a.test/1">x</a>',
-                                                 "attachment": image}})
+    out = links.with_link_attachments({"object": {"content": "see <a href=\"https://a.test/1\">x</a>",
+                                                  "attachment": image}})
 
     assert out["object"]["attachment"] == [image, {"type": "Link", "href": "https://a.test/1"}]
 
@@ -189,4 +190,25 @@ def test_linkified_document_covers_a_language_map():
 def test_linkified_document_leaves_a_string_object_alone():
     assert links.linkified_document({"object": "https://a.test/1"}, as2_html_fields) == \
         {"object": "https://a.test/1"}
+
+
+def test_many_links_beside_many_attachments_take_no_time():
+    began = time.process_time()
+
+    content = "".join(f"<a href='https://a.example/{n}'>" for n in range(8000))
+    attachment = [{"type": "Link", "href": f"https://b.example/{n}"} for n in range(8000)]
+
+    found = links.with_link_attachments({"object": {"content": content, "attachment": attachment}})
+
+    assert len(found["object"]["attachment"]) == 16000
+    assert time.process_time() - began < 5
+
+
+def test_a_link_that_is_attached_already_is_not_added():
+    note = {"content": "<a href=\"https://a.example/1\">x</a><a href=\"https://a.example/2\">y</a>",
+            "attachment": {"type": "Link", "href": "https://a.example/1"}}
+
+    attached = links.with_link_attachments({"object": note})["object"]["attachment"]
+
+    assert [entry["href"] for entry in attached] == ["https://a.example/1", "https://a.example/2"]
 

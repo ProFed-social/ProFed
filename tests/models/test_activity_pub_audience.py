@@ -3,7 +3,7 @@
 
 import pytest
 
-from profed.models.activity_pub.audience import about_its_actor, recipients_of, visibility_of
+from profed.models.activity_pub.audience import about_its_actor, audience_of, recipients_of, visibility_of
 from profed.models.activity_pub.vocabulary import public_collection
 
 
@@ -83,10 +83,10 @@ def actor() -> str:
     return "https://a.test/users/17"
 
 
-@pytest.mark.parametrize("object", [actor(), {"id": actor(), "type": "Person"}])
-def test_an_activity_can_be_about_its_own_actor(object):
-    assert about_its_actor({"actor": actor(), "object": object})
-    assert about_its_actor({"actor": {"id": actor()}, "object": object})
+@pytest.mark.parametrize("subject", [actor(), {"id": actor(), "type": "Person"}])
+def test_an_activity_can_be_about_its_own_actor(subject):
+    assert about_its_actor({"actor": actor(), "object": subject})
+    assert about_its_actor({"actor": {"id": actor()}, "object": subject})
 
 
 @pytest.mark.parametrize("activity", [{"actor": actor(), "object": {"id": "https://a.test/notes/1"}},
@@ -96,4 +96,11 @@ def test_an_activity_can_be_about_its_own_actor(object):
                                       {}])
 def test_other_activities_are_not_about_their_actor(activity):
     assert not about_its_actor(activity)
+
+
+@pytest.mark.parametrize("to", ["https://www.w3.org/ns/activitystreams#Public",
+                                ["https://www.w3.org/ns/activitystreams#Public", None, 17, "", []]])
+def test_the_audience_may_be_a_single_address_and_holds_only_addresses(to):
+    assert audience_of({"to": to}) == {"https://www.w3.org/ns/activitystreams#Public"}
+    assert visibility_of({"actor": "https://a.example/a", "to": to}) == "public"
 

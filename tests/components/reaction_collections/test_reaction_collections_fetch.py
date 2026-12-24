@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import httpx
+import pytest
+
 from profed.components.reaction_collections import fetch
 
 
@@ -95,4 +97,14 @@ def test_an_answer_that_came_through_asks_for_no_pause():
 
 def test_an_entry_that_is_not_an_object_is_no_reaction():
     assert fetch.reactions_of(["https://r.example/users/bob", None, _like(1)], NOTE) == [_like(1)]
+
+
+@pytest.mark.parametrize("changes", [{"type": ["x", []]}, {"type": {}}, {"id": []}, {"actor": 17}, {"object": 17}])
+def test_a_reaction_of_another_form_is_passed_over(changes):
+    assert fetch.reactions_of([{"id": "https://a.test/likes/1",
+                                "type": "Like",
+                                "actor": "https://a.test/users/1",
+                                "object": "https://a.test/notes/1",
+                                **changes}],
+                              "https://a.test/notes/1") == []
 

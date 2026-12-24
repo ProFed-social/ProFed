@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from urllib.parse import SplitResult, parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
-from bs4 import BeautifulSoup
+from profed.outline import parsed
 from .config import cfg
 from .markup import attribute, host_of, number, under
 
@@ -54,7 +54,7 @@ def embedded(source: str | None, page_url: str) -> str | None:
 
 
 def source_of(html, page_url: str) -> str | None:
-    return (embedded(attribute(BeautifulSoup(html, "html.parser").find("iframe"), "src"), page_url)
+    return (embedded(attribute(parsed(html, {"iframe"}).find("iframe"), "src"), page_url)
             if isinstance(html, str) else
             None)
 

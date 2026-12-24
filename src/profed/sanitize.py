@@ -10,11 +10,31 @@ from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
-_TAGS = {
-    "p", "br", "span", "a", "abbr", "del", "pre", "blockquote", "code",
-    "b", "strong", "u", "sub", "sup", "i", "em", "small",
-    "h1", "h2", "h3", "h4", "h5", "ul", "ol", "li",
-}
+_TAGS = {"p",
+         "br",
+         "span",
+         "a",
+         "abbr",
+         "del",
+         "pre",
+         "blockquote",
+         "code",
+         "b",
+         "strong",
+         "u",
+         "sub",
+         "sup",
+         "i",
+         "em",
+         "small",
+         "h1",
+         "h2",
+         "h3",
+         "h4",
+         "h5",
+         "ul",
+         "ol",
+         "li"}
 _ATTRIBUTES = {
     "a": {"href", "class", "translate"},
     "span": {"class", "translate"},
@@ -23,13 +43,11 @@ _ATTRIBUTES = {
     "ol": {"start", "reversed"},
     "li": {"value"},
 }
-_URL_SCHEMES = {
-    "http", "https", "dat", "dweb", "ipfs", "ipns",
-    "ssb", "gopher", "xmpp", "magnet", "gemini",
-}
+_URL_SCHEMES = {"http", "https", "dat", "dweb", "ipfs", "ipns", "ssb", "gopher", "xmpp", "magnet", "gemini"}
 _LINK_REL = "nofollow noopener noreferrer"
 _ALLOWED_CLASS = re.compile(r"^(?:h|p|u|dt|e)-|^(?:mention|hashtag)$")
 _DANGEROUS_SCHEME = re.compile(r".*script.*|data|blob|file", re.IGNORECASE)
+
 
 def _filter_attribute(tag, attribute, value):
     if attribute == "class":
@@ -50,22 +68,29 @@ def sanitize_html(html):
 
 
 def _dangerous_scheme(text):
-    match = re.match(r"([a-zA-Z][a-zA-Z0-9+.-]*):",
-                     re.sub(r"^[\x00-\x20]+", "", re.sub(r"[\t\r\n]", "", text)))
+    match = re.match(r"([a-zA-Z][a-zA-Z0-9+.-]*):", re.sub(r"^[\x00-\x20]+", "", re.sub(r"[\t\r\n]", "", text)))
     if match is not None and _DANGEROUS_SCHEME.fullmatch(match.group(1)):
         logger.warning("dropped value with disallowed URL scheme %r", match.group(1))
         return True
     return False
 
 
+def deepest_escaping():
+    return 10
+
+
 def strip_tags(text):
     if not text:
         return text
-    previous = None
-    result = text
-    while result != previous:
-        previous = result
-        result = unescape(nh3.clean(result, tags=set(), clean_content_tags={"script", "style"}))
+
+    def once(remaining: str) -> str:
+        return unescape(nh3.clean(remaining, tags=set(), clean_content_tags={"script", "style"}))
+
+    def settled(remaining: str, passes: int) -> str:
+        cleaned = once(remaining)
+        return cleaned if cleaned == remaining else settled(cleaned, passes - 1) if passes > 0 else ""
+
+    result = settled(text, deepest_escaping())
     return "" if _dangerous_scheme(result) else result
 
 

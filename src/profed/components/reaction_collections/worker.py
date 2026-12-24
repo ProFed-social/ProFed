@@ -11,8 +11,9 @@ from profed.core.workers import KeyedWorkers, claim_spread
 from profed.federation import pages
 from profed.federation.refresh import due_at as refresh_due_at
 from profed.http.client import HttpClient
+from profed.http.documents import document_of
 from profed.http.retry import due_at as retry_due_at, exhausted, leased
-from profed.topics.incoming_activities_topic import publish_incoming
+from profed.topics.incoming_activities_topic import canonical_incoming, publish_incoming
 from profed.topics.reactions_resolution_topic import claim_id, resolution_id
 from . import fetch
 from .storage import storage
@@ -66,13 +67,18 @@ async def claimed(object_url: str, collection_url: str, cycle: int, attempt: int
 
 async def _document(url: str) -> tuple:
     response = await HttpClient().get(url, headers={"Accept": ACCEPT}, raise_for_status=False)
-    return (fetch.classify(response),
-            response.json() if response.is_success else {},
-            fetch.retry_hint(response))
+
+    try:
+        document = document_of(response) if response.is_success else {}
+        return fetch.classify(response), document if isinstance(document, dict) else {}, fetch.retry_hint(response)
+    except ValueError as error:
+        logger.warning("could not read the collection %s: %s", url, error)
+        return "failed", {}, None
 
 
 async def _hand_on(reaction: dict) -> None:
-    await publish_incoming(reaction["type"], reaction["id"], "", reaction, message_id_of(reaction["id"]))
+    event_type, reaction_id, canonical = canonical_incoming(reaction)
+    await publish_incoming(event_type, reaction_id, "", canonical, message_id_of(reaction_id))
 
 
 async def _read(object_url: str, collection_url: str) -> tuple:

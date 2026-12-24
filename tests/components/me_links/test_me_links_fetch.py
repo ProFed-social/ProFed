@@ -1,7 +1,10 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from unittest.mock import Mock
+import time
+from unittest.mock import AsyncMock, Mock
+
+from profed.components.me_links import fetch
 from profed.components.me_links.fetch import classify, conditional_headers, me_links_of, points_back
 
 
@@ -112,4 +115,29 @@ def test_a_known_date_becomes_if_modified_since():
     known = {"last_modified": "Sat, 30 Aug 2026 08:00:00 GMT"}
 
     assert conditional_headers(known) == {"If-Modified-Since": "Sat, 30 Aug 2026 08:00:00 GMT"}
+
+
+async def test_a_page_is_read_beside_the_event_loop(monkeypatch):
+    monkeypatch.setattr(fetch,
+                        "HttpClient",
+                        Mock(return_value=Mock(get=AsyncMock(return_value=_response(200, text=_page(PROFILE))))))
+    beside = AsyncMock(side_effect=lambda function, *arguments: function(*arguments))
+    monkeypatch.setattr(fetch.asyncio, "to_thread", beside)
+
+    page = await fetch.perform("https://a.test/")
+
+    assert (page.state, page.links) == ("read", [PROFILE])
+    beside.assert_awaited_once()
+
+
+def test_an_address_is_read_against_the_base_of_the_page():
+    assert me_links_of("<head><base href='https://b.test/x/'><link rel='me' href='y'></head>", "https://a.test/") == [
+        "https://b.test/x/y"]
+
+
+def test_a_page_full_of_open_tags_takes_no_time():
+    began = time.process_time()
+
+    assert me_links_of("<a " * 60_000, "https://a.test/") == []
+    assert time.process_time() - began < 3
 

@@ -144,3 +144,16 @@ async def test_an_unreadable_document_still_counts_as_read():
     assert result.state == "read"
     assert result.features == []
 
+
+@pytest.mark.parametrize("links", [17,
+                                   True,
+                                   {"rel": 17, "href": "https://a.test/x"},
+                                   [{"rel": [fetch.SCHEMAS[0]], "href": "https://a.test/x"}],
+                                   [{"rel": {}, "href": "https://a.test/x"}]])
+def test_links_of_another_form_yield_no_document(links):
+    assert fetch.document_url(links) is None
+
+
+def test_a_single_link_is_read():
+    assert fetch.document_url({"rel": fetch.SCHEMAS[0], "href": "https://a.test/x"}) == "https://a.test/x"
+

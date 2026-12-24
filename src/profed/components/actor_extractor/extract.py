@@ -6,6 +6,7 @@ from typing import Any, Optional
 from profed.models.activity_pub.attribution import attributed_ids
 from profed.models.activity_pub.audience import about_its_actor, id_of
 from profed.models.activity_pub.moving import moving
+from profed.models.activity_pub.shapes import listed
 from profed.models.activity_pub.vocabulary import public_collection
 
 
@@ -24,14 +25,14 @@ def changed_actors(activity: dict) -> tuple[str, ...]:
 
 
 def mentions_in(part: dict) -> list[dict]:
-    return [tag for tag in (part.get("tag") or []) if isinstance(tag, dict) and tag.get("type") == "Mention"]
+    return [tag for tag in listed(part.get("tag")) if isinstance(tag, dict) and tag.get("type") == "Mention"]
 
 
 def actor_urls(activity: dict) -> set[str]:
     def audience(part: dict) -> list[str]:
         return [url
                 for key in ("to", "cc")
-                for url in (part.get(key) or [])
+                for url in listed(part.get(key))
                 if isinstance(url, str) and url != public_collection() and not url.endswith("/followers")]
 
     def undone(obj: Any) -> Optional[str]:

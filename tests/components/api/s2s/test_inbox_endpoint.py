@@ -5,6 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from unittest.mock import AsyncMock
+from profed.components.api.s2s.inbox import router as router_module
 from profed.components.api.s2s.inbox.router import router as inbox_router
 
 
@@ -93,4 +94,32 @@ def test_the_instance_inbox_rejects_broken_json(client, fake_accept_inbox_activi
     response = client.post("/actor/inbox", content=b"{not json", headers={"content-type": "application/activity+json"})
 
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize("path", ["/actors/alice/inbox", "/actor/inbox"])
+@pytest.mark.parametrize("size, status", [(1024 * 1024, 202), (1024 * 1024 + 1, 413)])
+def test_an_activity_has_a_limited_size(client, fake_accept_inbox_activity, path, size, status):
+    body = b"{\"type\": \"Like\", \"x\": \"" + b"x" * (size - 25) + b"\"}"
+    assert len(body) == size
+
+    assert client.post(path, content=body).status_code == status
+
+
+def test_the_size_can_be_configured(client, fake_accept_inbox_activity, monkeypatch):
+    monkeypatch.setitem(router_module.cfg, "inbox_size_limit", 10)
+
+    assert client.post("/actors/alice/inbox", content=b"{\"a\": 1234}").status_code == 413
+
+
+@pytest.mark.parametrize("path", ["/actors/alice/inbox", "/actor/inbox"])
+@pytest.mark.parametrize("body", [b"[]", b"17", b"null", b"\"x\"", b"[" * 1000 + b"]" * 1000])
+def test_an_activity_is_an_object(client, fake_accept_inbox_activity, path, body):
+    assert client.post(path, content=body).status_code == 400
+    fake_accept_inbox_activity.assert_not_awaited()
+
+
+def test_what_cannot_be_stored_does_not_reach_the_inbox(client, fake_accept_inbox_activity):
+    client.post("/actors/alice/inbox", content=b"{\"content\": \"a\\u0000b\\ud800\", \"x\": NaN}")
+
+    assert fake_accept_inbox_activity.await_args_list[0].args[1] == {"content": "ab?", "x": None}
 

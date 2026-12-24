@@ -4,7 +4,7 @@
 import asyncio
 import pytest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from profed.components.reaction_collections import storage as storage_module
 from profed.components.reaction_collections import guard, worker
 from profed.topics.reactions_resolution_topic import claim_id, resolution_id
@@ -568,4 +568,34 @@ async def test_the_claim_waits_its_own_moment_before_it_is_written(fake_bus, sto
         assert await worker.claimed(NOTE, REACTIONS, 0, 0)
 
     assert seen == [0]
+
+
+@pytest.mark.parametrize("body, state, document", [({"totalItems": 1}, "succeeded", {"totalItems": 1}),
+                                                   (["x"], "succeeded", {}),
+                                                   ("x", "succeeded", {})])
+async def test_a_collection_is_an_object(body, state, document):
+    response = Mock(is_success=True, json=Mock(return_value=body))
+
+    with patch.object(worker, "HttpClient", Mock(return_value=Mock(get=AsyncMock(return_value=response)))):
+        assert await worker._document(REACTIONS) == (state, document, None)
+
+
+async def test_a_collection_nobody_can_read_is_a_failure():
+    response = Mock(is_success=True, json=Mock(side_effect=ValueError()))
+
+    with patch.object(worker, "HttpClient", Mock(return_value=Mock(get=AsyncMock(return_value=response)))):
+        assert await worker._document(REACTIONS) == ("failed", {}, None)
+
+
+async def test_a_reaction_is_handed_on_in_its_canonical_form(fake_bus):
+    await worker._hand_on({"id": "https://a.test/likes/1",
+                           "type": "Like",
+                           "actor": "https://a.test/users/1",
+                           "object": "https://a.test/notes/1",
+                           "content": 17})
+
+    [event] = fake_bus.topic("incoming_activities").published
+    assert (event["event_type"], event["object_id"]) == ("Like", "https://a.test/likes/1")
+    assert event["payload"] == {"username": "",
+                                "activity": {"actor": "https://a.test/users/1", "object": "https://a.test/notes/1"}}
 

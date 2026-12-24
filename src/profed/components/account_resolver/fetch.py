@@ -4,6 +4,8 @@
 import logging
 from urllib.parse import urlunparse, urlencode
 from profed.http.client import HttpClient
+from profed.http.documents import document_of
+from profed.models.activity_pub.shapes import actor_shape, shaped, webfinger_shape
 from profed.sanitize import sanitize_document, no_html_fields
 from .util import domain_of, host_of
 
@@ -30,8 +32,16 @@ def url_for(kind: str, name: str) -> str:
     return webfinger_url(name) if kind == "jrd" else name
 
 
-def classify(response) -> tuple:
-    return (("request_succeeded", sanitize_document(response.json(), html_fields=no_html_fields))
+def readable(kind: str, document) -> tuple:
+    return (("request_succeeded",
+             sanitize_document(shaped(document, actor_shape() if kind == "actor" else webfinger_shape()),
+                               html_fields=no_html_fields))
+            if isinstance(document, dict) else
+            ("request_failed", None))
+
+
+def classify(kind: str, response) -> tuple:
+    return (readable(kind, document_of(response))
             if response.is_success else
             ("request_tombstone", None)
             if response.status_code == 410 else
@@ -42,7 +52,8 @@ def classify(response) -> tuple:
 
 async def perform(kind: str, name: str, sign=None, max_bytes=None) -> tuple:
     try:
-        return classify(await HttpClient().get(url_for(kind, name),
+        return classify(kind,
+                        await HttpClient().get(url_for(kind, name),
                                                headers={"Accept": _ACCEPT[kind]},
                                                sign=sign,
                                                max_bytes=max_bytes,

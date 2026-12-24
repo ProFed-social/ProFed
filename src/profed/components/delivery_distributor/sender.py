@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 from typing import Optional
 
 from profed.http.client import HttpClient
+from profed.http.documents import document_of
 from profed.http.retry import due_at, exhausted, leased
 from profed.http.signatures import sign_request
 from profed.sanitize import sanitize_egress, sanitize_as_object
@@ -50,10 +51,10 @@ async def _fetch_inbox_url(actor_url: str) -> Optional[str]:
     if cached is not None and now < cached[1]:
         return cached[0]
     try:
-        data = (await HttpClient().get(actor_url,
-                                       headers={"Accept": "application/activity+json"},
-                                       sign=instance_key.signer(),
-                                       timeout=REQUEST_TIMEOUT)).json()
+        data = document_of(await HttpClient().get(actor_url,
+                                                  headers={"Accept": "application/activity+json"},
+                                                  sign=instance_key.signer(),
+                                                  timeout=REQUEST_TIMEOUT))
         inbox = data.get("inbox")
         if isinstance(inbox, str):
             mean = float(_config.get("inbox_cache_ttl", INBOX_CACHE_TTL_MEAN))

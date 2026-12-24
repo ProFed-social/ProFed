@@ -14,9 +14,11 @@ from profed.core.message_bus import message_bus
 from profed.core.workers import claim_spread
 from profed.federation import pages
 from profed.http.client import HttpClient
+from profed.http.documents import document_of
 from profed.http.retry import backoff
 from profed.identity import is_local_url
 from profed.models.activity_pub.attribution import attributed_ids
+from profed.models.activity_pub.shapes import object_shape, shaped
 from profed.topics.local_delivery_topic import publish_local_delivery
 from .storage import storage
 
@@ -105,7 +107,7 @@ async def _fetch(url, sign=None) -> tuple:
                                           max_bytes=_config["max_bytes"],
                                           raise_for_status=False)
 
-        return (_from_object(response.json(), url, _max_age(response))
+        return (_from_object(shaped(document_of(response), object_shape()), url, _max_age(response))
                 if response.is_success else
                 ("tombstone", None, None)
                 if response.status_code == 410 else
@@ -190,7 +192,7 @@ async def _document(url, sign):
                                           max_bytes=_config["max_bytes"],
                                           raise_for_status=False)
 
-        return response.json() if response.is_success else None
+        return document_of(response) if response.is_success else None
     except Exception:
         return None
 
@@ -261,7 +263,7 @@ async def _resolve(object_id, reference, attempt, not_found_count, now) -> None:
                                                                                   max_age)
         await _emit(state, object_id, reference.referrer, out_attempt, version, out_not_found_count, cache_end)
 
-        if state == "succeeded":
+        if state == "succeeded" and attributed_actor(obj) is not None:
             await _backfeed(obj, version)
             await _crawl(obj, reference.sign)
 

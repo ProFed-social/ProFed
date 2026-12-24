@@ -6,6 +6,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Optional
 from profed.http.client import HttpClient
+from profed.http.documents import document_of
+from profed.models.activity_pub.shapes import listed
 
 
 logger = logging.getLogger(__name__)
@@ -39,9 +41,9 @@ def conditional_headers(known: Optional[dict]) -> dict:
 
 
 def document_url(links) -> Optional[str]:
-    hrefs = {link.get("rel"): link.get("href")
-             for link in links or []
-             if isinstance(link, dict) and isinstance(link.get("href"), str)}
+    hrefs = {link["rel"]: link["href"]
+             for link in listed(links)
+             if isinstance(link, dict) and isinstance(link.get("rel"), str) and isinstance(link.get("href"), str)}
     return next((hrefs[schema] for schema in SCHEMAS if hrefs.get(schema)), None)
 
 
@@ -59,7 +61,7 @@ def software_of(document: dict) -> Optional[str]:
 
 def _body(response) -> dict:
     try:
-        document = response.json()
+        document = document_of(response)
     except Exception as exc:
         logger.warning("could not read a nodeinfo document: %r", exc)
         return {}
@@ -88,9 +90,7 @@ def classify(response) -> NodeInfo:
 
 async def _get(url: str, headers: Optional[dict] = None):
     try:
-        return await HttpClient().get(url,
-                                      headers={"Accept": ACCEPT, **(headers or {})},
-                                      raise_for_status=False)
+        return await HttpClient().get(url, headers={"Accept": ACCEPT, **(headers or {})}, raise_for_status=False)
     except Exception as exc:
         logger.warning("could not fetch %s: %r", url, exc)
         return None

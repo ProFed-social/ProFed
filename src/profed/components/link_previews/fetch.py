@@ -1,14 +1,15 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
 import hashlib
-import json
 import logging
 from dataclasses import dataclass
 from urllib.parse import urlsplit
-from bs4 import BeautifulSoup
 from profed.http.client import HttpClient
+from profed.http.documents import document_of
 from profed.identity import domain
+from profed.outline import page_tags, parsed
 from . import oembed, opengraph
 from .config import cfg
 from .markup import attribute, icon_of, text_of
@@ -62,7 +63,7 @@ def plain_card(soup, url: str) -> dict | None:
 
 def document(response) -> dict | None:
     try:
-        return json.loads(response.text)
+        return document_of(response)
     except ValueError:
         logger.warning("oembed answer from %s is not json", response.url)
         return None
@@ -119,7 +120,7 @@ async def page_card(response, url: str) -> dict | None:
     async def chosen(soup):
         return await announced(oembed.discovered_endpoint(soup, url), soup)
 
-    return await chosen(BeautifulSoup(response.text, "html.parser")) if is_markup(response) else None
+    return await chosen(await asyncio.to_thread(parsed, response.text, page_tags())) if is_markup(response) else None
 
 
 async def perform(url: str, known: dict | None = None) -> Fetched:

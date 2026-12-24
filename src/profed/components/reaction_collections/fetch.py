@@ -3,6 +3,7 @@
 
 from typing import Optional
 from profed.federation import pages
+from profed.models.activity_pub.shapes import object_shape, shaped
 from profed.topics.incoming_activities_topic import reaction_verbs
 from profed.topics.statuses_topic import inner_object_id
 
@@ -38,5 +39,7 @@ def is_reaction_of(item: dict, object_url: str) -> bool:
 
 
 def reactions_of(items: list, object_url: str) -> list:
-    return [item for item in items if isinstance(item, dict) and is_reaction_of(item, object_url)]
+    return [item
+            for item in (shaped(entry, object_shape()) for entry in items if isinstance(entry, dict))
+            if is_reaction_of(item, object_url)]
 

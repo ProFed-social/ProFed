@@ -28,7 +28,7 @@ class ApiClient:
         if self._routes is None:
             self._routes = list(self._app.routes)
 
-        scope = {"type": "http", "method": method, "path": path}
+        scope = {"type": "http", "method": method, "path": path.partition("?")[0]}
         return any(route.matches(scope)[0] == Match.FULL for route in self._routes)
 
     def _select(self, method, path):
@@ -36,11 +36,9 @@ class ApiClient:
                 if self._force_external or not self._is_local(method, path) else
                 self._local)
 
-
     async def request(self, method, path, token=None, **kwargs):
         if token is not None:
-            kwargs["headers"] = {**kwargs.get("headers", {}),
-                                 "Authorization": f"Bearer {token}"}
+            kwargs["headers"] = {**kwargs.get("headers", {}), "Authorization": f"Bearer {token}"}
         return await self._select(method, path).request(method, path, **kwargs)
 
     async def get(self, path, **kwargs):
@@ -80,3 +78,4 @@ def _reset_api_client():
     global _app, _instance
     _app = None
     _instance = None
+

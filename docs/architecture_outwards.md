@@ -26,6 +26,7 @@
    - 3.9 [Handing an Organization Over](#39-handing-an-organization-over)
    - 3.10 [Accounts That Move](#310-accounts-that-move)
    - 3.11 [Who May Say What](#311-who-may-say-what)
+   - 3.12 [Documents in an Unexpected Form](#312-documents-in-an-unexpected-form)
 4. [Discussion](#4-discussion)
 - [Appendix A: JSON-LD Examples](#appendix-a-json-ld-examples)
 - [Appendix B: Microformats2 Field Mapping](#appendix-b-microformats2-field-mapping)
@@ -285,6 +286,22 @@ An `Accept` counts only while the follow request it answers is open, so nobody c
 The key that signed a request belongs to an actor. ProFed finds the actor by the `keyId`: usually it is the actor URL with a fragment (`#main-key`), but it can also be an address of its own (`/main-key`, as GoToSocial does it). In that case it has to be the `id` of the `publicKey` in the actor document, and on the same origin as the actor.
 
 ProFed signs its own requests as well, also when it looks up the inbox for a delivery, because some servers answer signed requests only.
+
+### 3.12 Documents in an Unexpected Form
+
+Other servers send documents that ProFed does not expect, by mistake or on purpose. One such document must not stop the instance, neither at once nor at the next start, when all projections are built again from the topics. Three rules take care of this.
+
+**Documents are brought into form where they arrive.** This applies to the inbox and to everything ProFed fetches.
+
+- A delivery to an inbox may have at most 1 MiB (`inbox_size_limit` in the section `[api]`, in bytes). Larger ones are answered with 413.
+- A document may be nested at most 64 levels deep. Characters and numbers that PostgreSQL cannot store are taken out.
+- Fields that ProFed reads have a fixed form (`models/activity_pub/shapes.py`). Where JSON-LD allows a single value instead of a list, ProFed makes a list of it. A value that does not fit is left out, and the rest of the document still counts. Fields ProFed does not know are kept as they are.
+- An address may have at most 1000 bytes, and a list of recipients, tags or attachments at most 500 entries.
+- An activity that lacks its `id`, its `type` or its object is refused with 400.
+
+**An event that cannot be used is skipped.** If a projection fails because of the data in an event, it writes the error and the number of the event to the log and goes on with the next event. While the projections are rebuilt, the same applies to a single row. Nothing is lost: the event stays in the topic, and once the cause is fixed, the next start takes it into account. Trouble that is not about the data, such as a lost connection to the database, still stops the component.
+
+**Reading a document takes time in proportion to its size.** The tests feed the largest allowed documents to the code that reads them. Web pages, which can be larger, are first reduced to the few tags ProFed needs, and are read outside the event loop.
 
 ---
 

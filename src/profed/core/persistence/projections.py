@@ -6,6 +6,7 @@ import logging
 from typing import Optional, Dict, Callable, Awaitable, Coroutine, Tuple, Any
 from profed.core.message_bus import message_bus, TICK, CatchUp
 from profed.core.message_bus.source_key import source_key
+from .unusable import unusable_data
 
 
 logger = logging.getLogger(__name__)
@@ -101,10 +102,7 @@ def build_projection(topic: Dict,
                            event_type,
                            object_id)
 
-    async def _dispatch(sequence_id, event_type, object_id, emitted_at, payload):
-        if event_type not in on_message_type:
-            return
-
+    async def handled(sequence_id, event_type, object_id, emitted_at, payload):
         async def _get_validated_and_sanitized():
             validated = topic["validate"](event_type, payload)
             if validated is None:
@@ -128,6 +126,15 @@ def build_projection(topic: Dict,
                                           emitted_at,
                                           sequence_id,
                                           payload)
+
+    async def _dispatch(sequence_id, event_type, object_id, emitted_at, payload):
+        if event_type not in on_message_type:
+            return
+
+        try:
+            await handled(sequence_id, event_type, object_id, emitted_at, payload)
+        except unusable_data():
+            logger.exception("%s: skipping event %s, %s of %s", topic_name, sequence_id, event_type, object_id)
 
     async def handle_events():
         async for sequence_id, event_type, object_id, emitted_at, payload \

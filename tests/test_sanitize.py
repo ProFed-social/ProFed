@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import pytest
+
 from profed.sanitize import sanitize_html, strip_tags, sanitize_document, sanitize_egress, sanitize_as_object
 from profed.models.activity_pub import Note
 
@@ -31,14 +33,8 @@ def test_removes_disallowed_tags_but_keeps_text():
 
 
 def test_keeps_allowed_formatting():
-    out = sanitize_html("<p>a <strong>b</strong> <em>c</em></p>"
-                        "<ul><li>i</li></ul><blockquote>q</blockquote>")
-    for fragment in ("<p>",
-                     "<strong>b</strong>",
-                     "<em>c</em>",
-                     "<ul>",
-                     "<li>i</li>",
-                     "<blockquote>q</blockquote>"):
+    out = sanitize_html("<p>a <strong>b</strong> <em>c</em></p>" "<ul><li>i</li></ul><blockquote>q</blockquote>")
+    for fragment in ("<p>", "<strong>b</strong>", "<em>c</em>", "<ul>", "<li>i</li>", "<blockquote>q</blockquote>"):
         assert fragment in out
 
 
@@ -53,8 +49,7 @@ def test_keeps_allowed_link_and_adds_rel():
 
 
 def test_class_filter_keeps_microformats_and_semantic_drops_rest():
-    out = sanitize_html('<a class="status__content__spoiler-link mention h-card" '
-                        'href="https://x.test">m</a>')
+    out = sanitize_html('<a class="status__content__spoiler-link mention h-card" ' 'href="https://x.test">m</a>')
     assert "status__content__spoiler-link" not in out
     assert "mention" in out and "h-card" in out
 
@@ -101,8 +96,7 @@ def test_sanitize_document_strips_text_field():
 
 
 def test_sanitize_document_handles_language_map():
-    out = sanitize_document({"summaryMap": {"en": "<p>hi</p><script>x</script>",
-                                            "de": "<p>hallo</p>"}})
+    out = sanitize_document({"summaryMap": {"en": "<p>hi</p><script>x</script>", "de": "<p>hallo</p>"}})
 
     assert out["summaryMap"] == {"en": "<p>hi</p>", "de": "<p>hallo</p>"}
 
@@ -114,8 +108,7 @@ def test_sanitize_document_html_field_as_dict_is_language_mapped():
 
 
 def test_sanitize_document_scopes_description_to_resume_subtree():
-    out = sanitize_document({"resume": {"experience": [{"description":
-                                                        "<p>ok</p><script>b</script>"}]}})
+    out = sanitize_document({"resume": {"experience": [{"description": "<p>ok</p><script>b</script>"}]}})
 
     assert out["resume"]["experience"][0]["description"] == "<p>ok</p>"
 
@@ -224,8 +217,10 @@ def test_sanitize_document_subtree_replaces_html_fields():
 
 
 def test_sanitize_document_roundtrips_pydantic_model():
-    note = Note(id="https://x/n", attributedTo="https://x/bob",
-                content="<p>hi</p><script>s</script>", summary="<b>CW</b>",
+    note = Note(id="https://x/n",
+                attributedTo="https://x/bob",
+                content="<p>hi</p><script>s</script>",
+                summary="<b>CW</b>",
                 published="2026-01-01")
 
     result = sanitize_document(note)
@@ -250,4 +245,13 @@ def test_sanitize_egress_silent_when_clean(caplog):
 
     assert out == {"summary": "<p>ok</p>"}
     assert caplog.text == ""
+
+
+@pytest.mark.parametrize("depth, text", [(0, "a & b"), (3, "a & b"), (9, "a & b"), (50, ""), (100_000, "")])
+def test_text_may_be_escaped_only_so_often(depth, text):
+    assert strip_tags("a &" + "amp;" * depth + " b") == text
+
+
+def test_a_tag_that_was_escaped_twice_is_found():
+    assert strip_tags("x&amp;lt;b&amp;gt;y") == "xy"
 

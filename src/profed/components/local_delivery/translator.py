@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import logging
-from pydantic import ValidationError
 from profed.core.message_bus.source_key import source_key
 from profed.core.persistence.projections import build_projection, with_event_type, with_sequence_id
 from profed.topics import local_delivery
@@ -18,7 +17,7 @@ _LOCAL_DELIVERY_SOURCE = source_key("local_delivery")
 async def _deliver(event_type: str, object_id: str, payload: dict, sequence_id: int) -> None:
     try:
         verb, activity_id, canonical = canonical_incoming({"id": object_id, "type": event_type, **payload["activity"]})
-    except ValidationError:
+    except ValueError:
         logger.warning("local_delivery: dropping malformed %s %s", event_type, object_id)
     else:
         await publish_incoming(verb,

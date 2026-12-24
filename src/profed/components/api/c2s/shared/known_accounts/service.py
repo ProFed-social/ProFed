@@ -5,7 +5,6 @@ import asyncio
 import json
 from datetime import datetime, timezone, timedelta
 from typing import Optional
-from urllib.parse import urlsplit
 
 from profed.components.api.c2s.shared.known_servers.service import software_of
 from profed.components.api.c2s.shared.organizations import names
@@ -14,6 +13,7 @@ from profed.core.message_bus import message_bus
 from profed.handles import is_organization_handle
 from profed.identity import actor_url_from_username, is_local, is_local_url, username_from_acct
 from profed.logos import wanted_host
+from profed.models.activity_pub.attribution import origin
 from profed.models.mastodon import Account
 from profed.models.organization_facts import OrganizationFacts, Related
 from profed.topics.unknown_actors_topic import throttled_id
@@ -165,7 +165,7 @@ def declared(row: Optional[dict]) -> OrganizationFacts:
 
 
 def neighbours(one: str, other: str) -> bool:
-    return urlsplit(one)[:2] == urlsplit(other)[:2]
+    return origin(one) == origin(other)
 
 
 def face(row: dict) -> Related:

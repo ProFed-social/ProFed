@@ -118,22 +118,22 @@ def test_accts_of_an_activity_without_mentions_are_empty():
     assert extract.accts(_note()) == set()
 
 
-def changed(object, type="Update"):
-    return extract.changed_actors({"type": type, "actor": "https://a.test/users/17", "object": object})
+def changed(subject, event_type="Update"):
+    return extract.changed_actors({"type": event_type, "actor": "https://a.test/users/17", "object": subject})
 
 
-@pytest.mark.parametrize("object", [{"id": "https://a.test/users/17", "type": "Person"}, "https://a.test/users/17"])
-def test_an_update_of_its_own_actor_names_the_changed_one(object):
-    assert changed(object) == ("https://a.test/users/17",)
+@pytest.mark.parametrize("subject", [{"id": "https://a.test/users/17", "type": "Person"}, "https://a.test/users/17"])
+def test_an_update_of_its_own_actor_names_the_changed_one(subject):
+    assert changed(subject) == ("https://a.test/users/17",)
 
 
-@pytest.mark.parametrize("object, type", [({"id": "https://a.test/notes/1", "type": "Note"}, "Update"),
-                                          ({"id": "https://a.test/users/18", "type": "Person"}, "Update"),
-                                          ({"type": "Person"}, "Update"),
-                                          (None, "Update"),
-                                          ({"id": "https://a.test/users/17", "type": "Person"}, "Create")])
-def test_nothing_else_changes_an_actor(object, type):
-    assert changed(object, type) == ()
+@pytest.mark.parametrize("subject, event_type", [({"id": "https://a.test/notes/1", "type": "Note"}, "Update"),
+                                                 ({"id": "https://a.test/users/18", "type": "Person"}, "Update"),
+                                                 ({"type": "Person"}, "Update"),
+                                                 (None, "Update"),
+                                                 ({"id": "https://a.test/users/17", "type": "Person"}, "Create")])
+def test_nothing_else_changes_an_actor(subject, event_type):
+    assert changed(subject, event_type) == ()
 
 
 def test_a_move_changes_both_the_old_and_the_new_actor():
@@ -142,4 +142,12 @@ def test_a_move_changes_both_the_old_and_the_new_actor():
                                    "object": "https://a.test/users/17",
                                    "target": "https://b.test/users/3"}) == ("https://a.test/users/17",
                                                                             "https://b.test/users/3")
+
+
+def test_a_single_recipient_and_a_single_mention_are_read():
+    assert extract.actor_urls({"type": "Create",
+                               "to": "https://a.test/users/1",
+                               "object": {"tag": {"type": "Mention", "href": "https://a.test/users/2"}}}) == {
+                                   "https://a.test/users/1",
+                                   "https://a.test/users/2"}
 
