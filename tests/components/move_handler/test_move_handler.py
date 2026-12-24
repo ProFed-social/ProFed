@@ -45,7 +45,7 @@ class FakeMoveStorage:
                  "follows_target": (follower, target) in self.follows}
                 for (activity_id, follower), (source, target, received_at) in self.moves.items()
                 if (actor_url in (source, target) and
-                    self.actors.get(source, (None, []))[0] == target and
+                    self.actors.get(source, (None, []))[0] in (None, target) and
                     source in self.actors.get(target, (None, []))[1] and
                     began(follower, source) is not None and
                     began(follower, source) <= received_at)]
@@ -160,15 +160,31 @@ async def test_a_follow_without_a_known_id_is_undone_all_the_same(fake_bus):
 
 @pytest.mark.parametrize("actors", [[],
                                     [moved_away()],
-                                    [acknowledged()],
                                     [moved_away(), described(2, new(), alsoKnownAs=["https://old.example/users/x"])],
                                     [described(1, old(), movedTo="https://else.example/users/x"), acknowledged()],
-                                    [moved_away(), acknowledged(), described(3, old())],
                                     [moved_away(), acknowledged(), described(3, new())]])
-async def test_nothing_happens_unless_both_accounts_say_so(fake_bus, actors):
+async def test_nothing_happens_unless_the_new_account_agrees_and_the_old_one_does_not_object(fake_bus, actors):
     await replayed(fake_bus, [alice_follows()], actors, [move(5)])
 
     assert edges(fake_bus) == [] and activities(fake_bus) == []
+
+
+@pytest.mark.parametrize("actors", [[acknowledged()],
+                                    [described(1, old()), acknowledged()],
+                                    [moved_away(), acknowledged(), described(3, old())]])
+async def test_the_old_account_need_not_repeat_where_it_moved(fake_bus, actors):
+    await replayed(fake_bus, [alice_follows()], actors, [move(5)])
+
+    assert edges(fake_bus) == [("requested", local("alice"), new()), ("deleted", local("alice"), old())]
+
+
+async def test_the_new_account_may_agree_after_a_move_the_old_one_does_not_repeat(fake_bus):
+    await replayed(fake_bus, [alice_follows()], [described(1, old())], [move(5)])
+    assert edges(fake_bus) == []
+
+    await projections.discovered("x", acknowledged()[4])
+
+    assert [event for event, *_ in edges(fake_bus)] == ["requested", "deleted"]
 
 
 @pytest.mark.parametrize("last", [moved_away(), acknowledged()])

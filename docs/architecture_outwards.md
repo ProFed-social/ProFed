@@ -259,11 +259,13 @@ Deleting an organization deletes everything that is below it at that point in th
 
 An account on another server can move to a new address, on the same or on a different server. The old account then sends a `Move` to its followers, with itself as `actor` and `object` and the new account as `target`. ProFed handles this in the same way for persons and organizations.
 
-ProFed does not act on the `Move` alone. It fetches both actors again and follows the move only if both confirm it: the old actor has to name the new one in `movedTo`, and the new actor has to name the old one in `alsoKnownAs`. Neither a forged `Move` nor a server that speaks only for one of the two accounts can lead followers elsewhere. The confirmation may arrive after the `Move`; ProFed acts as soon as it has both. A server that announces a move without setting `movedTo` is not followed.
+ProFed follows the move if both accounts want it. The old account says so with the `Move`, which only its own server can send (section 3.11). The new account says so by naming the old one in `alsoKnownAs`. Neither a forged `Move` nor a server that speaks only for one of the two accounts can lead followers elsewhere. ProFed fetches both actors again when a `Move` arrives, and the confirmation may come after it.
+
+The old actor should also name the new one in `movedTo`, but not every server sets this field, so ProFed does not insist on it. If `movedTo` names a different account, ProFed does not follow the move.
 
 Every local follower of the old account then follows the new one, and the old follow is undone. If the new account approves its followers by hand, the follow becomes a request there. Whoever follows the new account already only leaves the old one. This concerns only those who followed the old account when the `Move` arrived: whoever follows it again later keeps doing so. Where an organization follows the account, no member is recorded with these events (section 3.5), because nobody did it.
 
-The posts stay with the old account, as they do on the server they came from. Its profile page says where the account moved and links there, and it can no longer be followed. The client API carries the new account in `moved`, like Mastodon does.
+The posts stay with the old account, as they do on the server they came from. Its profile page says where the account moved and links there, and it can no longer be followed. The client API carries the new account in `moved`, like Mastodon does. Both need `movedTo`: without it, the old profile looks as it did before.
 
 Two cases are not covered. ProFed ignores the pull mode of FEP-7628, in which the new account sends the `Move`. And an account cannot move to a ProFed server yet, because no actor here can name a former address in `alsoKnownAs`.
 

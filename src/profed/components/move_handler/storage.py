@@ -99,9 +99,6 @@ class MoveStorage(BaseStorage):
                                                        present.following = move.target) AS follows_target
                                        FROM
                                            move_handler.moves AS move
-                                           JOIN move_handler.actors AS old ON
-                                               old.actor_url = move.source AND
-                                               old.moved_to = move.target
                                            JOIN move_handler.actors AS new ON
                                                new.actor_url = move.target AND
                                                move.source = ANY(new.also_known_as)
@@ -109,8 +106,11 @@ class MoveStorage(BaseStorage):
                                                former.follower = move.follower AND
                                                former.following = move.source AND
                                                former.accepted_at <= move.received_at
+                                           LEFT JOIN move_handler.actors AS old ON
+                                               old.actor_url = move.source
                                        WHERE
-                                           $1 IN (move.source, move.target)
+                                           $1 IN (move.source, move.target) AND
+                                           COALESCE(old.moved_to, move.target) = move.target
                                        ORDER BY
                                            move.received_at,
                                            move.follower""",

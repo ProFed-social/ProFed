@@ -88,19 +88,26 @@ async def test_a_move_is_announced_once_to_each_follower(store, conn):
     assert arguments == ["m", "f", "o", "n", at()]
 
 
-async def test_a_move_counts_when_both_sides_say_so_and_the_follower_was_there_before(store, conn):
+async def test_a_move_counts_when_the_new_account_agrees_and_the_follower_was_there_before(store, conn):
     conn.fetch.return_value = [{"activity_id": "m"}]
 
     assert await store.confirmed("o") == [{"activity_id": "m"}]
 
     sql, arguments = said(conn.fetch.await_args)
-    assert "old.actor_url = move.source AND old.moved_to = move.target" in sql
     assert "new.actor_url = move.target AND move.source = ANY(new.also_known_as)" in sql
     assert ("former.follower = move.follower AND former.following = move.source AND "
             "former.accepted_at <= move.received_at") in sql
     assert "present.follower = move.follower AND present.following = move.target) AS follows_target" in sql
     assert "WHERE $1 IN (move.source, move.target)" in sql
     assert arguments == ["o"]
+
+
+async def test_the_old_account_can_only_object(store, conn):
+    await store.confirmed("o")
+
+    sql, _ = said(conn.fetch.await_args)
+    assert "LEFT JOIN move_handler.actors AS old ON old.actor_url = move.source WHERE" in sql
+    assert "COALESCE(old.moved_to, move.target) = move.target" in sql
 
 
 async def test_an_uninitialised_storage_says_so():
