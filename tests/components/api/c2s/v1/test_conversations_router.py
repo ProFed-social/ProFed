@@ -1,59 +1,85 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
 import pytest
-from unittest.mock import patch, AsyncMock, Mock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from profed.components.api.c2s.v1.conversations import router as conversations_module
+
 from profed.components.api.c2s.shared.auth import current_user
+from profed.components.api.c2s.v1.conversations import router as conversations_module
 from profed.models.mastodon import Account, Status
 
 
-CLAIMS = {"preferred_username": "alice"}
+def alice():
+    return "https://example.com/actors/alice"
 
-BOB = Account(id="999",
-              username="bob",
-              acct="bob@remote.example",
-              display_name="Bob",
-              url="https://remote.example/actors/bob")
 
-LAST = Status(id="10",
-              account=BOB,
-              created_at="2026-01-01T00:00:00+00:00",
-              uri="https://r/m4",
-              url="https://r/m4")
+def bob():
+    return "https://remote.example/actors/bob"
+
+
+def account(actor_url):
+    name = actor_url.rsplit("/", 1)[1]
+
+    return Account(id="999", username=name, acct=f"{name}@remote.example", display_name=name, url=actor_url)
+
+
+def message(mastodon_id, url=None):
+    return Status(id=mastodon_id,
+                  account=account(bob()),
+                  created_at="2026-01-01T00:00:00+00:00",
+                  uri=url or f"https://r/{mastodon_id}",
+                  url=url or f"https://r/{mastodon_id}")
+
+
+def talk(**changes):
+    return {"conversation_id": "https://r/root",
+            "accounts": [bob()],
+            "last_message": "https://r/m4",
+            "cursor": 400,
+            **changes}
 
 
 @pytest.fixture
-def client():
+def stores():
+    async def entry(actor_url):
+        return {"account": account(actor_url).model_dump()} if actor_url == bob() else None
+
+    found = SimpleNamespace(conversations=Mock(conversations_of=AsyncMock(return_value=[]),
+                                               messages_of=AsyncMock(return_value=[])),
+                            objects=Mock(rows_for_urls=AsyncMock(return_value=[]),
+                                         mastodon_ids_for=AsyncMock(return_value={"https://r/root": "42"}),
+                                         url_for=AsyncMock(return_value="https://r/root")),
+                            accounts=Mock(get_by_actor_url=AsyncMock(side_effect=entry)),
+                            made=AsyncMock(return_value=[]))
+    shared = "profed.components.api.c2s.shared"
+
+    with (patch(f"{shared}.conversations.storage.storage", AsyncMock(return_value=found.conversations)),
+          patch(f"{shared}.statuses.as_objects.storage", AsyncMock(return_value=found.objects)),
+          patch(f"{shared}.known_accounts.storage.storage", AsyncMock(return_value=found.accounts)),
+          patch(f"{shared}.statuses.service.make_statuses", found.made)):
+        yield found
+
+
+@pytest.fixture
+def client(stores):
     conversations_module.init({})
     app = FastAPI()
     app.include_router(conversations_module.router)
-    app.dependency_overrides[current_user] = lambda: CLAIMS
+    app.dependency_overrides[current_user] = lambda: {"preferred_username": "alice"}
 
     return TestClient(app)
 
 
-def test_conversations_lists_grouped_chats_with_accounts_and_last_status(client):
-    conversations = Mock(conversations_of=AsyncMock(return_value=[{"conversation_id": "https://r/root",
-                                                                   "accounts": ["https://remote.example/actors/bob"],
-                                                                   "last_message": "https://r/m4", "cursor": 400}]))
-    objects = Mock(rows_for_urls=AsyncMock(return_value=[{"url": "https://r/m4"}]),
-                   mastodon_ids_for=AsyncMock(return_value={"https://r/root": "42"}))
-    accounts = Mock(get_by_actor_url=AsyncMock(return_value={"account": BOB.model_dump()}))
+def test_conversations_lists_grouped_chats_with_accounts_and_last_status(client, stores):
+    stores.conversations.conversations_of.return_value = [talk()]
+    stores.objects.rows_for_urls.return_value = [{"url": "https://r/m4"}]
+    stores.made.return_value = [message("10", "https://r/m4")]
 
-    with patch("profed.components.api.c2s.v1.conversations.router.actor_url_from_username",
-               lambda username: f"https://local/actors/{username}"), \
-         patch("profed.components.api.c2s.shared.conversations.storage.storage",
-               AsyncMock(return_value=conversations)), \
-         patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-               AsyncMock(return_value=objects)), \
-         patch("profed.components.api.c2s.shared.known_accounts.storage.storage",
-               AsyncMock(return_value=accounts)), \
-         patch("profed.components.api.c2s.shared.statuses.service.make_statuses",
-               AsyncMock(return_value=[LAST])):
-        response = client.get("/conversations")
+    response = client.get("/conversations")
 
     assert response.status_code == 200
     data = response.json()
@@ -65,139 +91,64 @@ def test_conversations_lists_grouped_chats_with_accounts_and_last_status(client)
 
 
 def test_conversations_empty_when_user_has_none(client):
-    conversations = Mock(conversations_of=AsyncMock(return_value=[]))
-
-    with patch("profed.components.api.c2s.v1.conversations.router.actor_url_from_username",
-               lambda username: f"https://local/actors/{username}"), \
-         patch("profed.components.api.c2s.shared.conversations.storage.storage",
-               AsyncMock(return_value=conversations)):
-        response = client.get("/conversations")
+    response = client.get("/conversations")
 
     assert response.status_code == 200
     assert response.json() == []
 
 
-def test_conversations_uses_a_placeholder_for_unknown_participants(client):
-    conversations = Mock(conversations_of=AsyncMock(return_value=[{"conversation_id": "https://r/root",
-                                                                   "accounts": ["https://remote.example/actors/bob",
-                                                                                "https://other.example/users/zoe"],
-                                                                   "last_message": "https://r/m4", "cursor": 400}]))
-    objects = Mock(rows_for_urls=AsyncMock(return_value=[{"url": "https://r/m4"}]),
-                   mastodon_ids_for=AsyncMock(return_value={"https://r/root": "42"}))
+def test_conversations_uses_a_placeholder_for_unknown_participants(client, stores):
+    stores.conversations.conversations_of.return_value = [talk(accounts=[bob(), "https://other.example/users/zoe"])]
 
-    async def get_by_actor_url(actor):
-        return {"account": BOB.model_dump()} if actor == "https://remote.example/actors/bob" else None
-    accounts = Mock(get_by_actor_url=AsyncMock(side_effect=get_by_actor_url))
-
-    with patch("profed.components.api.c2s.v1.conversations.router.actor_url_from_username",
-               lambda username: f"https://local/actors/{username}"), \
-         patch("profed.components.api.c2s.shared.conversations.storage.storage",
-               AsyncMock(return_value=conversations)), \
-         patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-               AsyncMock(return_value=objects)), \
-         patch("profed.components.api.c2s.shared.known_accounts.storage.storage",
-               AsyncMock(return_value=accounts)), \
-         patch("profed.components.api.c2s.shared.statuses.service.make_statuses",
-               AsyncMock(return_value=[LAST])):
-        response = client.get("/conversations")
+    response = client.get("/conversations")
 
     assert response.status_code == 200
-    accounts_out = response.json()[0]["accounts"]
-    assert [a["username"] for a in accounts_out] == ["bob", "zoe"]
+    assert [entry["username"] for entry in response.json()[0]["accounts"]] == ["bob", "zoe"]
 
 
-def test_conversation_messages_joins_the_conversation_with_the_objects(client):
-    objects = Mock(url_for=AsyncMock(return_value="https://r/root"))
-    convs = Mock(messages_of=AsyncMock(return_value=[{"url": "https://r/root"}, {"url": "https://r/m1"}]))
-    root_status = Status(id="1",
-                         account=BOB,
-                         created_at="2026-01-01T00:00:00+00:00",
-                         uri="https://r/root",
-                         url="https://r/root")
-    m1_status = Status(id="2",
-                       account=BOB,
-                       created_at="2026-01-01T00:01:00+00:00",
-                       uri="https://r/m1",
-                       url="https://r/m1")
+def test_conversation_messages_joins_the_conversation_with_the_objects(client, stores):
+    stores.conversations.messages_of.return_value = [{"url": "https://r/root"}, {"url": "https://r/m1"}]
+    stores.made.return_value = [message("1", "https://r/root"), message("2", "https://r/m1")]
 
-    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-               AsyncMock(return_value=objects)), \
-         patch("profed.components.api.c2s.shared.conversations.storage.storage",
-               AsyncMock(return_value=convs)), \
-         patch("profed.components.api.c2s.shared.statuses.service.make_statuses",
-               AsyncMock(return_value=[root_status, m1_status])):
-        response = client.get("/conversations/42/messages")
+    response = client.get("/conversations/42/messages")
 
     assert response.status_code == 200
-    convs.messages_of.assert_awaited_once_with("https://r/root", 40, None)
-    assert [s["url"] for s in response.json()] == ["https://r/root", "https://r/m1"]
+    assert [status["url"] for status in response.json()] == ["https://r/root", "https://r/m1"]
 
 
-def _messages_answering(statuses):
-    return (patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-                  AsyncMock(return_value=Mock(url_for=AsyncMock(return_value="https://r/root")))),
-            patch("profed.components.api.c2s.shared.conversations.storage.storage",
-                  AsyncMock(return_value=Mock(messages_of=AsyncMock(return_value=[{} for _ in statuses])))),
-            patch("profed.components.api.c2s.shared.statuses.service.make_statuses",
-                  AsyncMock(return_value=statuses)))
+def test_the_messages_are_read_on_behalf_of_the_logged_in_user(client, stores):
+    stores.conversations.messages_of.return_value = [{"url": "https://r/m1"}]
+
+    client.get("/conversations/42/messages")
+
+    stores.objects.url_for.assert_awaited_once_with("42")
+    stores.conversations.messages_of.assert_awaited_once_with("https://r/root", alice(), 40, None)
+    stores.made.assert_awaited_once_with([{"url": "https://r/m1"}], alice())
 
 
-def _message(mastodon_id):
-    return Status(id=mastodon_id,
-                  account=BOB,
-                  created_at="2026-01-01T00:00:00+00:00",
-                  uri=f"https://r/{mastodon_id}",
-                  url=f"https://r/{mastodon_id}")
+def test_the_next_page_of_messages_is_the_older_one(client, stores):
+    stores.made.return_value = [message("500"), message("400")]
 
-
-def test_the_next_page_of_messages_is_the_older_one(client):
-    objects, convs, statuses = _messages_answering([_message("500"), _message("400")])
-
-    with objects, convs, statuses:
-        response = client.get("/conversations/42/messages")
+    response = client.get("/conversations/42/messages")
 
     assert 'max_id=400>; rel="next"' in response.headers["Link"]
     assert 'since_id=500>; rel="prev"' in response.headers["Link"]
 
 
 def test_a_conversation_without_messages_has_no_link_header(client):
-    objects, convs, statuses = _messages_answering([])
-
-    with objects, convs, statuses:
-        response = client.get("/conversations/42/messages")
-
-    assert "Link" not in response.headers
+    assert "Link" not in client.get("/conversations/42/messages").headers
 
 
-def test_the_cursor_reaches_the_storage(client):
-    objects, convs, statuses = _messages_answering([])
-    store = Mock(messages_of=AsyncMock(return_value=[]))
+def test_the_cursor_reaches_the_storage(client, stores):
+    client.get("/conversations/42/messages?max_id=400&limit=7")
 
-    with objects, patch("profed.components.api.c2s.shared.conversations.storage.storage",
-                        AsyncMock(return_value=store)), statuses:
-        client.get("/conversations/42/messages?max_id=400&limit=7")
-
-    store.messages_of.assert_awaited_once_with("https://r/root", 7, "400")
+    stores.conversations.messages_of.assert_awaited_once_with("https://r/root", alice(), 7, "400")
 
 
-def test_the_last_messages_are_read_on_behalf_of_the_logged_in_user(client):
-    conversations = Mock(conversations_of=AsyncMock(return_value=[{"conversation_id": "https://r/root",
-                                                                   "accounts": [],
-                                                                   "last_message": "https://r/m4", "cursor": 400}]))
-    objects = Mock(rows_for_urls=AsyncMock(return_value=[]),
-                   mastodon_ids_for=AsyncMock(return_value={}))
+def test_the_last_messages_are_read_on_behalf_of_the_logged_in_user(client, stores):
+    stores.conversations.conversations_of.return_value = [talk()]
 
-    with patch("profed.components.api.c2s.v1.conversations.router.actor_url_from_username",
-               lambda username: f"https://local/actors/{username}"), \
-         patch("profed.components.api.c2s.shared.conversations.storage.storage",
-               AsyncMock(return_value=conversations)), \
-         patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-               AsyncMock(return_value=objects)), \
-         patch("profed.components.api.c2s.shared.known_accounts.storage.storage",
-               AsyncMock(return_value=Mock(get_by_actor_url=AsyncMock(return_value=None)))), \
-         patch("profed.components.api.c2s.shared.statuses.service.make_statuses",
-               AsyncMock(return_value=[])):
-        client.get("/conversations")
+    client.get("/conversations")
 
-    assert objects.rows_for_urls.await_args.args == (["https://r/m4"], "https://local/actors/alice")
+    assert stores.objects.rows_for_urls.await_args.args == (["https://r/m4"], alice())
 

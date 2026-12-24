@@ -1,8 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import pytest
+import re
 from unittest.mock import AsyncMock, Mock
+
+import pytest
+
 from profed.components.api.c2s.shared.conversations import storage
 
 
@@ -110,14 +113,14 @@ async def test_conversations_of_queries_participants_by_actor(fake_pool, fake_co
 async def test_messages_of_returns_the_newest_messages_first(fake_pool, fake_conn):
     fake_conn.fetch.return_value = [{"message_id": "m2"}, {"message_id": "m1"}]
 
-    result = await (await storage.storage()).messages_of("c1", 40, None)
+    result = await (await storage.storage()).messages_of("c1", "https://s/alice", 40, None)
 
     query, *args = fake_conn.fetch.await_args.args
-    assert "FROM\n                api.conversations" in query
-    assert "ORDER BY\n                o.mastodon_id DESC" in query
-    assert "api.as_objects AS p" in query
+    assert re.search(r"FROM\s+api\.conversations AS c", query)
+    assert re.search(r"ORDER BY\s+o\.mastodon_id DESC", query)
+    assert "readable AS p ON p.url = c.parent" in query
     assert "parent_content" in query
-    assert args == ["c1", 40, None]
+    assert args == ["c1", 40, None, "https://s/alice"]
     assert [row["message_id"] for row in result] == ["m2", "m1"]
 
 
@@ -125,22 +128,36 @@ async def test_messages_of_returns_the_newest_messages_first(fake_pool, fake_con
 async def test_messages_of_can_start_before_a_cursor(fake_pool, fake_conn):
     fake_conn.fetch.return_value = []
 
-    await (await storage.storage()).messages_of("c1", 40, "500")
+    await (await storage.storage()).messages_of("c1", "https://s/alice", 40, "500")
 
     query, *args = fake_conn.fetch.await_args.args
     assert "o.mastodon_id < $3::numeric" in query
-    assert args == ["c1", 40, "500"]
+    assert args == ["c1", 40, "500", "https://s/alice"]
 
 
 @pytest.mark.asyncio
 async def test_messages_of_carries_the_content_url_in_both_content_objects(fake_pool, fake_conn):
     fake_conn.fetch.return_value = []
 
-    await (await storage.storage()).messages_of("c1", 40, None)
+    await (await storage.storage()).messages_of("c1", "https://s/alice", 40, None)
 
     query = fake_conn.fetch.await_args.args[0]
-    assert "'url', o.url,\n                                   'mastodon_id', o.mastodon_id) AS content" in query
-    assert "'url', p.url,\n                                             'mastodon_id', p.mastodon_id)" in query
+    assert re.search(r"'url', o\.url,\s+'mastodon_id', o\.mastodon_id\) AS content", query)
+    assert re.search(r"'url', p\.url,\s+'mastodon_id', p\.mastodon_id\)", query)
+
+
+@pytest.mark.asyncio
+async def test_messages_of_shows_only_what_was_written_by_or_to_the_viewer(fake_pool, fake_conn):
+    fake_conn.fetch.return_value = []
+
+    await (await storage.storage()).messages_of("c1", "https://s/alice", 40, None)
+
+    query = fake_conn.fetch.await_args.args[0]
+    assert re.search(r"readable AS NOT MATERIALIZED\s+\(SELECT\s+o\.\*\s+FROM\s+api\.as_objects AS o LEFT JOIN\s+"
+                     r"api\.private_object_access AS a ON\s+a\.object_url = o\.url AND\s+a\.actor_url = \$4\s+"
+                     r"WHERE\s+o\.visibility = 'public' OR\s+o\.actor_url = \$4 OR\s+a\.object_url IS NOT NULL\)",
+                     query)
+    assert "readable AS o ON o.url = c.message_id" in query
 
 
 @pytest.mark.asyncio

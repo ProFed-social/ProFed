@@ -443,16 +443,9 @@ async def unreblog_status(status_id: str, claims: Annotated[dict, Depends(curren
     return await unboosted(await boosted_row(status_id, viewer_of(claims)), acting_url(claims))
 
 
-async def _listed_by(status_id: str, limit: int, max_id, since_id, actors_of) -> list:
-    if not status_id.isdigit():
-        raise HTTPException(status_code=404, detail="status_not_found")
-
-    store = await as_objects.storage()
-    url = await store.url_for(status_id)
-    if url is None:
-        raise HTTPException(status_code=404, detail="status_not_found")
-
-    rows = await actors_of(store, url, limit, max_id, since_id)
+async def _listed_by(status_id: str, viewer: Optional[str], limit: int, max_id, since_id, actors_of) -> list:
+    row = await boosted_row(status_id, viewer)
+    rows = await actors_of(await as_objects.storage(), row["content"]["url"], limit, max_id, since_id)
     accounts = await cached_multiple([row["actor_url"] for row in rows])
     return [{"mastodon_id": row["mastodon_id"], "account": accounts[row["actor_url"]]}
             for row in rows
@@ -466,7 +459,11 @@ async def favourited_by(status_id: str,
                         max_id: Optional[str] = Query(default=None),
                         since_id: Optional[str] = Query(default=None),
                         claims: Annotated[dict, Depends(current_user)] = None):
-    return await _listed_by(status_id, limit, max_id, since_id,
+    return await _listed_by(status_id,
+                            viewer_of(claims),
+                            limit,
+                            max_id,
+                            since_id,
                             lambda store, url, n, older, newer: store.reacted_by(url, n, older, newer))
 
 
@@ -477,7 +474,11 @@ async def reblogged_by(status_id: str,
                        max_id: Optional[str] = Query(default=None),
                        since_id: Optional[str] = Query(default=None),
                        claims: Annotated[dict, Depends(current_user)] = None):
-    return await _listed_by(status_id, limit, max_id, since_id,
+    return await _listed_by(status_id,
+                            viewer_of(claims),
+                            limit,
+                            max_id,
+                            since_id,
                             lambda store, url, n, older, newer: store.boosted_by(url, n, older, newer))
 
 

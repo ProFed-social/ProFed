@@ -55,15 +55,21 @@ async def get_conversations(claims: Annotated[dict, Depends(current_user)],
             for row in rows]
 
 
-@router.get("/conversations/{id}/messages")
+@router.get("/conversations/{conversation_id}/messages")
 @paginated()
-async def conversation_messages(id: str,
+async def conversation_messages(conversation_id: str,
                                 claims: Annotated[dict, Depends(current_user)],
                                 limit: int = Query(default=40, ge=1, le=80),
                                 max_id: Optional[str] = Query(default=None)):
-    return await service.make_statuses(await (await conversations.storage()).messages_of(
-                                                                await (await as_objects.storage()).url_for(id) or id,
-                                                                limit,
-                                                                max_id),
-                                       actor_url_from_username(claims.get("preferred_username") or claims.get("sub")))
+    async def seen_by(viewer: str) -> list:
+        return await service.make_statuses(await (await conversations.storage()).messages_of(await root_url(),
+                                                                                             viewer,
+                                                                                             limit,
+                                                                                             max_id),
+                                           viewer)
+
+    async def root_url() -> str:
+        return await (await as_objects.storage()).url_for(conversation_id) or conversation_id
+
+    return await seen_by(actor_url_from_username(claims.get("preferred_username") or claims.get("sub")))
 

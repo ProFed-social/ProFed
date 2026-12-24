@@ -106,7 +106,6 @@ class _storage(BaseStorage):
         await add_participants(conversation_id)
         await merge(conversation_id)
 
-
     async def recipients_for(self, in_reply_to: str, sender: str) -> List[str]:
         rows = await self.fetch_all("""
             SELECT
@@ -123,7 +122,6 @@ class _storage(BaseStorage):
                                     in_reply_to,
                                     sender)
         return [row["actor_url"] for row in rows]
-
 
     async def conversations_of(self, actor_url: str, limit: int, max_id: Optional[str]) -> List[dict]:
         return await self.fetch_all("""
@@ -162,8 +160,21 @@ class _storage(BaseStorage):
                                     limit,
                                     max_id)
 
-    async def messages_of(self, conversation_id: str, limit: int, max_id: Optional[str]) -> List[dict]:
+    async def messages_of(self, conversation_id: str, viewer: str, limit: int, max_id: Optional[str]) -> list[dict]:
         return await self.fetch_all("""
+            WITH
+                readable AS NOT MATERIALIZED
+                    (SELECT
+                         o.*
+                     FROM
+                         api.as_objects AS o LEFT JOIN
+                         api.private_object_access AS a ON
+                             a.object_url = o.url AND
+                             a.actor_url = $4
+                     WHERE
+                         o.visibility = 'public' OR
+                         o.actor_url = $4 OR
+                         a.object_url IS NOT NULL)
             SELECT
                 o.mastodon_id,
                 o.url,
@@ -182,8 +193,8 @@ class _storage(BaseStorage):
                 END AS parent_content
             FROM
                 api.conversations AS c INNER JOIN
-                api.as_objects AS o ON o.url = c.message_id LEFT JOIN
-                api.as_objects AS p ON c.parent = p.url
+                readable AS o ON o.url = c.message_id LEFT JOIN
+                readable AS p ON p.url = c.parent
             WHERE
                 c.conversation_id = $1 AND
                 ($3::numeric IS NULL OR o.mastodon_id < $3::numeric)
@@ -192,8 +203,8 @@ class _storage(BaseStorage):
             LIMIT $2""",
                                     conversation_id,
                                     limit,
-                                    max_id)
-
+                                    max_id,
+                                    viewer)
 
 
 _instance: _storage | None = None

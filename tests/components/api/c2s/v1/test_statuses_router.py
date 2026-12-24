@@ -581,9 +581,13 @@ def test_reblog_returns_404(client, fake_bus):
     assert response.status_code == 404
 
 
-def _store_listing(**methods):
+def _listed_status(**changes):
+    return {"visible": True, "url": NOTE_URL, "content": {"url": NOTE_URL}, **changes}
+
+
+def _store_listing(row=_listed_status(), **methods):
     return patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-                 AsyncMock(return_value=Mock(url_for=AsyncMock(return_value=NOTE_URL), **methods)))
+                 AsyncMock(return_value=Mock(get=AsyncMock(return_value=row), **methods)))
 
 
 def _reactor(actor, mastodon_id):
@@ -642,21 +646,32 @@ def test_favourited_by_has_no_link_header_without_results(client, fake_bus):
 
 
 def test_favourited_by_asks_for_the_content_url_of_the_status(client, fake_bus):
-    store = Mock(url_for=AsyncMock(return_value=NOTE_URL), reacted_by=AsyncMock(return_value=[]))
+    announced = _listed_status(url="https://remote.example/announces/1")
+    store = Mock(get=AsyncMock(return_value=announced), reacted_by=AsyncMock(return_value=[]))
 
     with patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)):
         client.get("/statuses/424242/favourited_by?limit=7&max_id=500")
 
-    store.url_for.assert_awaited_once_with("424242")
+    store.get.assert_awaited_once_with("424242", "https://example.com/actors/alice")
     store.reacted_by.assert_awaited_once_with(NOTE_URL, 7, "500", None)
 
 
 def test_favourited_by_returns_404_for_an_unknown_status(client, fake_bus):
-    store = Mock(url_for=AsyncMock(return_value=None), reacted_by=AsyncMock(return_value=[]))
-    with patch("profed.components.api.c2s.shared.statuses.as_objects.storage", AsyncMock(return_value=store)):
+    with _store_listing(row=None, reacted_by=AsyncMock(return_value=[])):
         response = client.get("/statuses/424242/favourited_by")
 
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("listing, query", [("favourited_by", "reacted_by"), ("reblogged_by", "boosted_by")])
+def test_nobody_learns_who_reacted_to_a_post_they_cannot_read(client, fake_bus, listing, query):
+    actors = AsyncMock(return_value=[_reactor("https://remote.example/users/bob", 500)])
+
+    with _store_listing(row=_listed_status(visible=False), **{query: actors}):
+        response = client.get(f"/statuses/424242/{listing}")
+
+    assert response.status_code == 403
+    actors.assert_not_awaited()
 
 
 def test_favourited_by_returns_404_for_a_non_numeric_id(client, fake_bus):
