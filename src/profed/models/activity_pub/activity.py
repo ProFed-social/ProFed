@@ -14,6 +14,7 @@ class IncomingActivity(BaseModel):
     type: Annotated[ActivityType, Field(min_length=1)]
     actor: ActorRef | None = None
 
+
 class Activity(ActivityStreamsObject):
     model_config = ConfigDict(extra="allow", populate_by_name=True)
 
@@ -61,6 +62,7 @@ class LikeActivity(Activity):
 class UndoLikeActivity(ActivityStreamsObject):
     type: str = "Undo"
     actor: ActorRef
+    to: list[str]
     object: LikeActivity
 
 
@@ -72,6 +74,7 @@ class EmojiReactActivity(Activity):
 class UndoEmojiReactActivity(ActivityStreamsObject):
     type: str = "Undo"
     actor: ActorRef
+    to: list[str]
     object: EmojiReactActivity
 
 
@@ -105,3 +108,4 @@ class UndoFollowActivity(ActivityStreamsObject):
         if self.actor != self.object.actor:
             raise ValueError("Undo actor must match Follow actor")
         return self
+

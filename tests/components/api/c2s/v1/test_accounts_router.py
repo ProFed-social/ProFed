@@ -1123,6 +1123,11 @@ def test_an_answer_for_oneself_records_nobody_else(client, fake_bus):
     assert recorded(fake_bus, "raw_activities") == [("Accept", None)]
 
 
+@pytest.mark.parametrize("decision", [decision for decision, _, _ in decisions()])
+def test_an_answer_to_an_id_that_is_no_number_finds_nobody(client, decision):
+    assert client.post(f"/follow_requests/carol/{decision}").status_code == 404
+
+
 def edges(fake_bus):
     return [(message["event_type"], message["object_id"]) for message in fake_bus.topic("followers").published]
 

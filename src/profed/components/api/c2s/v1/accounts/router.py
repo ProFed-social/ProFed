@@ -301,7 +301,8 @@ async def decided_follow_request(account_id: str, claims: dict, decision: str) -
                                  await (await follows_storage()).get(requester.uri or requester.url, actor_url))
 
     return await asked_by(acting_url(claims),
-                          not_found_if_none(await lookup_by_id(int(account_id), {}), "account_not_found"))
+                          not_found_if_none(await lookup_by_id(int(account_id), {}) if account_id.isdigit() else None,
+                                            "account_not_found"))
 
 
 @router.post("/follow_requests/{account_id}/authorize")

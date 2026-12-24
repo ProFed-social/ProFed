@@ -322,7 +322,7 @@ async def status_context(status_id: str,
 @router.post("/statuses/{status_id}/favourite")
 async def favourite_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
     async def liked(row: dict, actor_url: str) -> Status:
-        if await (await as_objects.storage()).reaction_of(actor_url, row["content"]["url"]) is None:
+        if await (await as_objects.storage()).own_reaction(actor_url, row["content"]["url"]) is None:
             await publish_activity(claims,
                                    LikeActivity(id=f"{actor_url}#like/{uuid.uuid4()}",
                                                 actor=actor_url,
@@ -337,16 +337,17 @@ async def favourite_status(status_id: str, claims: Annotated[dict, Depends(curre
 @router.post("/statuses/{status_id}/unfavourite")
 async def unfavourite_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
     async def unliked(row: dict, actor_url: str) -> Status:
-        async def undone(like_url: Optional[str]) -> None:
-            if like_url is not None:
+        async def undone(own: Optional[dict]) -> None:
+            if own is not None:
                 await publish_activity(claims,
                                        UndoLikeActivity(id=f"{actor_url}#undo/{uuid.uuid4()}",
                                                         actor=actor_url,
-                                                        object=LikeActivity(id=like_url,
+                                                        to=[row["content"]["actor"]],
+                                                        object=LikeActivity(id=own["reaction_url"],
                                                                             actor=actor_url,
                                                                             object=row["content"]["url"])))
 
-        await undone(await (await as_objects.storage()).reaction_of(actor_url, row["content"]["url"]))
+        await undone(await (await as_objects.storage()).own_reaction(actor_url, row["content"]["url"]))
         return reaction_state((await service.make_statuses([row], actor_url))[0], favourited=False)
 
     return await unliked(await boosted_row(status_id, viewer_of(claims)), acting_url(claims))
@@ -387,7 +388,7 @@ async def bookmark_state(status_id: str, claims: dict, *, bookmarked: bool) -> S
     return await kept(await boosted_row(status_id, viewer_of(claims)), acting_url(claims))
 
 
-def tallied(status: Status, flag: str, count: str, on: bool) -> Status:
+def tallied(status: Status, flag: str, count: str, *, on: bool) -> Status:
     def counted(content: Status) -> Status:
         return (content
                 if getattr(content, flag) == on else
@@ -402,11 +403,11 @@ def tallied(status: Status, flag: str, count: str, on: bool) -> Status:
 
 
 def reaction_state(status: Status, *, favourited: bool) -> Status:
-    return tallied(status, "favourited", "favourites_count", favourited)
+    return tallied(status, "favourited", "favourites_count", on=favourited)
 
 
 def boost_state(status: Status, *, reblogged: bool) -> Status:
-    return tallied(status, "reblogged", "reblogs_count", reblogged)
+    return tallied(status, "reblogged", "reblogs_count", on=reblogged)
 
 
 @router.post("/statuses/{status_id}/reblog")

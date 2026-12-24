@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from _fakes import FakeOrganizations, configured, organization_row
 from profed.components.api.c2s.v1.statuses import router as statuses_module
-from profed.components.api.c2s.shared.statuses import hidden
+from profed.components.api.c2s.shared.statuses import as_objects, hidden
 from profed.components.api.c2s.shared.auth import current_user, current_user_optional
 from profed.models.mastodon import Account
 from profed.models.organization_facts import OrganizationFacts
@@ -842,11 +842,12 @@ BOOSTED = {"visible": True,
                        "mastodon_id": "424242"}}
 
 
-def _store_with_reacted(reaction_of=None, stats=None):
+def _store_with_reacted(own_reaction=None, stats=None):
     return patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-                 AsyncMock(return_value=Mock(get=AsyncMock(return_value=BOOSTED),
+                 AsyncMock(return_value=Mock(spec_set=as_objects._storage,
+                                             get=AsyncMock(return_value=BOOSTED),
                                              mastodon_ids_for=AsyncMock(return_value={}),
-                                             reaction_of=AsyncMock(return_value=reaction_of),
+                                             own_reaction=AsyncMock(return_value=own_reaction),
                                              reply_counts=AsyncMock(return_value={}),
                                              visible_among=AsyncMock(return_value=set()),
                                              boost_stats=AsyncMock(return_value={}),
@@ -862,14 +863,18 @@ def _like_url():
     return f"{actor_url_from_username('alice')}#like/7"
 
 
-def _favourite(client, reaction_of=None, stats=None):
-    with _store_with_reacted(reaction_of=reaction_of, stats=stats), \
+def own_like():
+    return {"reaction_url": _like_url(), "emoji": ""}
+
+
+def _favourite(client, own_reaction=None, stats=None):
+    with _store_with_reacted(own_reaction=own_reaction, stats=stats), \
          patch("profed.components.api.c2s.shared.statuses.service.cached_multiple", AsyncMock(return_value={})):
         return client.post("/statuses/424242/favourite")
 
 
-def _unfavourite(client, reaction_of, stats=None):
-    with _store_with_reacted(reaction_of=reaction_of, stats=stats), \
+def _unfavourite(client, own_reaction, stats=None):
+    with _store_with_reacted(own_reaction=own_reaction, stats=stats), \
          patch("profed.components.api.c2s.shared.statuses.service.cached_multiple", AsyncMock(return_value={})):
         return client.post("/statuses/424242/unfavourite")
 
@@ -890,7 +895,7 @@ def test_the_like_is_addressed_to_the_author(client, fake_bus):
 
 
 def test_a_favourite_of_an_already_liked_status_publishes_nothing(client, fake_bus):
-    _favourite(client, reaction_of=_like_url())
+    _favourite(client, own_reaction=own_like())
 
     assert fake_bus.topic("raw_activities").published == []
 
@@ -904,11 +909,11 @@ def test_a_favourite_raises_the_count(client, fake_bus):
 
 
 def test_a_favourite_of_an_already_liked_status_does_not_raise_the_count(client, fake_bus):
-    assert _favourite(client, reaction_of=_like_url(), stats=REACTION_STATS).json()["favourites_count"] == 4
+    assert _favourite(client, own_reaction=own_like(), stats=REACTION_STATS).json()["favourites_count"] == 4
 
 
 def test_an_unfavourite_undoes_the_like(client, fake_bus):
-    _unfavourite(client, _like_url())
+    _unfavourite(client, own_like())
 
     published = fake_bus.topic("raw_activities").published
     assert [message["event_type"] for message in published] == ["Undo"]
@@ -916,9 +921,16 @@ def test_an_unfavourite_undoes_the_like(client, fake_bus):
 
 
 def test_the_undo_carries_the_original_like_id(client, fake_bus):
-    _unfavourite(client, _like_url())
+    _unfavourite(client, own_like())
 
     assert fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["object"]["id"] == _like_url()
+
+
+def test_the_undo_of_a_like_is_addressed_to_the_author(client, fake_bus):
+    _unfavourite(client, own_like())
+
+    assert fake_bus.topic("raw_activities").published[0]["payload"]["activity"]["to"] == \
+        [BOOSTED["content"]["actor"]]
 
 
 def test_an_unfavourite_without_a_recorded_like_publishes_nothing(client, fake_bus):
@@ -928,7 +940,7 @@ def test_an_unfavourite_without_a_recorded_like_publishes_nothing(client, fake_b
 
 
 def test_an_unfavourite_lowers_the_recorded_count(client, fake_bus):
-    assert _unfavourite(client, _like_url(), stats=REACTION_STATS).json()["favourites_count"] == 3
+    assert _unfavourite(client, own_like(), stats=REACTION_STATS).json()["favourites_count"] == 3
 
 
 def test_the_favourite_count_never_drops_below_zero(client, fake_bus):
@@ -1526,7 +1538,7 @@ def test_a_favourite_for_an_organization_records_the_person(acting_client, fake_
 
 
 def test_an_unfavourite_for_an_organization_records_the_person(acting_client, fake_bus):
-    _unfavourite(acting_client, _like_url())
+    _unfavourite(acting_client, own_like())
 
     assert recorded(fake_bus) == [("o1", "alice")]
 
@@ -1565,8 +1577,9 @@ def test_a_bookmark_for_oneself_records_nobody_else(client, fake_bus):
 
 def boost_store():
     return patch("profed.components.api.c2s.shared.statuses.as_objects.storage",
-                 AsyncMock(return_value=Mock(get=AsyncMock(return_value=_boost_row()),
-                                             reaction_of=AsyncMock(return_value=None),
+                 AsyncMock(return_value=Mock(spec_set=as_objects._storage,
+                                             get=AsyncMock(return_value=_boost_row()),
+                                             own_reaction=AsyncMock(return_value=None),
                                              boost_of=AsyncMock(return_value=None),
                                              mastodon_ids_for=AsyncMock(return_value={}),
                                              reply_counts=AsyncMock(return_value={}),
