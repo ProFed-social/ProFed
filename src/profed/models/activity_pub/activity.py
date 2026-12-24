@@ -57,6 +57,7 @@ class UndoAnnounceActivity(ActivityStreamsObject):
 
 class LikeActivity(Activity):
     type: str = "Like"
+    content: str | None = None
 
 
 class UndoLikeActivity(ActivityStreamsObject):

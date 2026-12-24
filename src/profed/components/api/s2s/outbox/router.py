@@ -34,7 +34,7 @@ def _answered(content: dict, request: Request, response_class, status_code: int 
                   methods=["GET", "HEAD"],
                   response_model=OrderedCollection,
                   response_class=ActivityPubJSONResponse)
-async def outbox(username: str = Path(pattern=r"^[a-zA-Z0-9_.-]+$"), request: Request = None):
+async def outbox(request: Request, username: str = Path(pattern=r"^[a-zA-Z0-9_.-]+$")):
     signer = await signer_of(request.method, request.url.path, dict(request.headers))
     outbox = await resolve_outbox(username, signer)
     if outbox is None:
@@ -54,9 +54,9 @@ async def _visible_note(username: str, note_id: str, request: Request) -> Option
 
 
 @router.api_route("/actors/{username}/notes/{note_id}", methods=["GET", "HEAD"], response_class=ActivityPubJSONResponse)
-async def note(username: str = Path(pattern=r"^[a-zA-Z0-9_.-]+$"),
-               note_id: str = Path(pattern=r"^[a-zA-Z0-9_-]+$"),
-               request: Request = None):
+async def note(request: Request,
+               username: str = Path(pattern=r"^[a-zA-Z0-9_.-]+$"),
+               note_id: str = Path(pattern=r"^[a-zA-Z0-9_-]+$")):
     resolved = await _visible_note(username, note_id, request)
     if resolved is None:
         raise HTTPException(status_code=404)
@@ -66,12 +66,12 @@ async def note(username: str = Path(pattern=r"^[a-zA-Z0-9_.-]+$"),
 @router.api_route("/actors/{username}/notes/{note_id}/{name}",
                   methods=["GET", "HEAD"],
                   response_class=ActivityPubJSONResponse)
-async def reactions(username: str = Path(pattern=r"^[a-zA-Z0-9_.-]+$"),
+async def reactions(request: Request,
+                    username: str = Path(pattern=r"^[a-zA-Z0-9_.-]+$"),
                     note_id: str = Path(pattern=r"^[a-zA-Z0-9_-]+$"),
                     name: str = Path(pattern=r"^[a-zA-Z]+$"),
                     page: bool = Query(default=False),
-                    before: Optional[int] = Query(default=None),
-                    request: Request = None):
+                    before: Optional[int] = Query(default=None)):
     note = await _visible_note(username, note_id, request)
     if name not in COLLECTIONS or note is None or note["type"] == "Tombstone":
         raise HTTPException(status_code=404)

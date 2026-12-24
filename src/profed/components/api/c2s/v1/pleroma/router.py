@@ -109,13 +109,13 @@ async def react(status_id: str, emoji: str, claims: Annotated[dict, Depends(curr
                                   to=[row["content"]["actor"]])
 
     def degraded_like(actor_url: str, row: dict, chosen: str) -> LikeActivity:
-        return LikeActivity(id=f"{actor_url}#like/{uuid.uuid4()}",
-                            actor=actor_url,
-                            object=row["content"]["url"],
-                            content=chosen,
-                            published=datetime.now(timezone.utc).isoformat(),
-                            to=[row["content"]["actor"]],
-                            **{"_misskey_reaction": chosen})
+        return LikeActivity.model_validate({"id": f"{actor_url}#like/{uuid.uuid4()}",
+                                            "actor": actor_url,
+                                            "object": row["content"]["url"],
+                                            "content": chosen,
+                                            "published": datetime.now(timezone.utc).isoformat(),
+                                            "to": [row["content"]["actor"]],
+                                            "_misskey_reaction": chosen})
 
     async def published(chosen: str, row: dict, actor_url: str, own: Optional[dict]) -> None:
         if own is not None and own["emoji"] != chosen:

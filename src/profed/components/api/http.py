@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import hashlib
+from collections.abc import Callable, Mapping
 from functools import partial
 from fastapi import HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from profed.sanitize import sanitize_egress, sanitize_as_object, sanitize_c2s_object, skip_nothing
 
 
@@ -15,9 +16,9 @@ def _hash_of_body(response) -> str:
 class ActivityPubJSONResponse(JSONResponse):
     media_type = "application/activity+json"
 
-    def __init__(self, *args, headers=None, **kwargs):
+    def __init__(self, *args, headers: Mapping[str, str | Callable[[Response], str]] | None = None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.headers.update({k: v(self) if callable(v) else v
+        self.headers.update({k: v if isinstance(v, str) else v(self)
                              for k, v in {"Cache-Control": "max-age=180, public", **(headers or {})}.items()})
 
     def render(self, content):

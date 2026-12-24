@@ -565,7 +565,7 @@ class _storage(BaseStorage):
                     for table in ("api.boosts", "api.boost_counts", "api.reactions", "api.reaction_counts")])
 
     async def _sweep_orphans_from(self, table: str) -> int:
-        row = await self.fetch_one(f"""
+        row = await self.expected_row(f"""
             WITH del AS (
                     DELETE FROM {table} AS c
                     WHERE NOT EXISTS (SELECT 1
@@ -920,9 +920,10 @@ class _storage(BaseStorage):
     async def descendants_of(self,
                              root_url: str,
                              max_depth: int,
-                             break_on_author: bool,
                              viewer: Optional[str] = None,
-                             hide: Sequence[str] = ()) -> List[dict]:
+                             hide: Sequence[str] = (),
+                             *,
+                             break_on_author: bool) -> List[dict]:
         return await self.fetch_all("""
             WITH RECURSIVE thread AS
                     (SELECT
@@ -998,16 +999,17 @@ class _storage(BaseStorage):
                         max_depth: int = 20,
                         viewer: Optional[str] = None,
                         hide: Sequence[str] = ()) -> List[dict]:
-        return await self.descendants_of(root_url, max_depth, True, viewer, hide)
+        return await self.descendants_of(root_url, max_depth, viewer, hide, break_on_author=True)
 
     async def discussion_of(self, root_url: str, max_depth: int = 20, viewer: Optional[str] = None) -> List[dict]:
-        return await self.descendants_of(root_url, max_depth, False, viewer)
+        return await self.descendants_of(root_url, max_depth, viewer, break_on_author=False)
 
     async def ancestors_of(self,
                            url: str,
                            max_depth: int,
-                           break_on_author: bool,
-                           viewer: Optional[str] = None) -> List[dict]:
+                           viewer: Optional[str] = None,
+                           *,
+                           break_on_author: bool) -> List[dict]:
         return await self.fetch_all("""
             WITH
                 private_access AS NOT MATERIALIZED
@@ -1055,10 +1057,10 @@ class _storage(BaseStorage):
                                     viewer)
 
     async def thread_ancestors(self, url: str, max_depth: int = 20, viewer: Optional[str] = None) -> List[dict]:
-        return await self.ancestors_of(url, max_depth, True, viewer)
+        return await self.ancestors_of(url, max_depth, viewer, break_on_author=True)
 
     async def discussion_ancestors(self, url: str, max_depth: int = 20, viewer: Optional[str] = None) -> List[dict]:
-        return await self.ancestors_of(url, max_depth, False, viewer)
+        return await self.ancestors_of(url, max_depth, viewer, break_on_author=False)
 
     async def boosts_in(self,
                         object_urls: list[str],
@@ -1114,11 +1116,11 @@ class _storage(BaseStorage):
                                     list(hide))
 
     async def compress_chains(self) -> int:
-        row = await self.fetch_one("SELECT api.compress_reblogs('chain') AS changed")
+        row = await self.expected_row("SELECT api.compress_reblogs('chain') AS changed")
         return row["changed"]
 
     async def compress_cycles(self, sample_size: int) -> int:
-        row = await self.fetch_one("SELECT api.compress_reblogs('cycle', $1) AS changed", sample_size)
+        row = await self.expected_row("SELECT api.compress_reblogs('cycle', $1) AS changed", sample_size)
         return row["changed"]
 
     async def compress_all(self, sample_size: int) -> int:

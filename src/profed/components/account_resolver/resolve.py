@@ -11,8 +11,7 @@ logger = logging.getLogger(__name__)
 
 MAX_HOPS = 6
 
-_SELF_TYPES = ("application/activity+json",
-               "application/ld+json;profile=\"https://www.w3.org/ns/activitystreams\"")
+_SELF_TYPES = ("application/activity+json", "application/ld+json;profile=\"https://www.w3.org/ns/activitystreams\"")
 
 
 class NeedsRequest(Exception):
@@ -103,7 +102,7 @@ def _canonical_from_subject(acct: str, jrd: dict, known: Known, hops: int) -> tu
         return subject, jrd, [acct]
 
     foreign = known.get("jrd", subject)
-    if canonical_url(foreign) is None or canonical_url(foreign) != canonical_url(jrd):
+    if foreign is None or canonical_url(foreign) is None or canonical_url(foreign) != canonical_url(jrd):
         logger.warning("webfinger for %s claims foreign subject %s without backing it", acct, subject)
         return acct, jrd, []
 
@@ -152,7 +151,7 @@ def _confirmed(acct, actor, jrd, known, acct_aliases, url_aliases) -> Optional[R
     candidate = candidate_acct(actor)
     declared = known.get("jrd", candidate) if candidate and candidate != acct else None
 
-    if declared is not None and confirms(declared, url):
+    if candidate is not None and declared is not None and confirms(declared, url):
         return Resolution(candidate, url, actor, acct_aliases + [acct], url_aliases)
 
     if candidate is not None and candidate != acct:

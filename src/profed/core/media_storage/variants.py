@@ -49,7 +49,7 @@ async def scale_image(media_id: str,
 
             img = img.convert("RGB" + ("A"
                                        if fmt_in == "PNG" and img.mode in ("RGBA", "LA", "P") else
-                                       "")).resize((width, height), Image.LANCZOS)
+                                       "")).resize((width, height), Image.Resampling.LANCZOS)
             buf = io.BytesIO()
             img.save(buf, format=fmt_out, **({"quality": 85} if fmt_out in ("JPEG", "WEBP") else {}))
 
@@ -93,7 +93,7 @@ async def box_image(media_id: str,
             height = edge if img.height >= img.width else max(1, round(img.height * edge / img.width))
 
             canvas = Image.new("RGB", (edge, edge), (0, 0, 0))
-            canvas.paste(img.convert("RGB").resize((width, height), Image.LANCZOS),
+            canvas.paste(img.convert("RGB").resize((width, height), Image.Resampling.LANCZOS),
                          ((edge - width) // 2, (edge - height) // 2))
 
             buf = io.BytesIO()

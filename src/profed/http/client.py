@@ -34,19 +34,19 @@ class HttpClient:
                       **kwargs) -> httpx.Response:
         await wait_for(httpx.URL(url).host, _host_interval())
 
-        async def collected(response) -> bytes:
+        async def collected(response, limit: int) -> bytes:
             body = bytearray()
             async for chunk in response.aiter_bytes():
                 body += chunk
-                if len(body) > max_bytes:
-                    raise ResponseTooLarge(f"{url}: more than {max_bytes} bytes")
+                if len(body) > limit:
+                    raise ResponseTooLarge(f"{url}: more than {limit} bytes")
             return bytes(body)
 
         async def whole(client):
             return await (client.request(method, url, **kwargs) if sign is None else
                           client.send(sign(client.build_request(method, url, **kwargs))))
 
-        async def capped(client):
+        async def capped(client, limit: int):
             def prepared(request):
                 return request if sign is None else sign(request)
 
@@ -56,7 +56,7 @@ class HttpClient:
                     response.raise_for_status()
                 return httpx.Response(status_code=response.status_code,
                                       headers=_passed_on(response.headers),
-                                      content=await collected(response),
+                                      content=await collected(response, limit),
                                       request=response.request,
                                       history=response.history)
             finally:
@@ -66,7 +66,7 @@ class HttpClient:
                                      follow_redirects=follow_redirects,
                                      timeout=config().get("profed", {}).get("http_client_timeout")) as client:
             if max_bytes is not None:
-                return await capped(client)
+                return await capped(client, max_bytes)
 
             response = await whole(client)
             if raise_for_status:

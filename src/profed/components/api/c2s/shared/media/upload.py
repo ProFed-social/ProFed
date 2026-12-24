@@ -61,8 +61,11 @@ async def process_upload(username: str,
                          file: UploadFile,
                          description: Optional[str],
                          person: Optional[str] = None) -> MediaAttachment:
+    def content_type() -> str:
+        return file.content_type or ""
+
     def accepted() -> MediaKind:
-        return ((MediaKind.of(file.content_type) if file.content_type in supported_types() else None) or
+        return ((MediaKind.of(content_type()) if content_type() in supported_types() else None) or
                 refused(422, "unsupported_media_type"))
 
     def within_limit(data: bytes, kind: MediaKind) -> bytes:
@@ -105,7 +108,7 @@ async def process_upload(username: str,
         return from_measures(metadata.model_dump())
 
     def mastodon_type(kind: MediaKind) -> str:
-        return "gifv" if kind is MediaKind.image and "gif" in file.content_type else kind.mastodon_type
+        return "gifv" if kind is MediaKind.image and "gif" in content_type() else kind.mastodon_type
 
     async def visible(file_id: str) -> None:
         async def readable() -> None:
@@ -125,7 +128,7 @@ async def process_upload(username: str,
                         await publish(event_type="uploaded",
                                       object_id=stored.file_id,
                                       payload=MediaObject(url=stored.url,
-                                                          content_type=file.content_type,
+                                                          content_type=content_type(),
                                                           size=stored.size,
                                                           uploader=acct_from_username(username),
                                                           person=person,
@@ -139,7 +142,7 @@ async def process_upload(username: str,
                                            type=mastodon_type(kind),
                                            url=stored.url,
                                            preview_url=preview_url,
-                                           mime_type=file.content_type,
+                                           mime_type=content_type(),
                                            filename=file.filename or None,
                                            description=strip_tags(description),
                                            meta=shaped(metadata) if metadata else None)
@@ -151,7 +154,7 @@ async def process_upload(username: str,
                                                     if kind is MediaKind.image else
                                                     probed(stored.file_id, data, kind))))
 
-            return await with_stored(kind, data, await media_storage().store(data, file.content_type))
+            return await with_stored(kind, data, await media_storage().store(data, content_type()))
         return await with_data(kind, within_limit(await file.read(), kind))
 
     return await publish_and_return(kind=accepted())

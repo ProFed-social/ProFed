@@ -5,10 +5,9 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from profed.components.api.c2s.shared.auth import current_user, current_user_optional
+from profed.components.api.c2s.shared.auth import acting_url, claimed_username, current_user, current_user_optional
 from profed.components.api.c2s.shared.pagination import paginated
 from profed.components.api.c2s.shared.statuses import service, user_timeline
-from profed.identity import actor_url_from_username
 
 
 router = APIRouter()
@@ -26,15 +25,12 @@ async def home_timeline(claims: Annotated[dict, Depends(current_user)],
                         limit: int = Query(default=20, ge=1, le=40),
                         max_id: Optional[str] = Query(default=None),
                         since_id: Optional[str] = Query(default=None)):
-    username = claims.get("preferred_username") or claims.get("sub")
-    viewer = actor_url_from_username(username)
-
-    return await service.make_statuses(await (await user_timeline.storage()).fetch(username,
-                                                                                   viewer,
+    return await service.make_statuses(await (await user_timeline.storage()).fetch(claimed_username(claims),
+                                                                                   acting_url(claims),
                                                                                    limit=limit,
                                                                                    max_id=max_id,
                                                                                    since_id=since_id),
-                                       viewer)
+                                       acting_url(claims))
 
 
 @router.get("/timelines/public")

@@ -1,10 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.topics.me_links_topic import (link_id,
-                                          link_parts,
-                                          validate_me_links_event,
-                                          validate_me_links_snapshot_item)
+from profed.topics.me_links_topic import link_id, link_parts, validate_me_links_event, validate_me_links_snapshot_item
 
 
 CHECKED = {"profile_url": "https://p.test/@alice",
@@ -33,10 +30,6 @@ def test_an_unknown_verb_is_rejected():
 
 def test_a_check_without_a_time_is_rejected():
     assert validate_me_links_event("verified", {}) is None
-
-
-def test_a_check_without_a_stability_is_rejected():
-    assert validate_me_links_event("verified", {"checked_at": "2026-08-30T10:00:00+00:00"}) is None
 
 
 def test_a_check_without_a_stability_is_rejected():
@@ -78,11 +71,11 @@ def test_the_link_id_joins_both_urls():
 def test_the_link_id_can_be_taken_apart_again():
     parts = link_parts(link_id("https://a.test/@alice", "https://b.test/x"))
 
-    assert parts == ["https://a.test/@alice", "https://b.test/x"]
+    assert parts == ("https://a.test/@alice", "https://b.test/x")
 
 
 def test_a_link_with_a_pipe_stays_intact():
     parts = link_parts(link_id("https://a.test/@alice", "https://b.test/x|y"))
 
-    assert parts == ["https://a.test/@alice", "https://b.test/x|y"]
+    assert parts == ("https://a.test/@alice", "https://b.test/x|y")
 

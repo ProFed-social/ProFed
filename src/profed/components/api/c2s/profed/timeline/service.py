@@ -41,7 +41,11 @@ async def _activities(store, tree, viewer) -> list:
 
 
 async def _changes(store, discussion_root, shown, viewer) -> list:
-    tree = await store.descendants_of(discussion_root, max_depth(), False, viewer=viewer, hide=("direct",))
+    tree = await store.descendants_of(discussion_root,
+                                      max_depth(),
+                                      viewer=viewer,
+                                      hide=("direct",),
+                                      break_on_author=False)
     rows = await _activities(store, tree, viewer)
     newest = newest_of(rows)
 

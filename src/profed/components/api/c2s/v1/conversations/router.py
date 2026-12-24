@@ -6,12 +6,11 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, Query
 
-from profed.components.api.c2s.shared.auth import current_user
+from profed.components.api.c2s.shared.auth import acting_url, current_user
 from profed.components.api.c2s.shared.conversations import storage as conversations
 from profed.components.api.c2s.shared.known_accounts import storage as known_accounts
 from profed.components.api.c2s.shared.pagination import cursor_in, only, paginated
 from profed.components.api.c2s.shared.statuses import as_objects, service
-from profed.identity import actor_url_from_username
 from profed.models.mastodon import Account, Conversation, Status, placeholder_account
 
 
@@ -29,7 +28,7 @@ def init(config: dict) -> None:
 async def get_conversations(claims: Annotated[dict, Depends(current_user)],
                             limit: int = Query(default=20, ge=1, le=40),
                             max_id: Optional[str] = Query(default=None)):
-    viewer = actor_url_from_username(claims.get("preferred_username") or claims.get("sub"))
+    viewer = acting_url(claims)
 
     async def accounts_of(actor_urls: list[str]) -> list[Account]:
         async def resolve(actor_url: str) -> Account:
@@ -71,7 +70,7 @@ async def conversation_messages(conversation_id: str,
                                                                                              max_id),
                                            viewer)
 
-    return (await seen_by(actor_url_from_username(claims.get("preferred_username") or claims.get("sub")))
+    return (await seen_by(acting_url(claims))
             if conversation_id.isdigit() else
             [])
 

@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import pytest
+
 from profed.core.persistence.base_storage import BaseStorage
 
 
@@ -45,6 +47,15 @@ async def test_fetch_one_returns_the_row():
 
 async def test_fetch_one_returns_nothing_without_a_row():
     assert await _storage().fetch_one("SELECT 1") is None
+
+
+async def test_an_expected_row_is_returned():
+    assert await _storage(row={"x": 1}).expected_row("SELECT 1") == {"x": 1}
+
+
+async def test_a_missing_row_that_was_expected_is_an_error():
+    with pytest.raises(LookupError, match="no row for SELECT 1"):
+        await _storage().expected_row("SELECT 1")
 
 
 async def test_fetch_all_returns_the_rows():

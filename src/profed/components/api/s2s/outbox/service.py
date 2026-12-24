@@ -30,11 +30,13 @@ def _signs_for_a_server(signer: Optional[dict]) -> bool:
 
 
 async def _reach_of(signer: Optional[dict], author_url: str) -> tuple[list, list, bool]:
-    addressed = [] if signer is None else [signer["actor_url"]]
-    hosts = [_host_of(signer["actor_url"])] if _signs_for_a_server(signer) else []
-    return (addressed,
-            hosts,
-            (False if signer is None else await (await followers_storage()).follows(author_url, addressed, hosts)))
+    async def reached(actor_url: str, hosts: list) -> tuple[list, list, bool]:
+        return [actor_url], hosts, await (await followers_storage()).follows(author_url, [actor_url], hosts)
+
+    return (([], [], False)
+            if signer is None else
+            await reached(signer["actor_url"],
+                          [_host_of(signer["actor_url"])] if _signs_for_a_server(signer) else []))
 
 
 async def software_of_signer(signer: Optional[dict]) -> Optional[str]:
@@ -50,13 +52,13 @@ async def attributed_for(documents: list[dict], signer: Optional[dict]) -> list[
             documents)
 
 
-async def resolve_outbox(username: str, signer: Optional[dict] = None) -> OrderedCollection:
+async def resolve_outbox(username: str, signer: Optional[dict] = None) -> Optional[OrderedCollection]:
     author_url = actor_url_from_username(username)
     activities = await (await storage()).fetch(username, *await _reach_of(signer, author_url))
 
-    return (OrderedCollection(id=f"{author_url}/outbox",
-                              totalItems=len(activities),
-                              orderedItems=await attributed_for(activities, signer))
+    return (OrderedCollection.model_validate({"id": f"{author_url}/outbox",
+                                              "totalItems": len(activities),
+                                              "orderedItems": await attributed_for(activities, signer)})
             if activities is not None else
             None)
 
@@ -69,10 +71,9 @@ def _tombstone(url: str, deleted_at) -> dict:
 
 
 def _may_see(row: dict, addressed: list, hosts: list, follows: bool) -> bool:
-    return (row["visibility"] == "public"
-            or (row["visibility"] == "followers" and follows)
-            or any(recipient in addressed or _host_of(recipient) in hosts
-                   for recipient in row["recipients"]))
+    return (row["visibility"] == "public" or
+            (row["visibility"] == "followers" and follows) or
+            any(recipient in addressed or _host_of(recipient) in hosts for recipient in row["recipients"]))
 
 
 async def resolve_note(username: str, note_id: str, signer: Optional[dict] = None) -> Optional[dict]:

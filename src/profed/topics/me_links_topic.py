@@ -15,7 +15,8 @@ def link_id(actor_url: str, link_url: str) -> str:
 
 
 def link_parts(object_id: str) -> tuple[str, str]:
-    return object_id.split("|", 1)
+    actor_url, link_url = object_id.split("|", 1)
+    return actor_url, link_url
 
 
 def validate_me_links_event(event_type: str, payload: Dict) -> Optional[Dict]:

@@ -4,6 +4,7 @@
 import logging
 import re
 from html import unescape
+from typing import Any
 import nh3
 from pydantic import BaseModel
 
@@ -141,7 +142,7 @@ def _sanitize_dict(value, html_fields, skip):
             for key, v in value.items()}
 
 
-def sanitize_document(value, html_fields=as2_html_fields, skip=skip_nothing):
+def sanitize_document(value, html_fields=as2_html_fields, skip=skip_nothing) -> Any:
     return (type(value).model_validate(sanitize_document(value.model_dump(by_alias=True), html_fields, skip))
             if isinstance(value, BaseModel) else
             _sanitize_dict(value, html_fields, skip)

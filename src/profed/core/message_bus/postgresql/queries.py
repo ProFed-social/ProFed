@@ -43,14 +43,18 @@ async def last_id_of(conn: Connection | PoolConnectionProxy, schema: str, topic:
 
 
 async def present_count(conn: Connection | PoolConnectionProxy, schema: str, topic: str, lo: int, hi: int) -> int:
-    return int(await conn.fetchval(f"""SELECT count(*) AS n
-                                       FROM {schema}.{topic}
-                                       WHERE id BETWEEN $1 AND $2""",
-                                   lo,
-                                   hi))
+    return await conn.fetchval(f"""SELECT count(*) AS n
+                                   FROM {schema}.{topic}
+                                   WHERE id BETWEEN $1 AND $2""",
+                               lo,
+                               hi) or 0
 
 
-async def fetch_page(conn: Connection, schema: str, topic: str, since: int, window: int) -> list[Row]:
+async def fetch_page(conn: Connection | PoolConnectionProxy,
+                     schema: str,
+                     topic: str,
+                     since: int,
+                     window: int) -> list[Row]:
     return [as_row(record)
             for record in await conn.fetch(f"""
                                            SELECT id, event_type, object_id, payload, emitted_at

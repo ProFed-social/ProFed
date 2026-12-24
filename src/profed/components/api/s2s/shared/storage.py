@@ -22,10 +22,10 @@ def build_storage(table_name: str) \
                                api.{self._table_name} (username TEXT PRIMARY KEY)""")
 
         async def exists(self, username: str) -> bool:
-            row = await self.fetch_one(f"""SELECT count(*) c
-                                           FROM api.{self._table_name}
-                                           WHERE username = $1""",
-                                       username)
+            row = await self.expected_row(f"""SELECT count(*) c
+                                              FROM api.{self._table_name}
+                                              WHERE username = $1""",
+                                          username)
             return row["c"] > 0
 
         async def add(self, username: str) -> None:
@@ -47,7 +47,6 @@ def build_storage(table_name: str) \
         _instance = _storage(await init_pool(config))
 
     async def storage() -> _storage:
-        nonlocal _instance
         if _instance is None:
             raise NotReady(f"{table_name.capitalize()} storage is not initialized.")
         return _instance

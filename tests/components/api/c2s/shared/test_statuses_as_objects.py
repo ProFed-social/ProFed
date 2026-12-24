@@ -433,6 +433,16 @@ async def test_boosts_in_counts_an_actor_once_per_object(fake_pool, fake_conn):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("ancestors, breaks_on_author", [("thread_ancestors", True), ("discussion_ancestors", False)])
+async def test_only_a_thread_ends_at_another_author(fake_pool, fake_conn, ancestors, breaks_on_author):
+    fake_conn.fetch.return_value = []
+
+    await getattr(await as_objects.storage(), ancestors)("https://x/notes/5")
+
+    assert fake_conn.fetch.await_args.args[1:] == ("https://x/notes/5", 20, breaks_on_author, None)
+
+
+@pytest.mark.asyncio
 async def test_discussion_of_walks_all_authors_via_break_flag(fake_pool, fake_conn):
     fake_conn.fetch.return_value = [{"url": "https://r/root", "content": {"id": "1"}}]
 

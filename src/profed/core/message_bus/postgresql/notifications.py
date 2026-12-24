@@ -17,8 +17,8 @@ def _make_notifier():
         for event in channels.get(channel, ()):
             event.set()
 
-    def _alive() -> bool:
-        return connection is not None and not connection.is_closed()
+    def living():
+        return connection if connection is not None and not connection.is_closed() else None
 
     async def _connect(pool) -> None:
         nonlocal connection
@@ -33,11 +33,12 @@ def _make_notifier():
             first = event not in known and not known
             known.add(event)
 
-            if not _alive():
+            current = living()
+            if current is None:
                 connection = None
                 await _connect(pool)
             elif first:
-                await connection.add_listener(channel, _notify)
+                await current.add_listener(channel, _notify)
 
     async def forget(channel: str, event: asyncio.Event) -> None:
         async with lock:
@@ -47,9 +48,10 @@ def _make_notifier():
                 return
 
             del channels[channel]
-            if _alive():
+            current = living()
+            if current is not None:
                 try:
-                    await connection.remove_listener(channel, _notify)
+                    await current.remove_listener(channel, _notify)
                 except Exception as exc:
                     logger.warning("could not stop listening on %s: %r", channel, exc)
 

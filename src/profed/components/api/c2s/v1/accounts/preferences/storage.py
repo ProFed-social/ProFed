@@ -60,22 +60,35 @@ class _Storage(BaseStorage):
                            self.DEFAULT_SENSITIVE,
                            self.DEFAULT_LANGUAGE)
 
-    async def get(self, username: str) -> dict | None:
-        return await self.fetch_one("""SELECT privacy, sensitive, language
-                                       FROM (SELECT 1 AS priority,
-                                                    privacy::text,
-                                                    sensitive,
-                                                    language
-                                             FROM api.preferences
-                                             WHERE username = $1
-                                             UNION ALL
-                                             SELECT 2, $2, $3, $4) ranked
-                                       ORDER BY priority
-                                       LIMIT 1""",
-                                    username,
-                                    self.DEFAULT_PRIVACY,
-                                    self.DEFAULT_SENSITIVE,
-                                    self.DEFAULT_LANGUAGE)
+    async def get(self, username: str) -> dict:
+        return await self.expected_row("""
+            SELECT
+                privacy,
+                sensitive,
+                language
+            FROM
+                (SELECT
+                     1 AS priority,
+                     privacy::text,
+                     sensitive,
+                     language
+                 FROM
+                     api.preferences
+                 WHERE
+                     username = $1
+                 UNION ALL
+                 SELECT
+                     2,
+                     $2,
+                     $3,
+                     $4) AS ranked
+            ORDER BY
+                priority
+            LIMIT 1""",
+                                       username,
+                                       self.DEFAULT_PRIVACY,
+                                       self.DEFAULT_SENSITIVE,
+                                       self.DEFAULT_LANGUAGE)
 
     async def get_credentials(self, username: str) -> dict | None:
         return await self.fetch_one("""SELECT a.payload,

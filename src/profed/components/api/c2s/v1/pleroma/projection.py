@@ -24,8 +24,8 @@ async def _remembered(event_type: str, object_id: str, payload: dict) -> None:
 
 async def _forgotten(event_type: str, object_id: str, payload: dict) -> None:
     undone = payload["activity"].get("object")
-    if isinstance(undone, dict) and undone.get("type") in REACTION_VERBS:
-        await (await storage()).forget(undone.get("id"))
+    if isinstance(undone, dict) and undone.get("type") in REACTION_VERBS and undone.get("id"):
+        await (await storage()).forget(undone["id"])
 
 
 handle_events, rebuild, _ = build_projection(topic=activities,

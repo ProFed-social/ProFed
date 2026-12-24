@@ -94,7 +94,8 @@ async def _pursue(source, sequence_id, entry, need, rows, now) -> float:
 
     if action == "wait":
         return decision.due_in(row, now, _config)
-    elif action == "give_up":
+
+    if action == "give_up":
         await _finish("unresolved", source, sequence_id, entry, now)
     elif action == "claim":
         await _run_request(source,
@@ -107,7 +108,7 @@ async def _pursue(source, sequence_id, entry, need, rows, now) -> float:
     return 0.0
 
 
-async def step(key, queue) -> bool:
+async def step(key, queue) -> float | None:
     source, sequence_id = key
     entry = None
     while not queue.empty():

@@ -18,17 +18,23 @@ from profed.models.activity_pub import (AnnounceActivity,
                                         UndoAnnounceActivity,
                                         LikeActivity,
                                         UndoLikeActivity)
-from profed.models.mastodon import DiscussionContext, Status, StatusContext, media_attachments_from_attachment
+from profed.models.mastodon import (Account,
+                                    DiscussionContext,
+                                    Status,
+                                    StatusContext,
+                                    media_attachments_from_attachment,
+                                    mentions_from_tag,
+                                    placeholder_account)
 from profed.models.activity_pub.vocabulary import public_collection
 from profed.models.organization import credits_members
 from profed.components.api.c2s.shared.activities import publish_activity
 from profed.components.api.c2s.shared.auth import (acting_url,
+                                                   claimed_username,
                                                    current_user,
                                                    current_user_optional,
                                                    recorded_person,
                                                    viewer_of)
 from profed.components.api.c2s.shared.actors.service import resolve_actor
-from profed.models.mastodon import mentions_from_tag
 from profed.components.api.c2s.shared.pagination import cursor_in, only, paginated
 from profed.topics.bookmarks_topic import publish_bookmark
 from profed.components.api.c2s.shared.known_accounts.service import cached_multiple
@@ -83,11 +89,15 @@ async def attributed(claims: dict) -> str | list[str]:
 
     return (await authors(actor_url_from_username(claims["preferred_username"]))
             if claims.get("organization") else
-            actor_url_from_username(claims.get("preferred_username") or claims["sub"]))
+            acting_url(claims))
+
+
+async def account_of(username: str) -> Account:
+    return await resolve_actor(username) or placeholder_account(actor_url_from_username(username))
 
 
 async def credited_in(note: Note, claims: dict) -> dict:
-    return {"attributed_to": [await resolve_actor(claims["person"])]} if isinstance(note.attributedTo, list) else {}
+    return {"attributed_to": [await account_of(claims["person"])]} if isinstance(note.attributedTo, list) else {}
 
 
 class StatusCreate(BaseModel):
@@ -102,9 +112,7 @@ class StatusCreate(BaseModel):
 
 @router.post("/statuses")
 async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(current_user)]):
-    username = claims.get("preferred_username") or claims.get("sub")
-    if not username:
-        raise HTTPException(status_code=401, detail="invalid_token")
+    username = claimed_username(claims)
 
     if len(body.status) > int(_config.get("status_max_characters", 5000)):
         raise HTTPException(status_code=422, detail="status too long")
@@ -207,7 +215,7 @@ async def create_status(body: StatusCreate, claims: Annotated[dict, Depends(curr
                       mentions=mentions_from_tag(mentions.tag_cc(resolved)[0]),
                       media_attachments=media_attachments_from_attachment(created.attachment or []),
                       profed=await credited_in(created, claims),
-                      account=await resolve_actor(username))
+                      account=await account_of(username))
 
     async def posted(actor_url: str, content: str, linked: str, resolved: list) -> Status:
         async def parent() -> Optional[dict]:
@@ -456,10 +464,10 @@ async def _listed_by(status_id: str, viewer: Optional[str], limit: int, max_id, 
 @router.get("/statuses/{status_id}/favourited_by")
 @paginated(convert=only("account"), cursor=cursor_in("mastodon_id"))
 async def favourited_by(status_id: str,
+                        claims: Annotated[dict, Depends(current_user)],
                         limit: int = Query(default=40, ge=1, le=80),
                         max_id: Optional[str] = Query(default=None),
-                        since_id: Optional[str] = Query(default=None),
-                        claims: Annotated[dict, Depends(current_user)] = None):
+                        since_id: Optional[str] = Query(default=None)):
     return await _listed_by(status_id,
                             viewer_of(claims),
                             limit,
@@ -471,10 +479,10 @@ async def favourited_by(status_id: str,
 @router.get("/statuses/{status_id}/reblogged_by")
 @paginated(convert=only("account"), cursor=cursor_in("mastodon_id"))
 async def reblogged_by(status_id: str,
+                       claims: Annotated[dict, Depends(current_user)],
                        limit: int = Query(default=40, ge=1, le=80),
                        max_id: Optional[str] = Query(default=None),
-                       since_id: Optional[str] = Query(default=None),
-                       claims: Annotated[dict, Depends(current_user)] = None):
+                       since_id: Optional[str] = Query(default=None)):
     return await _listed_by(status_id,
                             viewer_of(claims),
                             limit,

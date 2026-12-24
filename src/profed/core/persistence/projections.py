@@ -3,7 +3,7 @@
 
 import asyncio
 import logging
-from typing import Optional, Dict, Callable, Awaitable, Coroutine, Tuple, Any
+from typing import Optional, Dict, Callable, Awaitable, Coroutine, Mapping, Tuple, Any
 from profed.core.message_bus import message_bus, TICK, CatchUp
 from profed.core.message_bus.source_key import source_key
 from .unusable import unusable_data
@@ -74,7 +74,7 @@ Runner = Callable[[], Coroutine[Any, Any, None]]
 
 def build_projection(topic: Dict,
                      init: Callable[[], Awaitable[None]],
-                     on_message_type: Dict[str, Callable[..., Awaitable[None]]],
+                     on_message_type: Mapping[str, Callable[..., Awaitable[None]]],
                      on_snapshot_item: Callable[[Dict], Awaitable[None]],
                      verify_event: Optional[Callable[[str, Dict], bool]] = None,
                      verify_snapshot_item: Optional[Callable[[Dict], bool]] = None,

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import pytest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from profed.core import message_bus
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -74,6 +74,14 @@ def test_verify_credentials_returns_account(client):
     assert data["display_name"] == "Alice Example"
     assert data["note"] == "Software engineer"
     assert data["acct"] == "alice@example.com"
+
+
+def test_verify_credentials_asks_for_the_logged_in_account(client):
+    found = AsyncMock(return_value=LOCAL_ACCOUNT)
+    with patch("profed.components.api.c2s.v1.accounts.router.credential_account", found):
+        client.get("/accounts/verify_credentials")
+
+    found.assert_awaited_once_with("alice")
 
 
 def test_verify_credentials_unknown_actor_returns_404(client):
@@ -653,6 +661,15 @@ def test_get_preferences_returns_defaults(client):
     assert response.status_code == 200
     assert response.json()["posting:default:visibility"] == "public"
     assert response.json()["posting:default:language"] == "en"
+
+
+def test_everyone_gets_their_own_preferences(client):
+    get = AsyncMock(return_value={"privacy": "public", "sensitive": False, "language": "en"})
+    with patch("profed.components.api.c2s.v1.accounts.router.preferences_storage",
+               AsyncMock(return_value=Mock(get=get))):
+        client.get("/preferences")
+
+    get.assert_awaited_once_with("alice")
 
 
 def test_update_credentials_returns_account(client):

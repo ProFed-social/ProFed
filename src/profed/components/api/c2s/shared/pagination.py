@@ -56,7 +56,7 @@ def paginated(convert=unchanged, cursor=the_id):
                 response.headers["Link"] = _links(request, cursor(rows[0]), cursor(rows[-1]))
             return convert(rows)
 
-        paginating.__signature__ = _asking_for_request_and_response(inspect.signature(endpoint))
+        setattr(paginating, "__signature__", _asking_for_request_and_response(inspect.signature(endpoint)))
         return paginating
 
     return wrapping

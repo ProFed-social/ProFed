@@ -60,7 +60,7 @@ def Reader(pool: Pool, config: dict[str, str], topic: str):
             if not subscription.queue.full():
                 subscription.queue.put_nowait(None)
 
-    async def run() -> None:
+    async def run(source) -> None:
         message_event = asyncio.Event()
         wait = min_wait
 
@@ -69,7 +69,7 @@ def Reader(pool: Pool, config: dict[str, str], topic: str):
                 message_event.clear()
 
                 try:
-                    rows = await stream.page()
+                    rows = await source.page()
                 except (PostgresConnectionError, OSError) as error:
                     logger.warning("reader could not read %s, retrying: %r", topic, error)
                     await asyncio.sleep(wait)
@@ -107,7 +107,7 @@ def Reader(pool: Pool, config: dict[str, str], topic: str):
             subscription = Subscription(own, size)
             subscriptions.append(subscription)
             if task is None:
-                task = asyncio.create_task(run())
+                task = asyncio.create_task(run(stream))
                 task.add_done_callback(stopped)
 
             return subscription
@@ -124,17 +124,19 @@ def Reader(pool: Pool, config: dict[str, str], topic: str):
     return _Reader()
 
 
-_readers: dict[tuple[str, str], object] = {}
+def create_readers():
+    readers = {}
+
+    def reader(pool: Pool, config: dict[str, str], topic: str):
+        key = (config["schema"], topic)
+        known = readers.get(key)
+        if known is None or known.pool is not pool:
+            known = readers[key] = Reader(pool, config, topic)
+
+        return known
+
+    return reader
 
 
-def reader(pool: Pool, config: dict[str, str], topic: str):
-    key = (config["schema"], topic)
-    if key not in _readers or _readers[key].pool is not pool:
-        _readers[key] = Reader(pool, config, topic)
-
-    return _readers[key]
-
-
-def forget_readers() -> None:
-    _readers.clear()
+reader = create_readers()
 

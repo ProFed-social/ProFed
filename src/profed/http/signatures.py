@@ -5,6 +5,7 @@ import base64
 import hashlib
 from datetime import datetime, timezone
 from email.utils import format_datetime
+from typing import cast
 from urllib.parse import urlparse
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -30,15 +31,13 @@ def sign_request(method: str, url: str, body: bytes, key_id: str, private_key_pe
         return parsed.netloc, (parsed.path or "/")
 
     def _covered(date, digest, host, path):
-        return ({"Host": host,
-                 "Date": date,
-                 **({"Digest": digest} if digest else  {})},
-                 ([("(request-target)", f"{method.lower()} {path}"), ("host", host), ("date", date)] +
-                  ([("digest", digest)] if digest else [])))
+        return ({"Host": host, "Date": date, **({"Digest": digest} if digest else {})},
+                ([("(request-target)", f"{method.lower()} {path}"), ("host", host), ("date", date)] +
+                 ([("digest", digest)] if digest else [])))
 
     def _signature(private_key_pem, result, covered):
         def _private_key(private_key_pem) -> RSAPrivateKey:
-            return serialization.load_pem_private_key(private_key_pem.encode(), password=None)
+            return cast(RSAPrivateKey, serialization.load_pem_private_key(private_key_pem.encode(), password=None))
 
         def _signature(covered, private_key_pem):
             return base64.b64encode(_private_key(private_key_pem).sign("\n".join(f"{name}: {value}"
@@ -50,7 +49,6 @@ def sign_request(method: str, url: str, body: bytes, key_id: str, private_key_pe
                                f'headers="{" ".join(name for name, _ in covered)}",'
                                f'signature="{_signature(covered, private_key_pem)}"'),
                  **result})
-
 
     return _signature(private_key_pem,
                       *_covered(format_datetime(datetime.now(timezone.utc), usegmt=True),
@@ -107,17 +105,16 @@ def verify_request(method: str, path: str, headers: dict, body: bytes, public_ke
 
     def _request_target(method, path, and_then):
         def _rt(h, headers_list, signature_b64):
-            parts = [f"(request-target): {method.lower()} {path}"
-                     if hdr == "(request-target)"  else
-                     [None if value is None else f"{hdr}: {value}" for value in (h.get(hdr), )][0]
-                     for hdr in headers_list]
-            return False if any(p is None for p in parts) else and_then(signature_b64, "\n".join(parts))
+            known = {**h, "(request-target)": f"{method.lower()} {path}"}
+            return (and_then(signature_b64, "\n".join(f"{name}: {known[name]}" for name in headers_list))
+                    if all(name in known for name in headers_list) else
+                    False)
         return _rt
 
     def _verify_signature(public_key_pem):
         def _vs(signature_b64, signed_string):
             try:
-                public_key: RSAPublicKey = serialization.load_pem_public_key(public_key_pem.encode())
+                public_key = cast(RSAPublicKey, serialization.load_pem_public_key(public_key_pem.encode()))
                 public_key.verify(base64.b64decode(signature_b64),
                                   signed_string.encode(),
                                   padding.PKCS1v15(),
@@ -129,8 +126,5 @@ def verify_request(method: str, path: str, headers: dict, body: bytes, public_ke
         return _vs
 
     return _sig_header(_normalized_headers(headers),
-                       and_then=_signature(and_then=_digest(body,
-                                                            and_then=_request_target(method,
-                                                                                     path,
-                                                                                     and_then=_verify_signature(public_key_pem)))))()
+                       _signature(_digest(body, _request_target(method, path, _verify_signature(public_key_pem)))))()
 

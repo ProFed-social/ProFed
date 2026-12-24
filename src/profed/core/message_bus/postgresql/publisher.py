@@ -1,60 +1,39 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from contextlib import asynccontextmanager
+from typing import Any
 
-from typing import Callable, Dict, Any, Coroutine
-from asyncpg import Pool, Connection
-from asyncpg.transaction import Transaction
+from asyncpg import Connection, Pool
+from asyncpg.pool import PoolConnectionProxy
 
 
-def _publish(conn: Connection, topic: str, schema: str) \
-        -> Callable[[str, str, Dict[str, Any] | None, int | None], Coroutine[Any, Any, int | None]]:
+def publishing_on(conn: Connection | PoolConnectionProxy, schema: str, topic: str):
     async def publish(event_type: str,
-                      object_id:  str,
-                      payload:    Dict[str, Any] | None = None,
+                      object_id: str,
+                      payload: dict[str, Any] | None = None,
                       message_id=None) -> int | None:
-        row = await conn.fetchrow(f"""
-                           INSERT INTO {schema}.{topic}
-                                       (event_type, object_id, payload, message_id)
-                           VALUES ($1, $2, $3, $4)
-                           ON CONFLICT (message_id) DO NOTHING
-                           RETURNING id
-                           """,
-                           event_type,
-                           object_id,
-                           payload if payload is not None else {},
-                           message_id)
-        return None if row is None else row["id"]
+        return await conn.fetchval(f"""
+            INSERT INTO
+                {schema}.{topic} (event_type, object_id, payload, message_id)
+            VALUES
+                ($1, $2, $3, $4)
+            ON CONFLICT (message_id) DO NOTHING
+            RETURNING
+                id""",
+                                   event_type,
+                                   object_id,
+                                   payload if payload is not None else {},
+                                   message_id)
+
     return publish
 
 
-class Publisher:
-    def __init__(self, pool: Pool, schema: str, topic: str):
-        self._pool: Pool = pool
-        self._schema: str = schema
-        self._topic: str = topic
-        self._context = None
-        self._conn: Connection | None = None
-        self._tx: Transaction | None = None
+@asynccontextmanager
+async def publishing(pool: Pool, schema: str, topic: str):
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            yield publishing_on(conn, schema, topic)
 
-    async def __aenter__(self) \
-            -> Callable[[str, str, Dict[str, Any] | None, int | None], Coroutine[Any, Any, int | None]]:
-        self._context = self._pool.acquire()
-        self._conn = await self._context.__aenter__()
-        self._tx = self._conn.transaction()
-        await self._tx.start()
-
-        return _publish(self._conn, self._topic, self._schema)
-
-    async def __aexit__(self, exc_type, exc, tb) -> None:
-        try:
-            if self._tx is not None:
-                if exc_type:
-                    await self._tx.rollback()
-                    raise exc
-                else:
-                    await self._tx.commit()
-                    await self._conn.execute(f"NOTIFY {self._schema}_{self._topic}")
-        finally:
-            await self._context.__aexit__(exc_type, exc, tb)
+        await conn.execute(f"NOTIFY {schema}_{topic}")
 

@@ -48,6 +48,7 @@ def test_the_history_asks_for_the_reader(client):
 
     store = storage.return_value
     store.reaction_counts_of.assert_awaited_once_with("https://example.com/actors/alice")
+    store.last_toned_reaction_of.assert_awaited_once_with("https://example.com/actors/alice")
 
 
 def _handles(deactivate, path):

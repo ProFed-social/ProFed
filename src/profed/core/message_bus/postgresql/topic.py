@@ -5,9 +5,9 @@
 from typing import Dict, Any, AsyncGenerator, Tuple
 import asyncio
 from asyncpg import Pool
-from .publisher import Publisher
+from .publisher import publishing
 from .queries import last_id_of
-from .snapshot import SnapshotPublisher, last_snapshot, last_snapshot_id
+from .snapshot import last_snapshot, last_snapshot_id, publishing_snapshots
 from .subscriber import head, subscribe
 
 
@@ -17,11 +17,11 @@ class Topic:
         self._config = config
         self._name = name
 
-    def publish(self) -> Publisher:
-        return Publisher(self._pool, self._config["schema"], self._name)
+    def publish(self):
+        return publishing(self._pool, self._config["schema"], self._name)
 
-    def publish_snapshot(self) -> SnapshotPublisher:
-        return SnapshotPublisher(self._pool, self._config["schema"], self._name)
+    def publish_snapshot(self):
+        return publishing_snapshots(self._pool, self._config["schema"], self._name)
 
     def subscribe(self, last_seen: int = 0, caught_up: asyncio.Event | None = None) \
             -> AsyncGenerator[Tuple[int, str, str, Any, Dict[str, Any]], None]:

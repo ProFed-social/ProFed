@@ -15,7 +15,8 @@ from profed.components.api.c2s.shared.auth import (acting_url,
                                                    current_user,
                                                    current_user_optional,
                                                    recorded_person,
-                                                   refused)
+                                                   refused,
+                                                   viewer_of)
 from profed.components.api.c2s.shared.follows.storage import storage as follows_storage
 from profed.components.api.c2s.shared.known_accounts.service import (lookup_by_id,
                                                                      lookup_by_acct,
@@ -33,7 +34,7 @@ from profed.components.api.c2s.v1.accounts.preferences.storage import storage as
 from profed.components.api.c2s.v1.accounts.statuses.storage import storage as user_statuses_storage
 from profed.components.api.http import MastodonJSONResponse, not_found_if_none
 from profed.core.message_bus import message_bus
-from profed.identity import actor_url_from_username, domain as instance_domain, username_from_actor_url
+from profed.identity import domain as instance_domain, username_from_actor_url
 from profed.languages import is_supported
 from profed.models.activity_pub import AcceptActivity, Activity, RejectActivity
 from profed.models.mastodon import Relationship, Account
@@ -52,32 +53,21 @@ def init(config: dict) -> None:
 
 @router.get("/accounts/verify_credentials")
 async def verify_credentials(claims: Annotated[dict, Depends(current_user)]):
-    username = claims.get("preferred_username") or claims.get("sub")
-
-    if not username:
-        raise HTTPException(status_code=401, detail="invalid_token")
-
-    account = not_found_if_none(await credential_account(username), "account_not_found")
+    account = not_found_if_none(await credential_account(claimed_username(claims)), "account_not_found")
 
     return MastodonJSONResponse(jsonable_encoder(account), skip=skip_source)
 
 
 @router.get("/accounts/relationships")
-async def relationships(account_ids: list[str] = Query(default=[], alias="id[]"),
-                        claims: Annotated[dict, Depends(current_user)] = None):
-    username = claims.get("preferred_username") or claims.get("sub")
-    if not username:
-        raise HTTPException(status_code=401, detail="invalid_token")
-
-    async def _resolve_account_id(query):
+async def relationships(claims: Annotated[dict, Depends(current_user)],
+                        account_ids: list[str] = Query(default=[], alias="id[]")):
+    async def id_of(query: str) -> Optional[int]:
         account = await _resolve_account(query, {})
-        if account is not None:
-            return int(account.id)
-        return None
+        return int(account.id) if account is not None else None
 
     resolved = {query: account_id
-                async for query, account_id in ((q, int(q) if q.isdigit() else await _resolve_account_id(q))
-                                                for q in account_ids)
+                for query, account_id in [(query, int(query) if query.isdigit() else await id_of(query))
+                                          for query in account_ids]
                 if account_id is not None}
 
     flags = await (await follows_storage()).relationships(acting_url(claims), list(resolved.values()))
@@ -136,20 +126,14 @@ async def follow(account_id: str, claims: Annotated[dict, Depends(current_user)]
 
 
 @router.get("/accounts/familiar_followers")
-async def familiar_followers(account_ids: list[str] = Query(default=[], alias="id[]"),
-                             claims: Annotated[dict, Depends(current_user)] = None):
+async def familiar_followers(claims: Annotated[dict, Depends(current_user)],
+                             account_ids: list[str] = Query(default=[], alias="id[]")):
     return []
 
 
 @router.get("/accounts/{account_id}/featured_tags")
 async def featured_tags(account_id: str):
     return []
-
-
-def _viewer(claims: dict | None) -> str | None:
-    return (actor_url_from_username(claims.get("preferred_username") or claims.get("sub"))
-            if claims else
-            None)
 
 
 @router.get("/accounts/{account_id}/statuses")
@@ -165,8 +149,8 @@ async def account_statuses(account_id: str,
                                                                                          limit=limit,
                                                                                          max_id=max_id,
                                                                                          since_id=since_id,
-                                                                                         viewer=_viewer(claims)),
-                                       _viewer(claims))
+                                                                                         viewer=viewer_of(claims)),
+                                       viewer_of(claims))
 
 
 @router.post("/accounts/{account_id}/unfollow")
@@ -262,10 +246,6 @@ async def get_mutes(claims: Annotated[dict, Depends(current_user)], limit: int =
 @router.get("/follow_requests")
 async def get_follow_requests(claims: Annotated[dict, Depends(current_user)],
                               limit: int = Query(default=40, ge=1, le=80)):
-    username = claims.get("preferred_username") or claims.get("sub")
-    if not username:
-        raise HTTPException(status_code=401, detail="invalid_token")
-
     requests = await (await follows_storage()).follow_requests(acting_url(claims))
     return [account
             for account in [await lookup_by_acct(row["follower"])
@@ -317,8 +297,7 @@ async def reject_follow_request(account_id: str, claims: Annotated[dict, Depends
 
 @router.get("/preferences")
 async def get_preferences(claims: Annotated[dict, Depends(current_user)]):
-    username = claims.get("preferred_username") or claims.get("sub")
-    prefs = await (await preferences_storage()).get(username)
+    prefs = await (await preferences_storage()).get(claimed_username(claims))
     return {"posting:default:visibility": prefs["privacy"],
             "posting:default:sensitive": prefs["sensitive"],
             "posting:default:language": prefs["language"],
@@ -455,7 +434,7 @@ async def unpin_account(account_id: str, claims: Annotated[dict, Depends(current
 
 
 @router.get("/accounts/{account_id}/lists")
-async def account_lists(account_id: str, claims: Annotated[dict, Depends(current_user)] = None):
+async def account_lists(account_id: str, claims: Annotated[dict, Depends(current_user)]):
     return []
 
 

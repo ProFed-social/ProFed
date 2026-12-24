@@ -198,6 +198,13 @@ def test_a_person_posts_alone_and_records_no_one_else(client, fake_bus):
     assert "person" not in payload
 
 
+def test_who_has_no_profile_yet_is_answered_with_a_placeholder(client, fake_bus):
+    with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=None)):
+        response = client.post("/statuses", json={"status": "Hello"})
+
+    assert (response.status_code, response.json()["account"]["acct"]) == (200, "alice@example.com")
+
+
 def test_create_status_returns_status_object(client, fake_bus):
     with patch("profed.components.api.c2s.v1.statuses.router.resolve_actor", AsyncMock(return_value=LOCAL_ACCOUNT)):
         response = client.post("/statuses", json={"status": "Hello Fediverse!"})

@@ -4,6 +4,7 @@
 import os
 
 from asyncpg import Connection, Pool
+from asyncpg.pool import PoolConnectionProxy
 from datetime import datetime, UTC
 import logging
 
@@ -25,7 +26,7 @@ def Stream(pool: Pool, config: dict[str, str], topic: str, since: int):
         logging.shutdown()
         os._exit(1)
 
-    async def checked(conn: Connection) -> None:
+    async def checked(conn: Connection | PoolConnectionProxy) -> None:
         due = tracker.count_received()
         if due is not None:
             expected, lo, hi = due

@@ -3,21 +3,28 @@
 
 import asyncio
 
+
 class CatchUp:
     def __init__(self):
         self.event = asyncio.Event()
-        self._task = None
+        self.watched: list[asyncio.Task] = []
 
-    def watch(self, task):
-        self._task = task
+    def watch(self, task: asyncio.Task) -> asyncio.Task:
+        self.watched.append(task)
         return task
 
-    async def wait(self):
+    async def wait(self) -> None:
+        def failures() -> list[BaseException | None]:
+            return [task.exception()
+                    for task in self.watched
+                    if task.done() and not task.cancelled()]
+
         waiter = asyncio.ensure_future(self.event.wait())
         try:
-            await asyncio.wait({waiter, self._task}, return_when=asyncio.FIRST_COMPLETED)
-            if self._task.done() and not self._task.cancelled() and self._task.exception() is not None:
-                raise self._task.exception()
+            await asyncio.wait({waiter, *self.watched}, return_when=asyncio.FIRST_COMPLETED)
+            for failure in failures():
+                if failure is not None:
+                    raise failure
             await waiter
         finally:
             if not waiter.done():

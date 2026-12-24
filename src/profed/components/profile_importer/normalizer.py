@@ -9,15 +9,15 @@ from .composition import apply_template
 
 
 DEFAULT_USERNAME = "{given-name}_{family-name}"
-DEFAULT_NAME     = "{name|{given-name} {additional-name} {family-name}}"
-DEFAULT_SUMMARY  = "{summary|{note}}"
+DEFAULT_NAME = "{name|{given-name} {additional-name} {family-name}}"
+DEFAULT_SUMMARY = "{summary|{note}}"
 
 
 def _first(lst: list, default=None) -> Any:
     return lst[0] if lst else default
 
 
-def _from_val(value: any, get: Callable):
+def _from_val(value: Any, get: Callable):
     return strip_tags(value
                       if isinstance(value, str) else
                       get(value)
@@ -90,13 +90,10 @@ def _normalize_entry(item: Any) -> dict:
 
     props = item.get("properties", {})
     result: dict = {}
-    for mf2_key, model_key in [("name", "name"),
-                               ("start", "start"),
-                               ("end", "end"),
-                               ("url", "url")]:
-        val = _to_text(_first(props.get(mf2_key, [])))
+    for key in ("name", "start", "end", "url"):
+        val = _to_text(_first(props.get(key, [])))
         if val is not None:
-            result[model_key] = val
+            result[key] = val
 
     description = _html_field(props, "description")
     if description is not None:
@@ -106,8 +103,7 @@ def _normalize_entry(item: Any) -> dict:
     if technologies:
         result["technologies"] = technologies
 
-    organization = (_to_text(_first(props.get("org", []))) or
-                    _to_text(_first(props.get("location", []))))
+    organization = _to_text(_first(props.get("org", []))) or _to_text(_first(props.get("location", [])))
     if organization is not None:
         result["organization"] = organization
 
@@ -145,7 +141,8 @@ def rel_me_fields(mf2_data: dict) -> list[dict]:
 def normalize_mf2_to_profile(mf2_data: dict,
                              username_template: str = DEFAULT_USERNAME,
                              name_template: str = DEFAULT_NAME,
-                             summary_template: str = DEFAULT_SUMMARY) -> tuple[UserProfile, dict[str, str | None]] | None:
+                             summary_template: str = DEFAULT_SUMMARY) \
+        -> tuple[UserProfile, dict[str, str | None]] | None:
     items = mf2_data.get("items", [])
     if not items:
         return None
@@ -155,11 +152,9 @@ def normalize_mf2_to_profile(mf2_data: dict,
     if primary is None:
         return None
 
-    props   = primary.get("properties", {})
+    props = primary.get("properties", {})
     contact = props.get("contact", [])
-    hcard_props = (contact[0].get("properties", {})
-                   if contact and isinstance(contact[0], dict)
-                   else {})
+    hcard_props = contact[0].get("properties", {}) if contact and isinstance(contact[0], dict) else {}
     values = _values(props, hcard_props)
     username = " ".join(apply_template(username_template, values).split())
     if not username:
@@ -167,6 +162,10 @@ def normalize_mf2_to_profile(mf2_data: dict,
 
     name = " ".join(apply_template(name_template, values).split()) or None
     summary = sanitize_html(apply_template(summary_template, values)) or None
+
+    def present(entries) -> list[dict]:
+        return [entry for entry in entries if entry]
+
     def to_resume(h_resume):
         if h_resume is None:
             return None
@@ -175,6 +174,7 @@ def normalize_mf2_to_profile(mf2_data: dict,
         project_items = rprops.get("x-project", []) or rprops.get("project", [])
 
         lookup = _project_lookup(project_items)
+
         def experience_entry(item):
             entry = _normalize_entry(item)
             if entry:
@@ -183,24 +183,28 @@ def normalize_mf2_to_profile(mf2_data: dict,
                     entry["projects"] = names
             return entry
 
-        return Resume(experience=[e for e in (experience_entry(x) for x in rprops.get("experience", [])) if e],
-                      education=[e for e in (_normalize_entry(x) for x in rprops.get("education",  [])) if e],
-                      skills=[{"name": s} for s in (t for t in (_to_text(v) for v in rprops.get("skill", [])) if t is not None)],
-                      projects=[e for e in (_normalize_entry(x) for x in project_items) if e],
-                      references=[r for r in (_reference(c)
-                                              for c in h_resume.get("children", [])
-                                              if isinstance(c, dict) and "h-cite" in c.get("type", []))
-                                  if r])
+        return Resume(experience=present(experience_entry(item) for item in rprops.get("experience", [])),
+                      education=present(_normalize_entry(item) for item in rprops.get("education", [])),
+                      skills=[{"name": skill}
+                              for skill in (_to_text(item) for item in rprops.get("skill", []))
+                              if skill is not None],
+                      projects=present(_normalize_entry(item) for item in project_items),
+                      references=present(_reference(child)
+                                         for child in h_resume.get("children", [])
+                                         if isinstance(child, dict) and "h-cite" in child.get("type", [])))
+
+    def picture(*names: str) -> str | None:
+        return next((url
+                     for url in (_to_url(_first(source.get(name, [])))
+                                 for name in names
+                                 for source in (props, hcard_props))
+                     if url),
+                    None)
 
     return (UserProfile(username=username,
                         name=name,
                         summary=summary,
                         resume=to_resume(h_resume),
                         fields=rel_me_fields(mf2_data)),
-            {"avatar": _to_url(_first(props.get("photo", []))) or
-                       _to_url(_first(hcard_props.get("photo", []))),
-             "header": _to_url(_first(props.get("featured",  []))) or
-                       _to_url(_first(hcard_props.get("featured",  []))) or
-                       _to_url(_first(props.get("x-header",  []))) or
-                       _to_url(_first(hcard_props.get("x-header",  [])))})
+            {"avatar": picture("photo"), "header": picture("featured", "x-header")})
 

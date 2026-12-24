@@ -115,6 +115,13 @@ class BaseStorage:
     async def fetch_one(self, sql: str, *args: Any) -> Optional[dict]:
         return await self.write_row(sql, *args)
 
+    async def expected_row(self, sql: str, *args: Any) -> dict:
+        row = await self.fetch_one(sql, *args)
+        if row is None:
+            raise LookupError(f"no row for {sql}")
+
+        return row
+
     async def fetch_all(self, sql: str, *args: Any) -> list[dict]:
         await self.flush(self.unusable_row())
 

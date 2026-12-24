@@ -264,7 +264,11 @@ async def test_a_block_carries_the_latest_changes_of_its_discussion(monkeypatch)
     block = await service._build_block(_trigger(), "https://x/actors/me")
 
     assert block is not None
-    ao.descendants_of.assert_awaited_once_with("a1", 20, False, viewer="https://x/actors/me", hide=("direct",))
+    ao.descendants_of.assert_awaited_once_with("a1",
+                                               20,
+                                               viewer="https://x/actors/me",
+                                               hide=("direct",),
+                                               break_on_author=False)
     assert [status.id for status in block["changes"]] == ["4", "3"]
 
 

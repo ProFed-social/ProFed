@@ -87,3 +87,14 @@ async def test_an_undo_without_an_inner_object_forgets_nothing(fake_storage):
 
     assert fake_storage.verbs == {REACTION: "Like"}
 
+
+@pytest.mark.asyncio
+async def test_an_undone_reaction_without_an_id_forgets_nothing(fake_storage):
+    await projection._remembered("Like", REACTION, {"username": "alice", "activity": {}})
+
+    await projection._forgotten("Undo",
+                                "https://example.com/actors/alice#undo/1",
+                                {"username": "alice", "activity": {"object": {"type": "Like"}}})
+
+    assert fake_storage.verbs == {REACTION: "Like"}
+

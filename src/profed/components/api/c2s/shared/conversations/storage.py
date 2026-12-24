@@ -49,19 +49,30 @@ class _storage(BaseStorage):
                                          WHERE parent = $1 AND message_id = conversation_id)"""
 
         async def store_message() -> str:
-            row = await self.write_row("""INSERT INTO api.conversations
-                                                (conversation_id, message_id, parent, message_time, mastodon_id)
-                                          VALUES (COALESCE((SELECT conversation_id
-                                                            FROM api.conversations
-                                                            WHERE message_id = $2),
-                                                           $1),
-                                                  $1, $2, $3, $4::numeric)
-                                          ON CONFLICT (message_id) DO UPDATE SET parent = EXCLUDED.parent
-                                          RETURNING conversation_id""",
-                                       message_url,
-                                       parent,
-                                       message_time,
-                                       mastodon_id)
+            row = await self.expected_row("""
+                INSERT INTO
+                    api.conversations (conversation_id, message_id, parent, message_time, mastodon_id)
+                VALUES
+                    (COALESCE((SELECT
+                                   conversation_id
+                               FROM
+                                   api.conversations
+                               WHERE
+                                   message_id = $2),
+                              $1),
+                     $1,
+                     $2,
+                     $3,
+                     $4::numeric)
+                ON CONFLICT (message_id) DO UPDATE
+                    SET
+                        parent = EXCLUDED.parent
+                RETURNING
+                    conversation_id""",
+                                          message_url,
+                                          parent,
+                                          message_time,
+                                          mastodon_id)
             return row["conversation_id"]
 
         async def add_participants(conversation_id: str) -> None:
@@ -76,23 +87,37 @@ class _storage(BaseStorage):
                                [sender, *recipients])
 
         async def merge(conversation_id: str) -> None:
-            merged = await self.write_row(f"""WITH consolidated AS (
-                                                  INSERT INTO api.conversation_participants
-                                                        (conversation_id, actor_url, begin_with, begin_time)
-                                                  SELECT $2, actor_url, begin_with, begin_time
-                                                  FROM (SELECT actor_url,
-                                                               begin_with,
-                                                               begin_time,
-                                                               ROW_NUMBER() OVER (PARTITION BY actor_url
-                                                                                  ORDER BY begin_time) AS rank
-                                                        FROM api.conversation_participants
-                                                        WHERE {orphans}) AS ranked
-                                                  WHERE rank = 1
-                                                  {keep_earliest}
-                                                  RETURNING 1)
-                                              SELECT count(*) AS merged FROM consolidated""",
-                                          message_url,
-                                          conversation_id)
+            merged = await self.expected_row(f"""
+                WITH
+                    consolidated AS
+                        (INSERT INTO
+                             api.conversation_participants (conversation_id, actor_url, begin_with, begin_time)
+                         SELECT
+                             $2,
+                             actor_url,
+                             begin_with,
+                             begin_time
+                         FROM
+                             (SELECT
+                                  actor_url,
+                                  begin_with,
+                                  begin_time,
+                                  ROW_NUMBER() OVER (PARTITION BY actor_url ORDER BY begin_time) AS rank
+                              FROM
+                                  api.conversation_participants
+                              WHERE
+                                  {orphans}) AS ranked
+                         WHERE
+                             rank = 1
+                         {keep_earliest}
+                         RETURNING
+                             1)
+                SELECT
+                    count(*) AS merged
+                FROM
+                    consolidated""",
+                                             message_url,
+                                             conversation_id)
             if merged["merged"] == 0:
                 return
             await self.execute(f"""DELETE FROM api.conversation_participants WHERE {orphans}""", message_url)

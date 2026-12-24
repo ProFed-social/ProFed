@@ -22,13 +22,14 @@ REASONS = {"file_too_large": "That file is too large.",
 
 
 def failed(response) -> HTTPException:
-    def stated():
+    def stated() -> str:
         try:
             body = response.json()
         except ValueError:
-            return None
+            return ""
 
-        return body.get("detail") if isinstance(body, dict) else None
+        detail = body.get("detail") if isinstance(body, dict) else None
+        return detail if isinstance(detail, str) else ""
 
     return HTTPException(status_code=response.status_code,
                          detail=REASONS.get(stated(), "Sending failed. Please try again."))
@@ -52,12 +53,9 @@ async def media_ids(request: Request, token: str) -> list[str]:
     def description_of(index):
         return descriptions[index] if index < len(descriptions) else ""
 
-    chosen = [item
-              for item in form.getlist("media")
-              if isinstance(item, UploadFile) and item.filename]
+    chosen = [item for item in form.getlist("media") if isinstance(item, UploadFile) and item.filename]
 
-    return list(await asyncio.gather(*(uploaded(item, description_of(index))
-                                       for index, item in enumerate(chosen))))
+    return list(await asyncio.gather(*(uploaded(item, description_of(index)) for index, item in enumerate(chosen))))
 
 
 def language_entry(language: str) -> dict:

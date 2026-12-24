@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import re
-from datetime import datetime, timezone
+from asyncpg import InterfaceError
 from collections import defaultdict
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 
 class FakeConnection:
@@ -15,21 +17,21 @@ class FakeConnection:
     def is_closed(self):
         return self._closed
 
-    class _Transaction:
-        async def start(self):
-            return None
+    @asynccontextmanager
+    async def transaction(self):
+        if self._db.refuses_transactions:
+            raise InterfaceError("the connection was closed")
 
-        async def commit(self):
-            return None
-
-        async def rollback(self):
-            return None
-
-    def transaction(self):
-        return self._Transaction()
+        try:
+            yield
+        except BaseException:
+            self._db.steps.append("rollback")
+            raise
+        self._db.steps.append("commit")
 
     async def execute(self, query: str, *args):
         if query.startswith("NOTIFY"):
+            self._db.steps.append(query)
             channel = query.split()[1]
             for conn in self._db.connections:
                 for callback in list(conn._listeners.get(channel, [])):
@@ -51,12 +53,11 @@ class FakeConnection:
     def _fetch_single_table(self, table_name, *args, limit=None):
         if "_snapshots" in table_name:
             return self._db.fetch_snapshots(self._extract_table(table_name))
-        elif "_gaps" in table_name:
+
+        if "_gaps" in table_name:
             return self._db.fetch_gaps(self._extract_table(table_name))
-        else:
-            return self._db.fetch_messages(self._extract_table(table_name),
-                                           args[0] if len(args) > 0 else 0,
-                                           limit)
+
+        return self._db.fetch_messages(self._extract_table(table_name), args[0] if len(args) > 0 else 0, limit)
 
     def join(self, left_rows, right_rows, l_col, r_col):
         return [{**lr, **rr}
@@ -104,7 +105,8 @@ class FakeConnection:
                              self._fetch_single_table(right_table.lower(), *args),
                              l_col.lower(),
                              r_col.lower())
-        elif "INSERT INTO" in query:
+
+        if "INSERT INTO" in query:
             return self._db.insert_message(self._extract_table(query),
                                            event_type=args[0],
                                            object_id=args[1],
@@ -164,6 +166,7 @@ class _FakeAcquireContext:
         return self._conn
 
     async def __aexit__(self, exc_type, exc, tb):
+        self._conn._db.steps.append("released")
         return False
 
 
@@ -173,6 +176,8 @@ class InMemoryDatabase:
         self.snapshots = defaultdict(list)
         self.gaps = defaultdict(set)
         self.connections = []
+        self.steps = []
+        self.refuses_transactions = False
 
     def insert_message(self, table, payload, message_id=None, i=None, event_type=None, object_id=None):
         table_messages = self.messages[table]

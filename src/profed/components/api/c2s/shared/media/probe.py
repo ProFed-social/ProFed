@@ -43,8 +43,14 @@ async def measured(data: bytes, kind: MediaKind, suffix: str) -> tuple:
 
     async def streams():
         async with spilled(suffix) as source:
-            out = await run("ffprobe", "-v", "error", "-print_format", "json",
-                            "-show_format", "-show_streams", str(source))
+            out = await run("ffprobe",
+                            "-v",
+                            "error",
+                            "-print_format",
+                            "json",
+                            "-show_format",
+                            "-show_streams",
+                            str(source))
         try:
             return json.loads(out) if out else None
         except json.JSONDecodeError:
@@ -57,7 +63,6 @@ async def measured(data: bytes, kind: MediaKind, suffix: str) -> tuple:
         except (KeyError, TypeError, ValueError):
             return None
 
-
     def visual(probed):
         return next((stream
                      for stream in probed.get("streams", [])
@@ -69,8 +74,17 @@ async def measured(data: bytes, kind: MediaKind, suffix: str) -> tuple:
             target = source.with_name("poster.jpg")
             edge = cfg["preview_dimension"]
             fitted = f"scale=w={edge}:h={edge}:force_original_aspect_ratio=decrease"
-            produced = await run("ffmpeg", "-v", "error", "-i", str(source),
-                                 "-vf", f"thumbnail,{fitted}", "-frames:v", "1", "-y", str(target))
+            produced = await run("ffmpeg",
+                                 "-v",
+                                 "error",
+                                 "-i",
+                                 str(source),
+                                 "-vf",
+                                 f"thumbnail,{fitted}",
+                                 "-frames:v",
+                                 "1",
+                                 "-y",
+                                 str(target))
 
             return target.read_bytes() if produced is not None and target.exists() else None
 
@@ -90,7 +104,7 @@ async def measured(data: bytes, kind: MediaKind, suffix: str) -> tuple:
         return (AudioMeta(duration=duration(probed)) if probed else None), None
 
     async def document():
-        def measure(info, pattern, scale=1):
+        def measure(info: str, pattern: str, scale: float = 1) -> int | None:
             found = re.search(pattern, info, re.MULTILINE)
 
             return round(float(found.group(1)) * scale) if found else None
@@ -110,7 +124,5 @@ async def measured(data: bytes, kind: MediaKind, suffix: str) -> tuple:
     async def nothing():
         return None, None
 
-    return await {MediaKind.video: video,
-                  MediaKind.audio: audio,
-                  MediaKind.document: document}.get(kind, nothing)()
+    return await {MediaKind.video: video, MediaKind.audio: audio, MediaKind.document: document}.get(kind, nothing)()
 

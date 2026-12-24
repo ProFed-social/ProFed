@@ -30,7 +30,7 @@ async def test_upsert_passes_none_for_absent_fields():
 @pytest.mark.asyncio
 async def test_get_passes_username_and_defaults():
     store = _Storage(None)
-    store.fetch_one = AsyncMock(return_value=None)
+    store.fetch_one = AsyncMock(return_value={"privacy": "public", "sensitive": False, "language": "en"})
 
     await store.get("alice")
 
@@ -104,8 +104,10 @@ def test_storage_uses_configured_default_instances():
 @pytest.mark.asyncio
 async def test_get_usesconfigured_defaults():
     store = _Storage(None, default_privacy="private", default_sensitive=True, default_language="ja")
-    store.fetch_one = AsyncMock(return_value=None)
+    store.fetch_one = AsyncMock(return_value={"privacy": "private", "sensitive": True, "language": "ja"})
+
     await store.get("alice")
+
     assert store.fetch_one.await_args.args[1:] == ("alice", "private", True, "ja")
 
 

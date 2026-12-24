@@ -5,7 +5,7 @@ import asyncio
 import hashlib
 import logging
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, cast
 import mf2py
 from profed.http.client import HttpClient
 from profed.outline import outline, page_tags
@@ -35,7 +35,7 @@ def conditional_headers(known: Optional[dict]) -> dict:
 
 def me_links_of(html: str, url: str) -> list:
     try:
-        return mf2py.parse(doc=outline(html, page_tags()), url=url).get("rels", {}).get("me", [])
+        return cast(dict, mf2py.parse(doc=outline(html, page_tags()), url=url)).get("rels", {}).get("me", [])
     except Exception as exc:
         logger.warning("could not parse %s: %r", url, exc)
         return []

@@ -247,6 +247,15 @@ async def test_a_directed_note_is_refused_to_a_stranger(fake_storage):
 
 
 @pytest.mark.asyncio
+async def test_a_directed_note_is_refused_to_a_follower_it_does_not_name(fake_storage):
+    fake_storage.latest_for_object.return_value = PRIVATE_NOTE
+    followers_storage._instance.follows.return_value = True
+
+    with pytest.raises(NotVisible):
+        await resolve_note("alice", "abc", {"actor_url": "https://f.example/users/fay", "actor_type": "Person"})
+
+
+@pytest.mark.asyncio
 async def test_a_directed_note_reaches_the_actor_it_names(fake_storage):
     fake_storage.latest_for_object.return_value = PRIVATE_NOTE
 

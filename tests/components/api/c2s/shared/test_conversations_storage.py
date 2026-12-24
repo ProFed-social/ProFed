@@ -66,9 +66,9 @@ async def test_record_stores_message_and_participants_and_skips_merge_when_nothi
                                            ["https://s/bob"])
 
     store_message, merge_count = fake_conn.fetchrow.await_args_list
-    assert "INSERT INTO api.conversations" in store_message.args[0]
+    assert re.search(r"INSERT INTO\s+api\.conversations ", store_message.args[0])
     assert store_message.args[1:] == ("m2", "m1", "2026-01-01T00:00:02Z", "500")
-    assert "WITH consolidated" in merge_count.args[0]
+    assert re.search(r"WITH\s+consolidated AS", merge_count.args[0])
     assert merge_count.args[1:] == ("m2", "root-url")
 
     executes = fake_conn.execute.await_args_list

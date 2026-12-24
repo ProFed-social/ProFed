@@ -15,7 +15,8 @@ async def _init() -> None:
 
 
 def _edge(object_id: str) -> tuple[str, str]:
-    return object_id.split("|", 1)
+    follower, following = object_id.split("|", 1)
+    return follower, following
 
 
 async def _upsert(object_id: str, payload: dict, state: str) -> None:
