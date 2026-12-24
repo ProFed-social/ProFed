@@ -1,0 +1,224 @@
+---
+config:
+  layout: elk
+  look: classic
+  theme: default
+  htmlLabels: false
+  flowchart:
+    htmlLabels: false
+    wrappingWidth: 400
+---
+flowchart TB
+  classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
+  classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
+  classDef state fill:#eeeaf7,stroke:#6b5ca5,color:#2a2140
+  classDef outside fill:#ffffff,stroke:#777777,color:#222222
+  accept_handler["accept_handler"]
+  account_resolver["account_resolver"]
+  activity_resolver["activity_resolver"]
+  actor_extractor["actor_extractor"]
+  api_c2s["api (clients)"]
+  api_s2s["api (servers)"]
+  delivery_distributor["delivery_distributor"]
+  delivery_splitter["delivery_splitter"]
+  follow_handler["follow_handler"]
+  incoming_timeline["incoming_timeline"]
+  instance_actor["instance_actor"]
+  known_servers["known_servers"]
+  link_previews["link_previews"]
+  local_accounts["local_accounts"]
+  local_delivery["local_delivery"]
+  me_links["me_links"]
+  move_handler["move_handler"]
+  normalize_reactions["normalize_reactions"]
+  organization_account["organization_account"]
+  organization_activities["organization_activities"]
+  organization_actor["organization_actor"]
+  own_statuses["own_statuses"]
+  own_timeline["own_timeline"]
+  person_account["person_account"]
+  person_activities["person_activities"]
+  polish_activities["polish_activities"]
+  preview_activities["preview_activities"]
+  profile_importer["profile_importer"]
+  reaction_collections["reaction_collections"]
+  remote_accounts["remote_accounts"]
+  user_person["user_person"]
+  client["client"]
+  t_account_resolution@{ shape: h-cyl, label: "account_resolution" }
+  t_accounts@{ shape: h-cyl, label: "accounts" }
+  t_activities@{ shape: h-cyl, label: "activities" }
+  t_bookmarks@{ shape: h-cyl, label: "bookmarks" }
+  t_deliverable_activities@{ shape: h-cyl, label: "deliverable_activities" }
+  t_deliveries@{ shape: h-cyl, label: "deliveries" }
+  t_followers@{ shape: h-cyl, label: "followers" }
+  t_incoming_activities@{ shape: h-cyl, label: "incoming_activities" }
+  t_instance@{ shape: h-cyl, label: "instance" }
+  t_known_accounts@{ shape: h-cyl, label: "known_accounts" }
+  t_known_server_resolution@{ shape: h-cyl, label: "known_server_resolution" }
+  t_known_servers@{ shape: h-cyl, label: "known_servers" }
+  t_link_preview_resolution@{ shape: h-cyl, label: "link_preview_resolution" }
+  t_link_previews@{ shape: h-cyl, label: "link_previews" }
+  t_local_delivery@{ shape: h-cyl, label: "local_delivery" }
+  t_me_link_resolution@{ shape: h-cyl, label: "me_link_resolution" }
+  t_me_links@{ shape: h-cyl, label: "me_links" }
+  t_media@{ shape: h-cyl, label: "media" }
+  t_oauth_apps@{ shape: h-cyl, label: "oauth_apps" }
+  t_oauth_codes@{ shape: h-cyl, label: "oauth_codes" }
+  t_oauth_tokens@{ shape: h-cyl, label: "oauth_tokens" }
+  t_oidc_provider@{ shape: h-cyl, label: "oidc_provider" }
+  t_organization_actors@{ shape: h-cyl, label: "organization_actors" }
+  t_organizations@{ shape: h-cyl, label: "organizations" }
+  t_person@{ shape: h-cyl, label: "person" }
+  t_preferences@{ shape: h-cyl, label: "preferences" }
+  t_raw_activities@{ shape: h-cyl, label: "raw_activities" }
+  t_reactions_resolution@{ shape: h-cyl, label: "reactions_resolution" }
+  t_remote_actors@{ shape: h-cyl, label: "remote_actors" }
+  t_resolution@{ shape: h-cyl, label: "resolution" }
+  t_resolved_activities@{ shape: h-cyl, label: "resolved_activities" }
+  t_statuses@{ shape: h-cyl, label: "statuses" }
+  t_timeline@{ shape: h-cyl, label: "timeline" }
+  t_unknown_actors@{ shape: h-cyl, label: "unknown_actors" }
+  t_users@{ shape: h-cyl, label: "users" }
+  browser([Browser])
+  apps([Mastodon apps])
+  oidc([OpenID Connect provider])
+  net([Other servers])
+  account_resolver <--> t_account_resolution
+  t_accounts --> api_c2s
+  t_accounts --> local_accounts
+  organization_account --> t_accounts
+  person_account --> t_accounts
+  t_activities --> api_c2s
+  t_activities --> link_previews
+  t_activities --> organization_account
+  t_activities --> own_statuses
+  t_activities --> person_account
+  polish_activities --> t_activities
+  t_activities --> preview_activities
+  api_c2s <--> t_bookmarks
+  t_deliverable_activities --> api_s2s
+  t_deliverable_activities --> delivery_splitter
+  preview_activities --> t_deliverable_activities
+  delivery_distributor <--> t_deliveries
+  delivery_splitter --> t_deliveries
+  accept_handler <--> t_followers
+  api_c2s <--> t_followers
+  t_followers --> api_s2s
+  t_followers --> delivery_splitter
+  follow_handler --> t_followers
+  move_handler <--> t_followers
+  t_followers --> organization_account
+  t_followers --> person_account
+  t_incoming_activities --> accept_handler
+  t_incoming_activities --> activity_resolver
+  t_incoming_activities --> actor_extractor
+  api_s2s --> t_incoming_activities
+  t_incoming_activities --> follow_handler
+  local_delivery --> t_incoming_activities
+  t_incoming_activities --> move_handler
+  t_incoming_activities --> normalize_reactions
+  reaction_collections --> t_incoming_activities
+  t_instance --> account_resolver
+  t_instance --> activity_resolver
+  t_instance --> api_c2s
+  t_instance --> api_s2s
+  t_instance --> delivery_distributor
+  instance_actor <--> t_instance
+  t_instance --> me_links
+  t_instance --> polish_activities
+  t_known_accounts --> api_c2s
+  local_accounts --> t_known_accounts
+  remote_accounts --> t_known_accounts
+  known_servers <--> t_known_server_resolution
+  api_c2s <--> t_known_servers
+  api_s2s <--> t_known_servers
+  delivery_distributor <--> t_known_servers
+  known_servers <--> t_known_servers
+  normalize_reactions --> t_known_servers
+  link_previews <--> t_link_preview_resolution
+  t_link_previews --> api_c2s
+  link_previews <--> t_link_previews
+  activity_resolver --> t_local_delivery
+  delivery_distributor --> t_local_delivery
+  t_local_delivery --> local_delivery
+  me_links <--> t_me_link_resolution
+  t_me_links --> api_c2s
+  me_links <--> t_me_links
+  api_c2s <--> t_media
+  preview_activities <--> t_media
+  profile_importer <--> t_media
+  api_c2s <--> t_oauth_apps
+  api_c2s <--> t_oauth_codes
+  api_c2s <--> t_oauth_tokens
+  api_c2s <--> t_oidc_provider
+  t_organization_actors --> api_s2s
+  t_organization_actors --> me_links
+  t_organization_actors --> organization_account
+  t_organization_actors --> organization_activities
+  organization_actor --> t_organization_actors
+  t_organization_actors --> polish_activities
+  api_c2s <--> t_organizations
+  t_organizations --> delivery_distributor
+  t_organizations --> organization_actor
+  t_person --> actor_extractor
+  t_person --> api_s2s
+  t_person --> me_links
+  t_person --> person_account
+  t_person --> person_activities
+  t_person --> polish_activities
+  user_person --> t_person
+  api_c2s <--> t_preferences
+  t_raw_activities --> actor_extractor
+  api_c2s --> t_raw_activities
+  follow_handler --> t_raw_activities
+  move_handler --> t_raw_activities
+  organization_activities --> t_raw_activities
+  person_activities --> t_raw_activities
+  t_raw_activities --> polish_activities
+  reaction_collections <--> t_reactions_resolution
+  account_resolver --> t_remote_actors
+  t_remote_actors --> actor_extractor
+  t_remote_actors --> api_s2s
+  t_remote_actors --> me_links
+  t_remote_actors --> move_handler
+  t_remote_actors --> polish_activities
+  t_remote_actors --> remote_accounts
+  activity_resolver <--> t_resolution
+  activity_resolver --> t_resolved_activities
+  t_resolved_activities --> incoming_timeline
+  t_resolved_activities --> link_previews
+  normalize_reactions --> t_resolved_activities
+  t_resolved_activities --> reaction_collections
+  t_statuses --> api_c2s
+  own_statuses --> t_statuses
+  t_statuses --> own_timeline
+  t_timeline --> api_c2s
+  t_timeline --> api_s2s
+  incoming_timeline --> t_timeline
+  own_timeline --> t_timeline
+  t_unknown_actors --> account_resolver
+  actor_extractor --> t_unknown_actors
+  api_c2s --> t_unknown_actors
+  api_s2s --> t_unknown_actors
+  polish_activities --> t_unknown_actors
+  api_c2s --> t_users
+  t_users --> delivery_distributor
+  profile_importer <--> t_users
+  t_users --> user_person
+  account_resolver -. "WebFinger, actors" .-> net
+  activity_resolver -. "fetches objects" .-> net
+  delivery_distributor -. "delivers activities" .-> net
+  known_servers -. "NodeInfo" .-> net
+  link_previews -. "fetches pages, oEmbed" .-> net
+  me_links -. "fetches pages" .-> net
+  profile_importer -. "fetches the profile page" .-> net
+  reaction_collections -. "fetches reactions" .-> net
+  browser --> client -. "HTTP API" .-> api_c2s
+  apps -. "HTTP API" .-> api_c2s
+  net -. "ActivityPub, WebFinger, NodeInfo" .-> api_s2s
+  api_c2s -. login .-> oidc
+  class accept_handler,account_resolver,activity_resolver,actor_extractor,api_c2s,api_s2s,delivery_distributor,delivery_splitter,follow_handler,incoming_timeline,instance_actor,known_servers,link_previews,local_accounts,local_delivery,me_links,move_handler,normalize_reactions,organization_account,organization_activities,organization_actor,own_statuses,own_timeline,person_account,person_activities,polish_activities,preview_activities,profile_importer,reaction_collections,remote_accounts,user_person,client component
+  class t_accounts,t_activities,t_bookmarks,t_deliverable_activities,t_followers,t_incoming_activities,t_instance,t_known_accounts,t_known_servers,t_link_previews,t_local_delivery,t_me_links,t_media,t_oauth_apps,t_oauth_codes,t_oauth_tokens,t_oidc_provider,t_organization_actors,t_organizations,t_person,t_preferences,t_raw_activities,t_remote_actors,t_resolved_activities,t_statuses,t_timeline,t_users topic
+  class t_account_resolution,t_deliveries,t_known_server_resolution,t_link_preview_resolution,t_me_link_resolution,t_reactions_resolution,t_resolution,t_unknown_actors state
+  class net,browser,apps,oidc outside

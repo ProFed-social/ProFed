@@ -1,0 +1,257 @@
+---
+config:
+  layout: elk
+---
+flowchart TB
+  %% ProFed – Gesamtkarte der Komponenten und Topics, erzeugt aus dem Code mit topicflow.py (im Projekt).
+  %% Einstieg, Teilansichten und Topic-Tabelle: profed-topic-graph.md
+  classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
+  classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
+  classDef state fill:#eeeaf7,stroke:#6b5ca5,color:#2a2140
+  classDef outside fill:#ffffff,stroke:#777777,color:#222222
+  classDef io fill:#ffffff,stroke:#2f6e78,color:#0f3338,stroke-dasharray: 4 3
+  subgraph legende["Legende"]
+    l_writer[Komponente]
+    l_topic@{ shape: h-cyl, label: "<b>Topic: Inhalt</b><br/><small>Verben</small>" }
+    l_reader[Komponente]
+    l_state@{ shape: h-cyl, label: "<b>Topic: Arbeitsstand</b><br/><small>Verben</small>" }
+    l_client[Komponente]
+    l_http@{ shape: lean-r, label: "<b>HTTP-Anfragen nach außen</b><br/><small>Art der Anfragen</small>" }
+    l_browser@{ shape: curv-trap, label: "Browser, App" }
+    l_remote@{ shape: st-rect, label: "entfernte Server" }
+    l_writer -- schreibt --> l_topic
+    l_topic -- "liest, Beschriftung = Projektionsdatei" --> l_reader
+    l_client -. HTTP .-> l_http
+    class l_writer,l_reader,l_client component
+    class l_topic topic
+    class l_state state
+    class l_browser,l_remote outside
+    class l_http io
+  end
+  browser@{ shape: curv-trap, label: "Browser" }
+  apps@{ shape: curv-trap, label: "andere Clients<br/>(Mastodon-Apps)" }
+  fediverse@{ shape: st-rect, label: "Fediverse" }
+  subgraph schnittstellen["HTTP-Schnittstellen"]
+    client[client]
+    api_c2s[api_c2s]
+    api_s2s[api_s2s]
+    client_http@{ shape: lean-r, label: "<b>Mastodon-API</b><br/><small>GET · POST · DELETE an api_c2s<br/>lokal in-process, sonst HTTPS</small>" }
+    api_c2s_http@{ shape: lean-r, label: "<b>OIDC-Anmeldung</b><br/><small>GET Discovery und JWKS<br/>POST Token</small>" }
+    bookmarks@{ shape: h-cyl, label: "<b>bookmarks</b><br/><small>added · removed</small>" }
+    oauth_apps@{ shape: h-cyl, label: "<b>oauth_apps</b><br/><small>created</small>" }
+    oauth_codes@{ shape: h-cyl, label: "<b>oauth_codes</b><br/><small>issued · consumed</small>" }
+    oauth_tokens@{ shape: h-cyl, label: "<b>oauth_tokens</b><br/><small>issued · revoked</small>" }
+    preferences@{ shape: h-cyl, label: "<b>preferences</b><br/><small>updated</small>" }
+  end
+  subgraph domaene["Domäne"]
+    profile_importer[profile_importer]
+    instance_actor[instance_actor]
+    known_servers[known_servers]
+    me_links[me_links]
+    link_previews[link_previews]
+    profile_importer_http@{ shape: lean-r, label: "<b>Profil-Import</b><br/><small>GET Profilseite: h-card, h-resume<br/>GET Avatar- und Header-Bild</small>" }
+    known_servers_http@{ shape: lean-r, label: "<b>NodeInfo</b><br/><small>GET /.well-known/nodeinfo<br/>GET NodeInfo-Dokument, bedingt</small>" }
+    me_links_http@{ shape: lean-r, label: "<b>HTML</b><br/><small>GET verlinkte Seite für rel=me<br/>signiert, bedingt</small>" }
+    link_previews_http@{ shape: lean-r, label: "<b>HTML und oEmbed</b><br/><small>GET Seite: OpenGraph, Meta<br/>GET oEmbed-JSON, bedingt</small>" }
+    instance@{ shape: h-cyl, label: "<b>instance</b><br/><small>set</small>" }
+    known_server_resolution@{ shape: h-cyl, label: "<b>known_server_resolution</b><br/><small>attempting · succeeded · failed · not_found<br/>tombstone</small>" }
+    known_servers_topic@{ shape: h-cyl, label: "<b>known_servers</b><br/><small>discovered · observed · updated · lost</small>" }
+    link_preview_resolution@{ shape: h-cyl, label: "<b>link_preview_resolution</b><br/><small>attempting · succeeded · failed · not_found<br/>tombstone</small>" }
+    link_previews_topic@{ shape: h-cyl, label: "<b>link_previews</b><br/><small>fetched · absent · gone · deleted</small>" }
+    me_link_resolution@{ shape: h-cyl, label: "<b>me_link_resolution</b><br/><small>attempting · succeeded · failed · not_found<br/>tombstone</small>" }
+    me_links_topic@{ shape: h-cyl, label: "<b>me_links</b><br/><small>verified · unverified · gone · deleted</small>" }
+    media@{ shape: h-cyl, label: "<b>media</b><br/><small>uploaded · variants_added · deleted</small>" }
+    users@{ shape: h-cyl, label: "<b>users</b><br/><small>created · updated · profile_edited · avatar_changed<br/>header_changed · cv_changed · keys_generated · deleted</small>" }
+  end
+  subgraph activitypub["ActivityPub"]
+    user_person[user_person]
+    person_activities[person_activities]
+    polish_activities[polish_activities]
+    preview_activities[preview_activities]
+    delivery_splitter[delivery_splitter]
+    delivery_distributor[delivery_distributor]
+    local_delivery[local_delivery]
+    activity_resolver[activity_resolver]
+    normalize_reactions[normalize_reactions]
+    reaction_collections[reaction_collections]
+    actor_extractor[actor_extractor]
+    account_resolver[account_resolver]
+    follow_handler[follow_handler]
+    accept_handler[accept_handler]
+    delivery_distributor_http@{ shape: lean-r, label: "<b>ActivityPub-Zustellung</b><br/><small>GET Actor-Dokument für die Inbox<br/>POST Activity an die Inbox<br/>signiert mit dem Nutzerschlüssel</small>" }
+    activity_resolver_http@{ shape: lean-r, label: "<b>ActivityPub</b><br/><small>GET Objekte und replies-Collections<br/>signiert</small>" }
+    reaction_collections_http@{ shape: lean-r, label: "<b>ActivityPub</b><br/><small>GET Reaktions-Collections</small>" }
+    account_resolver_http@{ shape: lean-r, label: "<b>WebFinger und ActivityPub</b><br/><small>GET WebFinger (JRD)<br/>GET Actor-Dokument, signiert</small>" }
+    account_resolution@{ shape: h-cyl, label: "<b>account_resolution</b><br/><small>attempting · request_succeeded · request_failed · request_not_found<br/>request_tombstone · resolved · unresolved</small>" }
+    activities@{ shape: h-cyl, label: "<b>activities</b><br/><small>Create · Update · Delete · Follow<br/>Accept · Reject · Undo · Like<br/>EmojiReact · Announce · Block</small>" }
+    deliverable_activities@{ shape: h-cyl, label: "<b>deliverable_activities</b><br/><small>Create · Update · Delete · Follow<br/>Accept · Reject · Undo · Like<br/>EmojiReact · Announce · Block</small>" }
+    deliveries@{ shape: h-cyl, label: "<b>deliveries</b><br/><small>queued · attempting · failed · done<br/>gave_up</small>" }
+    followers@{ shape: h-cyl, label: "<b>followers</b><br/><small>requested · accepted · rejected · deleted</small>" }
+    incoming_activities@{ shape: h-cyl, label: "<b>incoming_activities</b><br/><small>Create · Update · Delete · Follow<br/>Accept · Reject · Undo · Like<br/>EmojiReact · Announce · Block</small>" }
+    local_delivery_topic@{ shape: h-cyl, label: "<b>local_delivery</b><br/><small>Create · Update · Delete · Follow<br/>Accept · Reject · Undo · Like<br/>EmojiReact · Announce · Block</small>" }
+    person@{ shape: h-cyl, label: "<b>person</b><br/><small>created · updated · deleted</small>" }
+    raw_activities@{ shape: h-cyl, label: "<b>raw_activities</b><br/><small>Create · Update · Delete · Follow<br/>Accept · Reject · Undo · Like<br/>EmojiReact · Announce · Block</small>" }
+    reactions_resolution@{ shape: h-cyl, label: "<b>reactions_resolution</b><br/><small>attempting · succeeded · failed · not_found<br/>tombstone</small>" }
+    remote_actors@{ shape: h-cyl, label: "<b>remote_actors</b><br/><small>discovered</small>" }
+    resolution@{ shape: h-cyl, label: "<b>resolution</b><br/><small>attempting · succeeded · failed · not_found<br/>tombstone</small>" }
+    resolved_activities@{ shape: h-cyl, label: "<b>resolved_activities</b><br/><small>Create · Update · Delete · Follow<br/>Accept · Reject · Undo · Like<br/>EmojiReact · Announce · Block</small>" }
+    unknown_actors@{ shape: h-cyl, label: "<b>unknown_actors</b><br/><small>discovered_url · discovered_acct</small>" }
+  end
+  subgraph mastodon["Mastodon"]
+    own_statuses[own_statuses]
+    own_timeline[own_timeline]
+    incoming_timeline[incoming_timeline]
+    person_account[person_account]
+    local_accounts[local_accounts]
+    remote_accounts[remote_accounts]
+    accounts@{ shape: h-cyl, label: "<b>accounts</b><br/><small>created · updated · followers_changed · following_changed<br/>statuses_changed · deleted</small>" }
+    known_accounts@{ shape: h-cyl, label: "<b>known_accounts</b><br/><small>created · updated · followers_changed · following_changed<br/>statuses_changed · deleted</small>" }
+    statuses@{ shape: h-cyl, label: "<b>statuses</b><br/><small>Create · Update · Delete · Announce<br/>Like</small>" }
+    timeline@{ shape: h-cyl, label: "<b>timeline</b><br/><small>Create · Update · Delete · Announce<br/>Like</small>" }
+  end
+  browser -. HTTP .-> client
+  apps -. "Mastodon-API" .-> api_c2s
+  fediverse -. "ActivityPub · WebFinger · NodeInfo" .-> api_s2s
+  client -.-> client_http -.-> api_c2s
+  api_c2s -.-> api_c2s_http
+  profile_importer -.-> profile_importer_http
+  delivery_distributor -.-> delivery_distributor_http
+  activity_resolver -.-> activity_resolver_http
+  reaction_collections -.-> reaction_collections_http
+  account_resolver -.-> account_resolver_http
+  known_servers -.-> known_servers_http
+  me_links -.-> me_links_http
+  link_previews -.-> link_previews_http
+  api_c2s --> bookmarks
+  api_c2s --> followers
+  api_c2s --> known_servers_topic
+  api_c2s --> media
+  api_c2s --> oauth_apps
+  api_c2s --> oauth_codes
+  api_c2s --> oauth_tokens
+  api_c2s --> preferences
+  api_c2s --> raw_activities
+  api_c2s --> unknown_actors
+  accounts -- "shared.actors.projection" --> api_c2s
+  activities -- "v1.pleroma.projection" --> api_c2s
+  bookmarks -- "shared.bookmarks.projection" --> api_c2s
+  followers -- "shared.follows.projection" --> api_c2s
+  instance -- "shared.instance_key" --> api_c2s
+  known_accounts -- "shared.known_accounts.projection" --> api_c2s
+  known_servers_topic -- "shared.known_servers.projection" --> api_c2s
+  link_previews_topic -- "shared.link_previews.projection" --> api_c2s
+  me_links_topic -- "shared.me_links.projection" --> api_c2s
+  media -- "shared.media.projection" --> api_c2s
+  oauth_apps -- "oauth.projection" --> api_c2s
+  oauth_codes -- "oauth.projection" --> api_c2s
+  oauth_tokens -- "oauth.projection" --> api_c2s
+  preferences -- "v1.accounts.preferences.projection" --> api_c2s
+  statuses -- "v1.accounts.statuses.projection" --> api_c2s
+  timeline -- "shared.conversations.projection<br/>shared.statuses.projection" --> api_c2s
+  api_s2s --> incoming_activities
+  api_s2s --> unknown_actors
+  deliverable_activities -- "outbox.projection" --> api_s2s
+  followers -- "outbox.followers_projection" --> api_s2s
+  instance -- "instance_actor.projection" --> api_s2s
+  person -- "actor.projection<br/>shared.projection" --> api_s2s
+  remote_actors -- "inbox.public_keys_projection<br/>outbox.signers_projection" --> api_s2s
+  timeline -- "outbox.reactions_projection" --> api_s2s
+  profile_importer --> media
+  profile_importer --> users
+  media -- "media_reader" --> profile_importer
+  users -- "state_reader" --> profile_importer
+  user_person --> person
+  users -- "translator" --> user_person
+  person_activities --> raw_activities
+  person -- "translator" --> person_activities
+  polish_activities --> activities
+  polish_activities --> unknown_actors
+  instance -- "instance_key" --> polish_activities
+  person -- "person" --> polish_activities
+  raw_activities -- "translator" --> polish_activities
+  remote_actors -- "remote_actors" --> polish_activities
+  preview_activities --> deliverable_activities
+  preview_activities --> media
+  activities -- "translator" --> preview_activities
+  media -- "media_projection" --> preview_activities
+  delivery_splitter --> deliveries
+  deliverable_activities -- "translator" --> delivery_splitter
+  followers -- "projections" --> delivery_splitter
+  delivery_distributor --> deliveries
+  delivery_distributor --> local_delivery_topic
+  deliveries -- "projections" --> delivery_distributor
+  users -- "projections" --> delivery_distributor
+  local_delivery --> incoming_activities
+  local_delivery_topic -- "translator" --> local_delivery
+  activity_resolver --> local_delivery_topic
+  activity_resolver --> resolution
+  activity_resolver --> resolved_activities
+  incoming_activities -- "translator" --> activity_resolver
+  instance -- "instance_key" --> activity_resolver
+  resolution -- "resolution" --> activity_resolver
+  normalize_reactions --> known_servers_topic
+  normalize_reactions --> resolved_activities
+  incoming_activities -- "translator" --> normalize_reactions
+  reaction_collections --> incoming_activities
+  reaction_collections --> reactions_resolution
+  reactions_resolution -- "resolution" --> reaction_collections
+  resolved_activities -- "projection" --> reaction_collections
+  actor_extractor --> unknown_actors
+  incoming_activities -- "translator" --> actor_extractor
+  person -- "translator" --> actor_extractor
+  raw_activities -- "translator" --> actor_extractor
+  remote_actors -- "translator" --> actor_extractor
+  account_resolver --> account_resolution
+  account_resolver --> remote_actors
+  account_resolution -- "projection" --> account_resolver
+  instance -- "instance_key" --> account_resolver
+  unknown_actors -- "unknown_actors" --> account_resolver
+  follow_handler --> followers
+  follow_handler --> raw_activities
+  incoming_activities -- "handler" --> follow_handler
+  accept_handler --> followers
+  incoming_activities -- "handler" --> accept_handler
+  known_accounts -- "projections" --> accept_handler
+  instance_actor --> instance
+  instance -- "reconciler" --> instance_actor
+  known_servers --> known_server_resolution
+  known_servers --> known_servers_topic
+  known_server_resolution -- "claims" --> known_servers
+  known_servers_topic -- "projection" --> known_servers
+  me_links --> me_link_resolution
+  me_links --> me_links_topic
+  instance -- "instance_key" --> me_links
+  me_link_resolution -- "claims" --> me_links
+  me_links_topic -- "projection" --> me_links
+  person -- "person" --> me_links
+  remote_actors -- "remote_actors" --> me_links
+  link_previews --> link_preview_resolution
+  link_previews --> link_previews_topic
+  activities -- "objects" --> link_previews
+  link_preview_resolution -- "claims" --> link_previews
+  link_previews_topic -- "previews" --> link_previews
+  resolved_activities -- "objects" --> link_previews
+  own_statuses --> statuses
+  activities -- "translator" --> own_statuses
+  own_timeline --> timeline
+  statuses -- "translator" --> own_timeline
+  incoming_timeline --> timeline
+  resolved_activities -- "translator" --> incoming_timeline
+  person_account --> accounts
+  activities -- "translator" --> person_account
+  followers -- "translator" --> person_account
+  person -- "translator" --> person_account
+  local_accounts --> known_accounts
+  accounts -- "translator" --> local_accounts
+  remote_accounts --> known_accounts
+  remote_actors -- "translator" --> remote_accounts
+  class client,api_c2s,api_s2s,profile_importer,user_person,person_activities,polish_activities,preview_activities,delivery_splitter,delivery_distributor,local_delivery,activity_resolver,normalize_reactions,reaction_collections,actor_extractor,account_resolver,follow_handler,accept_handler,instance_actor,known_servers,me_links,link_previews,own_statuses,own_timeline,incoming_timeline,person_account,local_accounts,remote_accounts component
+  class accounts,activities,bookmarks,deliverable_activities,followers,incoming_activities,instance,known_accounts,known_servers_topic,link_previews_topic,local_delivery_topic,me_links_topic,media,oauth_apps,oauth_codes,oauth_tokens,person,preferences,raw_activities,remote_actors,resolved_activities,statuses,timeline,users topic
+  class account_resolution,deliveries,known_server_resolution,link_preview_resolution,me_link_resolution,reactions_resolution,resolution,unknown_actors state
+  class browser,apps,fediverse outside
+  class client_http,api_c2s_http,profile_importer_http,delivery_distributor_http,activity_resolver_http,reaction_collections_http,account_resolver_http,known_servers_http,me_links_http,link_previews_http io
+  style schnittstellen fill:#f4f4f4,stroke:#bbbbbb
+  style domaene fill:#f4f4f4,stroke:#bbbbbb
+  style activitypub fill:#f4f4f4,stroke:#bbbbbb
+  style mastodon fill:#f4f4f4,stroke:#bbbbbb
+  style legende fill:#ffffff,stroke:#999999,stroke-dasharray: 4 3
