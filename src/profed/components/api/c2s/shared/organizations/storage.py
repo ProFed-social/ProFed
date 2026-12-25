@@ -154,27 +154,35 @@ class OrganizationsStorage(OrganizationTree):
                                            role""",
                                     organization)
 
+    async def _seen_by(self, username: str, condition: str, *more: str) -> list[dict]:
+        return await self.fetch_all(f"""SELECT
+                                            o.id,
+                                            o.handle,
+                                            o.profile,
+                                            o.owner_user,
+                                            o.owner_organization,
+                                            o.owner_user IS NOT DISTINCT FROM $1 AS owner,
+                                            COALESCE(array_agg(r.role ORDER BY r.role)
+                                                         FILTER (WHERE r.role IS NOT NULL),
+                                                     '{{}}') AS roles
+                                        FROM
+                                            api.organizations AS o
+                                            LEFT JOIN api.organization_roles AS r ON r.organization = o.id AND
+                                                                                    r.username = $1
+                                        WHERE
+                                            {condition}
+                                        GROUP BY
+                                            o.id
+                                        ORDER BY
+                                            o.handle""",
+                                    username,
+                                    *more)
+
     async def mine(self, username: str) -> list[dict]:
-        return await self.fetch_all("""SELECT
-                                           o.id,
-                                           o.handle,
-                                           o.profile,
-                                           o.owner_user IS NOT DISTINCT FROM $1 AS owner,
-                                           COALESCE(array_agg(r.role ORDER BY r.role)
-                                                        FILTER (WHERE r.role IS NOT NULL),
-                                                    '{}') AS roles
-                                       FROM
-                                           api.organizations AS o
-                                           LEFT JOIN api.organization_roles AS r ON r.organization = o.id AND
-                                                                                   r.username = $1
-                                       WHERE
-                                           o.owner_user = $1 OR
-                                           r.username IS NOT NULL
-                                       GROUP BY
-                                           o.id
-                                       ORDER BY
-                                           o.handle""",
-                                    username)
+        return await self._seen_by(username, "o.owner_user = $1 OR r.username IS NOT NULL")
+
+    async def children_for(self, organization: str, username: str) -> list[dict]:
+        return await self._seen_by(username, "o.owner_organization = $2", organization)
 
     async def offer(self, organization: str) -> Optional[dict]:
         return await self.fetch_one("""SELECT

@@ -138,6 +138,15 @@ async def test_mine_covers_ownership_and_roles(store, conn):
     assert conn.fetch.await_args.args[1:] == ("alice",)
 
 
+async def test_children_come_with_the_roles_of_the_person(store, conn):
+    await store.children_for("o1", "alice")
+
+    sql = flat(conn.fetch.await_args.args[0])
+    assert "WHERE o.owner_organization = $2 GROUP BY" in sql
+    assert "r.username = $1" in sql
+    assert conn.fetch.await_args.args[1:] == ("alice", "o1")
+
+
 async def test_an_unknown_organization_is_none(store):
     assert await store.organization("o9") is None
 

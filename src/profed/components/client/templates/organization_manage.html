@@ -53,12 +53,16 @@
       {% endfor %}
     </ul>
     {% endif %}
+    {% if "edit" in organization.rights %}
+    <p class="organization-hint">To found one, act as @{{ organization.handle }} and open <a href="/organizations">Organizations</a>.</p>
+    {% else %}
     <form class="organization-found" method="post" action="/organizations/{{ organization.id }}/suborganizations">
       <label>Name <input type="text" name="display_name" required></label>
       <label>Handle <input type="text" name="name" required pattern="[a-z0-9]([a-z0-9_\-]*[a-z0-9])?"></label>
       <p class="organization-hint">The handle continues with the one of this organization: press becomes @press.{{ organization.handle }}.</p>
       <button class="button" type="submit">Found suborganization</button>
     </form>
+    {% endif %}
   </section>
   {% endif %}
   {% if "rename" in organization.rights %}

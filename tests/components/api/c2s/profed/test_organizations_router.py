@@ -108,12 +108,14 @@ def test_my_organizations_carry_my_roles(monkeypatch):
                                 "handle": "other_",
                                 "name": "AMCE Solutions",
                                 "avatar": placeholder_avatar(),
-                                "roles": ["member"]},
+                                "roles": ["member"],
+                                "rights": ["edit"]},
                                {"id": "o2",
                                 "handle": "press.amce_",
                                 "name": "AMCE Press",
                                 "avatar": placeholder_avatar(),
-                                "roles": both()}]
+                                "roles": both(),
+                                "rights": ["edit", "manage"]}]
 
 
 def test_my_organizations_show_their_own_pictures(monkeypatch):
@@ -501,12 +503,76 @@ def test_acting_for_an_organization_edits_with_the_rights_of_the_person(monkeypa
     assert published(fake_bus)[0]["payload"] == {"by": "bob", "profile": {"slogan": "Ours"}}
 
 
-def test_acting_for_an_organization_lists_the_organizations_of_the_person(monkeypatch):
-    store = FakeOrganizations([organization_row()], [("o1", "bob", "member")])
+def test_acting_for_an_organization_lists_its_suborganizations(monkeypatch):
+    store = FakeOrganizations([organization_row(),
+                               press(),
+                               organization_row("o3", "tv.press.amce_", None, "o2"),
+                               organization_row("o5", "beta_", "bob")],
+                              [("o1", "bob", "member"), ("o1", "bob", "manager"), ("o2", "bob", "member")])
 
     response = as_claims(monkeypatch, bob_for_amce(), store).get("/organizations")
 
-    assert [entry["handle"] for entry in response.json()] == ["amce_"]
+    assert response.json() == [{"id": "o2",
+                                "handle": "press.amce_",
+                                "name": "AMCE Press",
+                                "avatar": placeholder_avatar(),
+                                "roles": ["member"],
+                                "rights": ["edit", "manage", "rename", "dispose"]}]
+
+
+def test_a_member_sees_suborganizations_without_a_right_to_them(monkeypatch):
+    store = FakeOrganizations([organization_row(), press()], [("o1", "bob", "member")])
+
+    [listed] = as_claims(monkeypatch, bob_for_amce(), store).get("/organizations").json()
+
+    assert (listed["handle"], listed["roles"], listed["rights"]) == ("press.amce_", [], [])
+
+
+def test_acting_for_an_organization_shows_only_the_offers_to_it(monkeypatch):
+    store = FakeOrganizations([organization_row(),
+                               organization_row("o3", "gamma_", "carol"),
+                               organization_row("o4", "delta_", "carol"),
+                               organization_row("o5", "beta_", "bob"),
+                               organization_row("o6", "zeta_", "carol")],
+                              [("o1", "bob", "member"), ("o1", "bob", "manager")],
+                              {**offered_to(organization="o1", offered="o3"),
+                               **offered_to("bob", offered="o4"),
+                               **offered_to(organization="o5", offered="o6")})
+
+    def offers_as(claims):
+        return [entry["organization"]["handle"]
+                for entry in as_claims(monkeypatch, claims, store).get("/organizations/offers").json()]
+
+    assert offers_as(bob_for_amce()) == ["gamma_"]
+    assert offers_as({"preferred_username": "bob", "sub": "bob"}) == ["gamma_", "delta_", "zeta_"]
+
+
+def test_acting_for_an_organization_founds_a_suborganization_of_it(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "member"), ("o1", "bob", "manager")])
+
+    response = as_claims(monkeypatch, bob_for_amce(), store).post("/organizations", data={"name": "press"})
+
+    [event] = published(fake_bus)
+    assert (response.status_code, response.json()["handle"]) == (202, "press.amce_")
+    assert (event["payload"]["by"], event["payload"]["owner"]) == ("bob", {"organization": "o1"})
+    assert naming("press", "o1") in fake_bus.topic("organizations")._published_ids
+
+
+def test_a_named_parent_goes_before_the_organization_acted_for(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row(), press()], [("o1", "bob", "member"), ("o1", "bob", "manager")])
+
+    response = as_claims(monkeypatch, bob_for_amce(), store).post("/organizations", data={"name": "tv", "parent": "o2"})
+
+    assert response.json()["handle"] == "tv.press.amce_"
+
+
+def test_a_member_acting_for_an_organization_founds_nothing(monkeypatch, fake_bus):
+    store = FakeOrganizations([organization_row()], [("o1", "bob", "member")])
+
+    response = as_claims(monkeypatch, bob_for_amce(), store).post("/organizations", data={"name": "press"})
+
+    assert (response.status_code, response.json()["detail"]) == (403, "not_permitted")
+    assert published(fake_bus) == []
 
 
 def tokens_published(fake_bus):

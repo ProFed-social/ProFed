@@ -72,15 +72,22 @@ def shown_offer(row: dict) -> dict:
 
 
 @router.get("/organizations")
-async def mine(claims: Annotated[dict, Depends(current_user)]) -> list[dict]:
-    return [await summary(row, ["owner", *row["roles"]] if row["owner"] else list(row["roles"]))
-            for row in await (await storage.storage()).mine(person_of(claims))]
+async def listed(claims: Annotated[dict, Depends(current_user)]) -> list[dict]:
+    username = person_of(claims)
+    store = await storage.storage()
+
+    return [{**await summary(row, ["owner", *row["roles"]] if row["owner"] else list(row["roles"])),
+             "rights": await granted(store, username, row)}
+            for row in (await store.children_for(claims["organization"], username)
+                        if claims.get("organization") else
+                        await store.mine(username))]
 
 
 @router.get("/organizations/offers")
 async def offers(claims: Annotated[dict, Depends(current_user)]) -> list[dict]:
     return [{"organization": {**await summary(row, []), "segment": row["segment"]}, **shown_offer(row)}
-            for row in await (await storage.storage()).offers_for(person_of(claims))]
+            for row in await (await storage.storage()).offers_for(person_of(claims))
+            if claims.get("organization") in (None, row["recipient_organization"])]
 
 
 @router.get("/identities")
@@ -100,10 +107,8 @@ async def found(request: Request, claims: Annotated[dict, Depends(current_user)]
     def named() -> dict:
         return {"name": str(form["display_name"]).strip()} if str(form.get("display_name", "")).strip() else {}
 
-    async def above() -> Optional[dict]:
-        return (await permitted(username, await existing(str(form["parent"])), rights.authority)
-                if form.get("parent") else
-                None)
+    async def above(parent: Optional[str]) -> Optional[dict]:
+        return await permitted(username, await existing(parent), rights.authority) if parent else None
 
     async def founded(organization_id: str, handle: str, owner: dict, message_id: UUID, keys: tuple[str, str]) -> dict:
         def payload() -> dict:
@@ -125,7 +130,7 @@ async def found(request: Request, claims: Annotated[dict, Depends(current_user)]
                              await claim_on(segment(), parent["id"] if parent else None),
                              generate_key_pair())
 
-    return await placed(await above())
+    return await placed(await above(str(form.get("parent") or "") or claims.get("organization")))
 
 
 def cached(content: list) -> JSONResponse:

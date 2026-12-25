@@ -1,9 +1,31 @@
 {% extends "base.html" %}
 {% from "identity.html" import face %}
 {% block title %}Organizations — ProFed{% endblock %}
+{% macro actions(organization, active=false) %}
+<span class="organization-actions">
+  {% if active %}
+  <span class="organization-active">Acting as this organization</span>
+  {% elif "edit" in organization.rights %}
+  <form method="post" action="/identities">
+    <input type="hidden" name="identity" value="{{ organization.id }}">
+    <button class="button" type="submit">Act as</button>
+  </form>
+  {% endif %}
+  {% if "edit" in organization.rights %}<a class="button secondary" href="/organizations/{{ organization.id }}/edit">Edit</a>{% endif %}
+  {% if "manage" in organization.rights or "dispose" in organization.rights %}<a class="button secondary" href="/organizations/{{ organization.id }}/manage">Manage</a>{% endif %}
+</span>
+{% endmacro %}
 {% block content %}
 <section class="organizations">
   <h1>Organizations</h1>
+  {% if above %}
+  <ul class="organization-list acting">
+    <li class="organization-entry">
+      <span class="organization-identity">{{ face(above.profile.name or above.handle, above.handle, above.avatar) }}</span>
+      {{ actions(above, active=true) }}
+    </li>
+  </ul>
+  {% endif %}
   {% if founded %}
   <p class="organizations-notice" role="status">@{{ founded }} is being set up and shows up here in a moment.</p>
   {% endif %}
@@ -43,7 +65,7 @@
     {% endfor %}
   </ul>
   {% endif %}
-  <h2>Your organizations</h2>
+  <h2>{% if above %}Suborganizations of @{{ above.handle }}{% else %}Your organizations{% endif %}</h2>
   {% if organizations %}
   <ul class="organization-list mine">
     {% for organization in organizations %}
@@ -52,31 +74,29 @@
       <ul class="organization-roles">
         {% for role in organization.roles %}<li class="chip">{{ role }}</li>{% endfor %}
       </ul>
-      <span class="organization-actions">
-        {% if organization.id == acting_for %}
-        <span class="organization-active">Acting as this organization</span>
-        {% elif organization.acts %}
-        <form method="post" action="/identities">
-          <input type="hidden" name="identity" value="{{ organization.id }}">
-          <button class="button" type="submit">Act as</button>
-        </form>
-        {% endif %}
-        {% if organization.acts %}<a class="button secondary" href="/organizations/{{ organization.id }}/edit">Edit</a>{% endif %}
-        {% if organization.manages %}<a class="button secondary" href="/organizations/{{ organization.id }}/manage">Manage</a>{% endif %}
-      </span>
+      {{ actions(organization) }}
     </li>
     {% endfor %}
   </ul>
   {% else %}
-  <p class="organizations-empty">You have no role in any organization yet.</p>
+  <p class="organizations-empty">{% if above %}@{{ above.handle }} has no suborganizations yet.{% else %}You have no role in any organization yet.{% endif %}</p>
   {% endif %}
-  <h2>Found an organization</h2>
+  {% if above and "manage" not in above.rights %}
+  <p class="organization-hint">Only the owner and the managers of @{{ above.handle }} found suborganizations.</p>
+  {% else %}
+  <h2>Found {% if above %}a suborganization of @{{ above.handle }}{% else %}an organization{% endif %}</h2>
   <form class="organization-found" method="post" action="/organizations">
     {% if error %}<p class="inline-error" role="alert">{{ error }}</p>{% endif %}
     <label>Name <input type="text" name="display_name" value="{{ values.display_name }}" required></label>
     <label>Handle <input type="text" name="name" value="{{ values.name }}" required pattern="[a-z0-9]([a-z0-9_\-]*[a-z0-9])?"></label>
+    {% if above %}
+    <p class="organization-hint">The handle continues with the one of @{{ above.handle }}: press becomes @press.{{ above.handle }}.</p>
+    <button class="button" type="submit">Found suborganization</button>
+    {% else %}
     <p class="organization-hint">Lowercase letters, digits, hyphens and underscores. Organization handles end in an underscore: amce becomes @amce_.</p>
     <button class="button" type="submit">Found</button>
+    {% endif %}
   </form>
+  {% endif %}
 </section>
 {% endblock %}

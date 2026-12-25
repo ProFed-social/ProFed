@@ -26,14 +26,6 @@ def answered(response):
     return response.json() if response.status_code == 200 else failed(response.status_code)
 
 
-def acts(organization: dict) -> bool:
-    return bool({"owner", "member"} & set(organization["roles"]))
-
-
-def manages(organization: dict) -> bool:
-    return bool({"owner", "manager"} & set(organization["roles"]))
-
-
 def founding_errors() -> dict[str, str]:
     return {"name_taken": "This handle is taken.",
             "invalid_name": "A handle uses lowercase letters, digits, hyphens and underscores and starts and ends with "
@@ -77,18 +69,23 @@ def presented(offer: dict, refused: dict) -> dict:
 
 
 async def page(request: Request, session: dict, shown: dict, status_code: int = 200) -> HTMLResponse:
-    async def listed(path: str) -> list:
+    async def listed(path: str):
         return answered(await api_client().get(path, token=session["token"]))
 
     def pending(founded: Optional[str], organizations: list) -> Optional[str]:
         return None if founded in {organization["handle"] for organization in organizations} else founded
 
-    async def context(organizations: list, offers: list) -> dict:
+    async def acted_for() -> Optional[dict]:
+        return (await listed(f"/api/profed/organizations/{quote(session['acting'], safe='')}")
+                if session.get("acting") else
+                None)
+
+    async def context(organizations: list, offers: list, above: Optional[dict]) -> dict:
         return {**blank(),
                 **shown,
                 "founded": pending(shown.get("founded"), organizations),
-                "organizations": [{**organization, "acts": acts(organization), "manages": manages(organization)}
-                                  for organization in organizations],
+                "above": above,
+                "organizations": organizations,
                 "offers": [presented(offer, shown.get("refused", {})) for offer in offers],
                 **await page_context(request, session)}
 
@@ -96,7 +93,8 @@ async def page(request: Request, session: dict, shown: dict, status_code: int = 
         return HTMLResponse(environment().get_template("organizations.html").render(**values), status_code=status_code)
 
     return rendered(await context(*await asyncio.gather(listed("/api/profed/organizations"),
-                                                        listed("/api/profed/organizations/offers"))))
+                                                        listed("/api/profed/organizations/offers"),
+                                                        acted_for())))
 
 
 @router.get("/organizations", response_class=HTMLResponse)

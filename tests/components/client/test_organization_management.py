@@ -172,6 +172,19 @@ async def test_the_suborganizations_lead_to_their_own_pages(monkeypatch):
     [child] = soup.select(".organization-list.suborganizations .organization-entry")
 
     assert (one(child, ".acct").get_text(), one(child, "a")["href"]) == ("@press.amce_", "/organizations/o2/manage")
+
+
+async def test_who_acts_for_the_organization_founds_suborganizations_as_the_organization(monkeypatch):
+    soup = await page(monkeypatch, details())
+    hint = soup.select(".organization-section:has(.suborganizations) .organization-hint")
+
+    assert soup.select("form[action='/organizations/o1/suborganizations']") == []
+    assert [text.get_text() for text in hint] == ["To found one, act as @amce_ and open Organizations."]
+
+
+async def test_who_only_manages_the_organization_founds_suborganizations_here(monkeypatch):
+    soup = await page(monkeypatch, details(["manage"]))
+
     assert one(soup, "form[action='/organizations/o1/suborganizations'] .organization-hint").get_text() == (
         "The handle continues with the one of this organization: press becomes @press.amce_.")
 

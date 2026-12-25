@@ -47,18 +47,36 @@ def alice() -> dict:
     return {"username": "alice", "acct": "alice", "display_name": "Alice", "token": "t-alice"}
 
 
-def summary(organization_id: str, handle: str, name: str, roles: list, avatar: str = "") -> dict:
+def for_amce() -> dict:
+    return {**alice(), "username": "amce_", "acct": "amce_", "display_name": "AMCE", "token": "t-amce", "acting": "o1"}
+
+
+def everything() -> list:
+    return ["edit", "manage", "rename", "dispose"]
+
+
+def summary(organization_id: str, handle: str, name: str, roles: list, avatar: str = "", rights=()) -> dict:
     return {"id": organization_id,
             "handle": handle,
             "name": name,
             "avatar": avatar or placeholder_avatar(),
-            "roles": roles}
+            "roles": roles,
+            "rights": list(rights)}
 
 
 def mine() -> list:
-    return [summary("o1", "amce_", "AMCE", ["owner", "manager"], "https://test.local/media/amce.png"),
-            summary("o2", "press.amce_", "Press", ["member"]),
-            summary("o3", "beta_", "Beta", ["manager"])]
+    return [summary("o1", "amce_", "AMCE", ["owner", "manager"], "https://test.local/media/amce.png", everything()),
+            summary("o2", "press.amce_", "Press", ["member"], rights=["edit"]),
+            summary("o3", "beta_", "Beta", ["manager"], rights=["manage"])]
+
+
+def acting_listing(suborganizations=(), offers=None, rights=("edit", "manage")) -> dict:
+    return {**listing(list(suborganizations), offers),
+            ("GET", "/api/profed/organizations/o1"): answer(200, {"id": "o1",
+                                                                  "handle": "amce_",
+                                                                  "avatar": placeholder_avatar(),
+                                                                  "profile": {"name": "AMCE"},
+                                                                  "rights": list(rights)})}
 
 
 def listing(organizations=None, offers=None) -> dict:
@@ -124,13 +142,84 @@ async def test_owners_and_members_act_for_their_organization(monkeypatch):
     assert targets == [["o1"], ["o2"], []]
 
 
-async def test_the_organization_acted_for_says_so(monkeypatch):
-    app, api = client(monkeypatch, listing(), {**alice(), "acting": "o1"})
+async def test_the_organization_acted_for_stands_on_top(monkeypatch):
+    app, api = client(monkeypatch, acting_listing(), for_amce())
 
-    listed = entries(await shown(app), "mine")
+    [above] = entries(await shown(app), "acting")
 
-    assert one(listed[0], ".organization-active").get_text() == "Acting as this organization"
-    assert listed[0].select("form[action='/identities']") == []
+    assert (one(above, ".identity-name").get_text(), one(above, ".acct").get_text()) == ("AMCE", "@amce_")
+    assert one(above, ".organization-active").get_text() == "Acting as this organization"
+    assert above.select("form[action='/identities']") == []
+    assert [link["href"] for link in above.select("a.button")] == ["/organizations/o1/edit", "/organizations/o1/manage"]
+
+
+async def test_acting_for_an_organization_the_page_is_about_its_suborganizations(monkeypatch):
+    app, api = client(monkeypatch,
+                      acting_listing([summary("o2", "press.amce_", "Press", ["member"], rights=everything()),
+                                      summary("o6", "tv.amce_", "TV", [], rights=["manage", "dispose"])]),
+                      for_amce())
+
+    page = await shown(app)
+    listed = entries(page, "mine")
+
+    assert [one(entry, ".acct").get_text() for entry in listed] == ["@press.amce_", "@tv.amce_"]
+    assert [[control.get_text() for control in entry.select(".button")] for entry in listed] == [["Act as",
+                                                                                                  "Edit",
+                                                                                                  "Manage"],
+                                                                                                 ["Manage"]]
+    assert [heading.get_text() for heading in page.select("h2")] == ["Suborganizations of @amce_",
+                                                                     "Found a suborganization of @amce_"]
+
+
+async def test_an_organization_without_suborganizations_says_so(monkeypatch):
+    app, api = client(monkeypatch, acting_listing(), for_amce())
+
+    assert one(await shown(app), ".organizations-empty").get_text() == "@amce_ has no suborganizations yet."
+
+
+async def test_a_suborganization_continues_the_handle(monkeypatch):
+    app, api = client(monkeypatch, acting_listing(), for_amce())
+
+    form = one(await shown(app), "form[action='/organizations']")
+
+    assert one(form, ".organization-hint").get_text() == (
+        "The handle continues with the one of @amce_: press becomes @press.amce_.")
+    assert one(form, "button").get_text() == "Found suborganization"
+
+
+async def test_who_may_not_found_suborganizations_gets_no_form(monkeypatch):
+    app, api = client(monkeypatch, acting_listing(rights=["edit"]), for_amce())
+
+    page = await shown(app)
+
+    assert page.select("form[action='/organizations']") == []
+    assert one(page, ".organization-hint").get_text() == (
+        "Only the owner and the managers of @amce_ found suborganizations.")
+
+
+async def test_a_refused_suborganization_keeps_the_entries(monkeypatch):
+    app, api = client(monkeypatch,
+                      {**acting_listing(),
+                       ("POST", "/api/profed/organizations"): answer(409, {"detail": "name_taken"})},
+                      for_amce())
+
+    response = await requested(app, "POST", "/organizations", {"name": "press", "display_name": "Press"})
+    page = BeautifulSoup(response.text, "html.parser")
+
+    assert (response.status_code, one(page, "input[name=name]")["value"]) == (409, "press")
+    assert one(page, ".inline-error").get_text() == "This handle is taken."
+    assert one(page, ".organization-list.acting .acct").get_text() == "@amce_"
+
+
+async def test_the_page_of_an_organization_asks_with_its_token(monkeypatch):
+    app, api = client(monkeypatch, acting_listing(), for_amce())
+
+    await shown(app)
+
+    assert sorted((path, kwargs["token"]) for method, path, kwargs in api.calls) == [
+        ("/api/profed/organizations", "t-amce"),
+        ("/api/profed/organizations/o1", "t-amce"),
+        ("/api/profed/organizations/offers", "t-amce")]
 
 
 async def test_the_page_asks_with_the_token_of_the_session(monkeypatch):

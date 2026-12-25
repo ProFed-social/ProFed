@@ -23,12 +23,20 @@ class FakeOrganizations(FakeOrganizationTree):
                 for at, user, role in sorted(self.role_rows)
                 if at == organization]
 
-    async def mine(self, username):
+    async def _seen_by(self, username, rows):
         return [{**row,
                  "owner": row["owner_user"] == username,
                  "roles": sorted(await self.roles_in(username, row["id"]))}
-                for row in sorted(self.rows.values(), key=lambda row: row["handle"])
-                if row["owner_user"] == username or await self.roles_in(username, row["id"])]
+                for row in sorted(rows, key=lambda row: row["handle"])]
+
+    async def mine(self, username):
+        return await self._seen_by(username,
+                                   [row
+                                    for row in self.rows.values()
+                                    if row["owner_user"] == username or await self.roles_in(username, row["id"])])
+
+    async def children_for(self, organization, username):
+        return await self._seen_by(username, await self.children(organization))
 
     async def offer(self, organization):
         def shown(offer):

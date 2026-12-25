@@ -259,16 +259,28 @@ without the web client cannot offer the choice.
 
 The web client itself always signs in as the person, by adding `profed_identity=person` to
 `/oauth/authorize`; any other app may do the same. Its avatar button at the top right then switches
-between the person and the organizations it acts for, and the page `/organizations` lists every
-organization the account has a role in. From there, owner and members open the editor of an
-organization's profile, including its industry from ISIC Rev. 5 (`GET /api/profed/industries`) and
-its countries and languages by name (`GET /api/profed/countries`, `GET /api/profed/languages`), and
-owner and managers open its management page: members, managers, suborganizations, and for the owner
-the handle, handing over and deleting. The actor document of an organization names its parent and
-its direct children (`parentOrganization`, `subOrganization`). An account shows such a relation only
-when both sides name each other and live on the same host. The profile page `/@<handle>` marks an
-organization up as an `h-card` with `p-org` (appendix B of `architecture_outwards.md`) and every
-profile page carries a schema.org description as JSON-LD. With a person's token,
+between the person and the organizations it acts for.
+
+The page `/organizations` follows that choice. For the person it lists every organization the
+account has a role in, and founding there makes an organization of its own. Acting for an
+organization, it lists the direct children of that organization and the offers made to it, and
+founding makes a suborganization of it. Only the owner and the managers may do that. The API behind
+the page does the same: `GET` and `POST /api/profed/organizations` and
+`GET /api/profed/organizations/offers` go by whom the token acts for, and `parent` in the `POST` names
+another organization.
+
+From there, owner and members open the editor of an organization's profile, including its industry
+from ISIC Rev. 5 (`GET /api/profed/industries`) and its countries and languages by name
+(`GET /api/profed/countries`, `GET /api/profed/languages`), and owner and managers open its
+management page: members, managers, suborganizations, and for the owner the handle, handing over
+and deleting. A manager who is not a member can't act for the organization and therefore founds its
+suborganizations on that page.
+
+The actor document of an organization names its parent and its direct children
+(`parentOrganization`, `subOrganization`). An account shows such a relation only when both sides name
+each other and live on the same host. The profile page `/@<handle>` marks an organization up as an
+`h-card` with `p-org` (appendix B of `architecture_outwards.md`) and every profile page carries a
+schema.org description as JSON-LD. With a person's token,
 
     curl -s -X POST -H "Authorization: Bearer <token>" \
          https://<your domain>/api/profed/organizations/<id>/token
