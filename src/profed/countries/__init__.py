@@ -10,7 +10,7 @@ from profed.collation import alphabetical
 @cache
 def names() -> dict[str, str]:
     return dict(line.split("\t", 1)
-                for line in files(__package__).joinpath("names").read_text(encoding="utf-8").splitlines()
+                for line in files(__name__).joinpath("names").read_text(encoding="utf-8").splitlines()
                 if line.strip())
 
 

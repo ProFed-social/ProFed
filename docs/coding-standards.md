@@ -182,7 +182,11 @@ What matters is that the behaviour is covered. A few things have proven useful:
 
     ruff check .
     pycodestyle src tests
+    pyright
 
-The settings are in `pyproject.toml` and `setup.cfg`. Please don't run `ruff format`, `black`
-or similar tools on the code, they would undo the layout described above.
+The settings are in `pyproject.toml` and `setup.cfg`. `pyright` checks the types in `src` and `scripts`,
+and it also finds a forgotten `await` in a condition. It should report nothing.
+
+Please don't run `ruff format`, `black` or similar tools on the code, they would undo the layout
+described above.
 

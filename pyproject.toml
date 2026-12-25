@@ -48,7 +48,7 @@ dev = [
     "httpx",
     "mf2py>=2.0",
     "ruff>=0.4",
-    "mypy>=1.8",
+    "pyright>=1.1.400",
     "pycodestyle"
 ]
 
@@ -76,10 +76,13 @@ select = [
     "A",
     "FBT001",
     "FBT002",
+    "PLE1307",
     "PLR0402",
     "PLW0603",
+    "RET503",
     "RET504",
     "RET505",
+    "RUF006",
     "SIM103",
     "SIM108",
     "TID252"
@@ -90,6 +93,14 @@ ban-relative-imports = "parents"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["FBT001", "FBT002"]
+
+[tool.pyright]
+include = ["src", "scripts"]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"
+reportMatchNotExhaustive = "error"
+reportUnnecessaryComparison = "error"
+reportUnnecessaryContains = "error"
 
 [build-system]
 requires = ["setuptools>=68"]

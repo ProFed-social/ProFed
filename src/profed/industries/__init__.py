@@ -10,7 +10,7 @@ from typing import Optional
 
 @cache
 def titles() -> dict[str, str]:
-    rows = csv.reader(files(__package__).joinpath("isic-rev5.csv").read_text(encoding="utf-8").splitlines())
+    rows = csv.reader(files(__name__).joinpath("isic-rev5.csv").read_text(encoding="utf-8").splitlines())
     return {code: title for code, title in list(rows)[1:]}
 
 

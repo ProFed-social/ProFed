@@ -108,8 +108,7 @@ def _account_from_row(row: dict) -> Account:
 
 async def lookup_by_id(account_id: int, config: dict | None = None) -> Optional[Account]:
     row = await (await storage()).get_by_id(account_id)
-    if row is not None:
-        return _account_from_row(await _refreshed(row, config))
+    return _account_from_row(await _refreshed(row, config)) if row is not None else None
 
 
 async def holder_of(acct: str) -> Optional[dict]:
@@ -130,14 +129,12 @@ async def lookup_by_acct(acct: str, config: dict | None = None) -> Optional[Acco
     row = await _request_if_none(await (await storage()).get_by_acct(acct) or await holder_of(acct),
                                  _request_acct,
                                  acct)
-    if row is not None:
-        return _account_from_row(await _refreshed(row, config))
+    return _account_from_row(await _refreshed(row, config)) if row is not None else None
 
 
 async def lookup_by_actor_url(actor_url: str, config: dict | None = None) -> Optional[Account]:
     row = await _request_if_none(await (await storage()).get_by_actor_url(actor_url), _request_actor_url, actor_url)
-    if row is not None:
-        return _account_from_row(await _refreshed(row, config))
+    return _account_from_row(await _refreshed(row, config)) if row is not None else None
 
 
 async def lookup_multiple(actor_urls: list[str], config: dict | None = None) -> dict[str, Account]:

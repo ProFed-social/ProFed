@@ -104,13 +104,15 @@ Three things might surprise you:
 The [coding standards](docs/coding-standards.md) explain the details, with examples
 and the reasons behind them.
 
-Two tools find most of the small stuff for you:
+Three tools find most of the small stuff for you:
 
     ruff check .
     pycodestyle src tests
+    pyright
 
-Some of our older code doesn't pass yet. Don't worry about that, just try not to add
-to it.
+Some of our older code doesn't pass `ruff` and `pycodestyle` yet. Don't worry about that,
+just try not to add to it. `pyright` checks the types, and there we are at zero. Please
+keep it that way.
 
 ## Tests
 
@@ -131,7 +133,7 @@ Please make sure that your change is covered by tests. To run them:
 ## Pull Request Checklist
 
 - [ ] The change is covered by tests, and all tests pass
-- [ ] `ruff` and `pycodestyle` report nothing new
+- [ ] `ruff` and `pycodestyle` report nothing new, and `pyright` reports nothing at all
 - [ ] Documentation updated where necessary
 - [ ] New files have a license header
 

@@ -63,13 +63,16 @@ def _validate_profile_edited(payload):
         logger.warning(_ignore_msg("profile_edited payload must not be empty"))
         return None
 
-    def _is_types(types, key, value):
-        if types is None:
-            logger.warning(_ignore_msg(f"profile_edited has unknown field: {key}"))
-        elif not isinstance(value, types):
-            logger.warning(_ignore_msg(f"profile_edited field {key} has invalid type: {value!r}"))
-        else:
-            return True
+    def _refused(reason) -> bool:
+        logger.warning(_ignore_msg(f"profile_edited {reason}"))
+        return False
+
+    def _is_types(types, key, value) -> bool:
+        return (_refused(f"has unknown field: {key}")
+                if types is None else
+                _refused(f"field {key} has invalid type: {value!r}")
+                if not isinstance(value, types) else
+                True)
 
     return (dict(payload)
             if all(_is_types({"name": (str, type(None)),
@@ -110,6 +113,7 @@ def _validate_cv_changed(payload):
             logger.warning(_ignore_msg(f"cv_changed has invalid resume: {exc}"))
     else:
         logger.warning(_ignore_msg(f"cv_changed must be empty or contain only resume: {payload!r}"))
+    return None
 
 
 def _validate_keys_generated(payload):

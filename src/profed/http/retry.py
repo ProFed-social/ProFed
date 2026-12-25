@@ -41,11 +41,11 @@ def due_at(failed_at: datetime, attempt: int, config: dict, asked=None) -> datet
                retry_after(asked, failed_at, config) or failed_at)
 
 
-def exhausted(first_attempt_at: datetime, now: datetime, config: dict) -> bool:
+def exhausted(first_attempt_at: Optional[datetime], now: datetime, config: dict) -> bool:
     return (first_attempt_at is not None and
             (now - first_attempt_at).total_seconds() > int(config.get("max_total", MAX_TOTAL)))
 
 
-def leased(attempt_at: datetime, now: datetime, config: dict) -> bool:
+def leased(attempt_at: Optional[datetime], now: datetime, config: dict) -> bool:
     return attempt_at is not None and now < attempt_at + timedelta(seconds=float(config.get("lease", LEASE)))
 
