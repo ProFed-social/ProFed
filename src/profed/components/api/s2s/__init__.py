@@ -39,7 +39,7 @@ async def init(config: dict, deactivate: List[str]) -> List[asyncio.Task]:
                               _projection_initializer(webfinger_projection,
                                                       webfinger_projection.handle_user_events,
                                                       "s2s_webfinger")),
-                             (["actor"],
+                             (["actor", "outbox"],
                               _projection_initializer(actor_projection,
                                                       actor_projection.handle_user_events,
                                                       "s2s_actor")),

@@ -44,6 +44,12 @@ def test_outbox_success(client, fake_resolve_outbox):
     assert response.headers["content-type"].startswith("application/activity+json")
 
 
+def test_the_outbox_of_nobody_is_not_found(client, fake_resolve_outbox):
+    fake_resolve_outbox.return_value = None
+
+    assert client.get("/actors/nobody/outbox").status_code == 404
+
+
 def test_outbox_internal_error(client, fake_resolve_outbox):
     fake_resolve_outbox.side_effect = RuntimeError("boom")
 

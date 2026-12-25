@@ -5,6 +5,7 @@ from profed.federation.attribution import carries_attribution, narrowed
 from profed.federation.server_software import software_at
 from profed.identity import actor_url_from_username
 from profed.models.activity_pub import ActorType
+from profed.components.api.s2s.actor.storage import storage as actor_storage
 from profed.components.api.s2s.outbox import servers
 from profed.components.api.s2s.outbox.models import OrderedCollection
 from profed.components.api.s2s.outbox.reactions_service import with_collections
@@ -53,13 +54,14 @@ async def attributed_for(documents: list[dict], signer: Optional[dict]) -> list[
 
 
 async def resolve_outbox(username: str, signer: Optional[dict] = None) -> Optional[OrderedCollection]:
-    author_url = actor_url_from_username(username)
-    activities = await (await storage()).fetch(username, *await _reach_of(signer, author_url))
+    async def listed(author_url: str) -> OrderedCollection:
+        activities = await (await storage()).fetch(username, *await _reach_of(signer, author_url))
+        return OrderedCollection.model_validate({"id": f"{author_url}/outbox",
+                                                 "totalItems": len(activities),
+                                                 "orderedItems": await attributed_for(activities, signer)})
 
-    return (OrderedCollection.model_validate({"id": f"{author_url}/outbox",
-                                              "totalItems": len(activities),
-                                              "orderedItems": await attributed_for(activities, signer)})
-            if activities is not None else
+    return (await listed(actor_url_from_username(username))
+            if await (await actor_storage()).fetch(username) is not None else
             None)
 
 

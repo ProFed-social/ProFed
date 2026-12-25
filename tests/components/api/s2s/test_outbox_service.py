@@ -5,6 +5,7 @@ import pytest
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, Mock
 
+from profed.components.api.s2s.actor import storage as actor_storage
 from profed.components.api.s2s.outbox import storage
 from profed.components.api.s2s.outbox import followers_storage
 from profed.components.api.s2s.outbox import servers
@@ -147,7 +148,8 @@ SERVER = "https://r.example/actor"
 
 
 @pytest.fixture
-def outbox_and_followers():
+def outbox_and_followers(monkeypatch):
+    monkeypatch.setattr(actor_storage, "_instance", Mock(fetch=AsyncMock(return_value={"type": "Person"})))
     backup_outbox, backup_followers = storage._instance, followers_storage._instance
     storage._instance = Mock(fetch=AsyncMock(return_value=[]))
     followers_storage._instance = Mock(follows=AsyncMock(return_value=False))
@@ -159,6 +161,20 @@ def outbox_and_followers():
 
 def _asked(outbox):
     return outbox.fetch.await_args.args[1:]
+
+
+async def test_nobody_has_no_outbox(outbox_and_followers, monkeypatch):
+    actors = Mock(fetch=AsyncMock(return_value=None))
+    monkeypatch.setattr(actor_storage, "_instance", actors)
+
+    assert await resolve_outbox("nobody") is None
+    actors.fetch.assert_awaited_once_with("nobody")
+
+
+async def test_whoever_has_posted_nothing_yet_has_an_empty_outbox(outbox_and_followers):
+    outbox = await resolve_outbox("alice")
+
+    assert outbox is not None and outbox.totalItems == 0
 
 
 @pytest.mark.asyncio

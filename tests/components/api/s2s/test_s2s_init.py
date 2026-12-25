@@ -49,6 +49,11 @@ async def test_reactions_stop_with_the_outbox():
     assert "s2s_reactions" not in await _started_projections(["outbox"])
 
 
+@pytest.mark.parametrize("deactivated, known", [(["actor"], True), (["outbox"], True), (["actor", "outbox"], False)])
+async def test_the_outbox_knows_who_exists_without_the_actor_router(deactivated, known):
+    assert ("s2s_actor" in await _started_projections(deactivated)) == known
+
+
 @pytest.mark.asyncio
 async def test_the_signers_stop_with_the_outbox():
     assert "s2s_outbox_signers" not in await _started_projections(["outbox"])
