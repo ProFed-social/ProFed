@@ -462,6 +462,7 @@ a:hover { text-decoration: underline; }
 
 
 .follow-button {
+  justify-self: start;
   font: inherit;
   margin-top: 0.5rem;
   padding: 6px 18px;
