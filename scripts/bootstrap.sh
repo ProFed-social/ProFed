@@ -12,7 +12,5 @@ cd "$PROJECT_ROOT"
 set -e
 
 uv venv
-source .venv/bin/activate
-pip install -U pip
-pip install -e .[dev]
+uv pip install -e ".[dev]"
 
