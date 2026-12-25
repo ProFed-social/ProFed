@@ -74,6 +74,13 @@ Then create the environment and activate it:
 
 The tests don't need a database or a network connection.
 
+To run them again after every change:
+
+    ./scripts/watch-tests.sh
+
+The background of the terminal turns green when all tests pass, and red when one fails. Arguments of both scripts go
+to `pytest`.
+
 ## Documentation
 
 - [Installing ProFed with Docker](docs/installation.md)

@@ -16,6 +16,9 @@ source .venv/bin/activate || exit 1
 RED="\033]11;#FF0000\007"
 GREEN="\033]11;#00FF00\007"
 
-# Run pytest-watch continuously
-ptw --onfail "printf '$RED'" \
-    --onpass "printf '$GREEN'"
+# pytest-watcher calls this script again for every run of the tests
+if [ -n "${CALLED_BY_WATCHER:-}" ]; then
+  pytest "$@" && printf "$GREEN" || printf "$RED"
+else
+  CALLED_BY_WATCHER=yes ptw "$PROJECT_ROOT" --now --patterns "**/*.py" --runner "$SCRIPT_DIR/watch-tests.sh" "$@"
+fi
