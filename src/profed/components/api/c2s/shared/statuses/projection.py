@@ -29,12 +29,18 @@ def _addressed(payload: dict) -> bool:
             actor_url_from_username(payload["username"]) in payload.get("recipients", []))
 
 
+def _dated(data: dict) -> dict:
+    return ({**data["status"], "created_at": data["emitted_at"]}
+            if _edge(data.get("reference"))[0] == "announce" and data.get("emitted_at") else
+            data["status"])
+
+
 async def _apply_item(data: dict) -> None:
     url = data["status_id"]
     await (await as_objects.storage()).upsert(data["status"]["id"],
                                               url,
                                               data.get("actor_url", ""),
-                                              data["status"],
+                                              _dated(data),
                                               *_edge(data.get("reference")),
                                               visibility=data.get("visibility", "public"),
                                               recipients=[recipient

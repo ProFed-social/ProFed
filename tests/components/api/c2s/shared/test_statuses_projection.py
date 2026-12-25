@@ -321,3 +321,39 @@ async def test_the_links_of_a_snapshot_item_reach_the_object_storage(fake_object
 
     assert ("replace_links", (NOTE_ID, ["https://news.test/a"])) in fake_objects.calls
 
+
+@pytest.mark.asyncio
+async def test_a_share_is_dated_when_it_arrived(fake_objects, fake_memberships):
+    announce = "https://remote/bob#announce/1"
+    await projection._on_store(announce,
+                               {**_payload(status={**STATUS, "created_at": "1970-01-01T00:00:00.000Z"},
+                                           reference={"kind": "announce", "url": NOTE_ID},
+                                           status_id=announce),
+                                "emitted_at": "2026-07-01T00:00:00+00:00"})
+
+    assert (fake_objects.calls[0] ==
+            ("upsert",
+             ("424242",
+              announce,
+              ACTOR_URL,
+              {**STATUS, "created_at": "2026-07-01T00:00:00+00:00"},
+              "announce",
+              NOTE_ID,
+              None)))
+
+
+@pytest.mark.asyncio
+async def test_a_post_keeps_the_date_of_its_author(fake_objects, fake_memberships):
+    await projection._on_store(NOTE_ID, {**_payload(), "emitted_at": "2026-07-01T00:00:00+00:00"})
+
+    assert ("upsert", ("424242", NOTE_ID, ACTOR_URL, STATUS, "content", None, None)) in fake_objects.calls
+
+
+@pytest.mark.asyncio
+async def test_a_reply_keeps_the_date_of_its_author(fake_objects, fake_memberships):
+    await projection._on_store(NOTE_ID,
+                               {**_payload(reference={"kind": "reply", "url": "https://remote/notes/0"}),
+                                "emitted_at": "2026-07-01T00:00:00+00:00"})
+
+    assert ("upsert", ("424242", NOTE_ID, ACTOR_URL, STATUS, "content", None, None)) in fake_objects.calls
+
