@@ -120,10 +120,12 @@ def test_a_position_that_neither_tool_can_take_out_costs_the_other_metadata():
 
 @needs_recorder()
 def test_without_ffmpeg_a_phone_video_is_cleaned_and_a_browser_recording_refused():
+    phone, browser = recorded("mp4", *located()), recorded("webm", *located())
+
     with without("ffmpeg"):
-        assert position(shareable(recorded("mp4", *located()), "video/mp4")) == ""
+        assert position(shareable(phone, "video/mp4")) == ""
         with pytest.raises(Unusable, match="invalid_recording"):
-            shareable(recorded("webm", *located()), "video/webm")
+            shareable(browser, "video/webm")
 
 
 @needs_recorder()
@@ -147,8 +149,10 @@ def test_a_tool_that_takes_too_long_counts_as_failed():
     def slow(command, **_):
         raise subprocess.TimeoutExpired(command, 1)
 
+    source = recorded("mp4")
+
     with patch.object(subprocess, "run", slow), pytest.raises(Unusable, match="invalid_recording"):
-        shareable(recorded("mp4"), "video/mp4")
+        shareable(source, "video/mp4")
 
 
 @needs_recorder()
