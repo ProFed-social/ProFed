@@ -47,7 +47,7 @@ def exiftool(*arguments: str) -> Optional[bytes]:
                                        capture_output=True,
                                        timeout=timeout()))
     except FileNotFoundError:
-        logger.warning("exiftool is not installed, images lose their metadata")
+        logger.warning("exiftool is not installed, files lose their metadata")
         return None
     except subprocess.TimeoutExpired:
         logger.warning("exiftool took too long")

@@ -18,6 +18,8 @@ REASONS = {"file_too_large": "That file is too large.",
            "too many attachments": "That is more attachments than a post can carry.",
            "unknown attachment": "An attachment did not reach the server. Please try again.",
            "invalid_image": "That picture cannot be read.",
+           "invalid_recording": "That recording may carry a GPS position that cannot be taken out. "
+                                "Tick the box to send it as it is.",
            "attachment_not_ready": "An attachment is not ready yet. Please try again.",
            "status too long": "That post is too long."}
 

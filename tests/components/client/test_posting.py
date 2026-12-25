@@ -13,6 +13,9 @@ def refused():
 
 @pytest.mark.parametrize("response, shown", [(httpx.Response(422, json={"detail": "invalid_image"}),
                                               "That picture cannot be read."),
+                                             (httpx.Response(422, json={"detail": "invalid_recording"}),
+                                              "That recording may carry a GPS position that cannot be taken out. "
+                                              "Tick the box to send it as it is."),
                                              (httpx.Response(422, json={"detail": "file_too_large"}),
                                               "That file is too large."),
                                              (httpx.Response(422, json={"detail": "something_new"}),

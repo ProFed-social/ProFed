@@ -218,7 +218,7 @@ author, licence and description, stays in the picture and in its scaled versions
 `exiftool`, which the image contains. Without it ProFed still accepts pictures, but stores them
 without metadata unless private metadata is to be kept and the picture needs no cropping.
 
-## Pictures in posts
+## Pictures, videos and recordings in posts
 
 `POST /api/v2/media`, and `/api/v1/media` alike, takes the GPS position and the serial numbers of
 camera and lens out of a JPEG, PNG, WebP or GIF before it is stored. What phones append to a picture,
@@ -227,12 +227,20 @@ picture that needs the second image for its HDR effect shows as an ordinary one 
 Copyright, author, licence, description and all other metadata stay, and the pixels are not touched;
 an animation keeps moving. The form field `profed_keep_private` with the value `true` keeps the file
 exactly as it came. In the web client this is the checkbox *Keep GPS position and serial numbers in
-the pictures*, which appears as soon as a post has a picture.
+the files*, which appears as soon as a post has a picture, a video or a recording.
 
 This needs `exiftool` as well. Without it, or when `exiftool` cannot read the metadata of a picture,
 ProFed draws the picture anew without any metadata instead of storing a position by accident.
 
-Videos, recordings and PDF files are stored as they come, including a position in a video.
+Videos and sound recordings follow the same rule. A file without a position is stored exactly as it
+came. Otherwise `exiftool` takes the position out of MP4, MOV and M4A, and picture, sound, title and
+all other metadata stay. What `exiftool` cannot write, such as WebM, Ogg, MP3 and FLAC, and the GPS
+track that drones and action cameras record along with the film, `ffmpeg` leaves out by packing the
+file anew. Picture and sound are copied, not encoded again, but subtitles inside the file get lost
+then. When neither tool can make sure that no position is left, the upload is refused with
+`invalid_recording`; with `profed_keep_private` it goes through.
+
+PDF files are stored as they come.
 
 ## Acting for an organization
 

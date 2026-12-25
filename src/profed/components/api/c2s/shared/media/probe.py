@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from profed.components.api.config import cfg
+from profed.media.containers import demuxer
 from profed.models import AudioMeta, DocumentMeta, MediaKind, VideoMeta
 
 logger = logging.getLogger(__name__)
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 PIXELS_PER_POINT = 96 / 72
 
 
-async def measured(data: bytes, kind: MediaKind, suffix: str) -> tuple:
+async def measured(data: bytes, kind: MediaKind, content_type: str) -> tuple:
     async def run(*command):
         try:
             process = await asyncio.create_subprocess_exec(*command,
@@ -35,14 +36,14 @@ async def measured(data: bytes, kind: MediaKind, suffix: str) -> tuple:
         return out
 
     @asynccontextmanager
-    async def spilled(extension):
+    async def spilled():
         with tempfile.TemporaryDirectory(prefix="profed-probe-") as directory:
-            source = Path(directory) / f"source{extension}"
+            source = Path(directory) / "source"
             source.write_bytes(data)
             yield source
 
     async def streams():
-        async with spilled(suffix) as source:
+        async with spilled() as source:
             out = await run("ffprobe",
                             "-v",
                             "error",
@@ -50,6 +51,8 @@ async def measured(data: bytes, kind: MediaKind, suffix: str) -> tuple:
                             "json",
                             "-show_format",
                             "-show_streams",
+                            "-f",
+                            demuxer(content_type),
                             str(source))
         try:
             return json.loads(out) if out else None
@@ -70,13 +73,15 @@ async def measured(data: bytes, kind: MediaKind, suffix: str) -> tuple:
                     None)
 
     async def poster():
-        async with spilled(suffix) as source:
+        async with spilled() as source:
             target = source.with_name("poster.jpg")
             edge = cfg["preview_dimension"]
             fitted = f"scale=w={edge}:h={edge}:force_original_aspect_ratio=decrease"
             produced = await run("ffmpeg",
                                  "-v",
                                  "error",
+                                 "-f",
+                                 demuxer(content_type),
                                  "-i",
                                  str(source),
                                  "-vf",
@@ -109,7 +114,7 @@ async def measured(data: bytes, kind: MediaKind, suffix: str) -> tuple:
 
             return round(float(found.group(1)) * scale) if found else None
 
-        async with spilled(".pdf") as source:
+        async with spilled() as source:
             out = await run("pdfinfo", str(source))
 
         if out is None:

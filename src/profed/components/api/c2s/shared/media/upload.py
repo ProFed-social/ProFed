@@ -2,8 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-from pathlib import Path
-from typing import NoReturn, Optional
+from typing import Callable, NoReturn, Optional
 
 from fastapi import HTTPException, UploadFile
 
@@ -12,6 +11,7 @@ from profed.core.media_storage import StoredFile, media_storage
 from profed.core.message_bus import message_bus
 from profed.identity import acct_from_username
 from profed.media.picture import Picture, Unusable, attachment
+from profed.media.recording import shareable
 from profed.models import ImageMeta, MediaKind, MediaObject
 from profed.models.media_object import MediaMeta
 from profed.sanitize import strip_tags
@@ -93,7 +93,7 @@ async def process_upload(username: str,
 
             return metadata, None if poster is None else media_storage().url_for(file_id, "small")
 
-        return await with_poster(*(await measured(data, kind, Path(file.filename or "").suffix or ".bin")))
+        return await with_poster(*(await measured(data, kind, content_type())))
 
     def shaped(metadata) -> Optional[MediaAttachmentMetadata]:
         def from_measures(measures: dict) -> Optional[MediaAttachmentMetadata]:
@@ -143,9 +143,9 @@ async def process_upload(username: str,
                                description=strip_tags(description),
                                meta=shaped(metadata) if metadata else None)
 
-    async def cleaned(data: bytes) -> Picture:
+    async def cleaned(clean: Callable, *arguments):
         try:
-            return await asyncio.to_thread(attachment, data, keep_private=keep_private)
+            return await asyncio.to_thread(clean, *arguments, keep_private=keep_private)
         except Unusable as unusable:
             refused(422, str(unusable))
 
@@ -157,15 +157,22 @@ async def process_upload(username: str,
                                    ImageMeta(width=chosen.width, height=chosen.height),
                                    media_storage().url_for(stored.file_id))
 
-        return await kept(await cleaned(data))
+        return await kept(await cleaned(attachment, data))
 
-    async def recording(data: bytes, kind: MediaKind) -> MediaAttachment:
+    async def unchanged(data: bytes, kind: MediaKind) -> MediaAttachment:
         stored = await media_storage().store(data, content_type())
         return await announced(stored, kind, *(await probed(stored.file_id, data, kind)))
 
+    async def recording(data: bytes, kind: MediaKind) -> MediaAttachment:
+        return await unchanged(await cleaned(shareable, data, content_type()), kind)
+
     async def taken(kind: MediaKind) -> MediaAttachment:
         data = within_limit(await file.read(), kind)
-        return await (picture(data) if kind is MediaKind.image else recording(data, kind))
+        return await (picture(data)
+                      if kind is MediaKind.image else
+                      unchanged(data, kind)
+                      if kind is MediaKind.document else
+                      recording(data, kind))
 
     return await taken(accepted())
 

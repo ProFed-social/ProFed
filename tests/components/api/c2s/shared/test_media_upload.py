@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import io
+from contextlib import contextmanager
 
 import pytest
 from PIL import Image
@@ -10,8 +11,10 @@ from unittest.mock import AsyncMock, Mock, patch
 from profed.models import AudioMeta, DocumentMeta, VideoMeta
 from profed.components.api.c2s.shared.media import upload
 from profed.components.api.c2s.shared.media.upload import process_upload
+from profed.media.picture import Unusable
 
 from _fakes.pictures import encoded, halves, needs_exiftool, personal, tag, tagged
+from _fakes.recordings import content_types, found, located, needs_recorder, position, recorded
 
 
 VIDEO_META = VideoMeta(width=1920, height=1080, duration=12.5)
@@ -19,8 +22,11 @@ AUDIO_META = AudioMeta(duration=2.5)
 DOCUMENT_META = DocumentMeta(pages=12, width=794, height=1123)
 
 
+@contextmanager
 def _measured(metadata, poster=None):
-    return patch.object(upload, "measured", AsyncMock(return_value=(metadata, poster)))
+    with (patch.object(upload, "measured", AsyncMock(return_value=(metadata, poster))),
+          patch.object(upload, "shareable", lambda data, *_, **__: data)):
+        yield
 
 
 def _png(width=800, height=600) -> bytes:
@@ -316,9 +322,37 @@ async def test_what_is_no_picture_is_refused_before_anything_is_stored(uploading
     assert (fake_media_storage._files, uploading.topic("media").published) == ({}, [])
 
 
-async def test_a_recording_is_stored_as_it_came(uploading, fake_media_storage):
-    with _measured(VIDEO_META):
-        await process_upload("alice", _file(b"film", "video/mp4", "film.mp4"), None)
+@needs_recorder()
+@pytest.mark.parametrize("suffix", ["mp4", "webm", "mp3"])
+@pytest.mark.parametrize("wishes, kept", [({}, False), ({"keep_private": True}, True)])
+async def test_the_position_of_a_recording_is_stored_only_on_request(uploading,
+                                                                     fake_media_storage,
+                                                                     suffix,
+                                                                     wishes,
+                                                                     kept):
+    source = recorded(suffix, *located())
+    answer = await process_upload("alice", _file(source, content_types()[suffix], f"lake.{suffix}"), None, **wishes)
 
-    assert stored_picture(fake_media_storage) == (b"film", "video/mp4")
+    data = await fake_media_storage.retrieve(answer.id)
+    assert (position(data) != "", data == source) == (kept, kept)
+    assert found(data, "Title") == "Lake"
+    assert uploading.topic("media").published[0]["payload"]["size"] == len(data)
+    assert 0.3 < answer.model_dump()["meta"]["original"]["duration"] < 0.6
+
+
+async def test_a_recording_that_cannot_be_checked_is_refused_before_anything_is_stored(uploading, fake_media_storage):
+    with patch.object(upload, "shareable", Mock(side_effect=Unusable("invalid_recording"))):
+        with pytest.raises(HTTPException) as refused:
+            await process_upload("alice", _file(b"film", "video/mp4", "film.mp4"), None)
+
+    assert (refused.value.status_code, refused.value.detail) == (422, "invalid_recording")
+    assert (fake_media_storage._files, uploading.topic("media").published) == ({}, [])
+
+
+async def test_a_document_is_stored_as_it_came(uploading, fake_media_storage):
+    with (patch.object(upload, "measured", AsyncMock(return_value=(DOCUMENT_META, None))),
+          patch.object(upload, "shareable", Mock(side_effect=AssertionError("no recording")))):
+        await process_upload("alice", _file(b"%PDF", "application/pdf", "report.pdf"), None)
+
+    assert stored_picture(fake_media_storage) == (b"%PDF", "application/pdf")
 

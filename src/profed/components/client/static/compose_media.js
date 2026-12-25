@@ -22,7 +22,7 @@
 
             function offerPrivacy() {
                 held.privacy.hidden = !Array.prototype.some.call(chosen.files, function (file) {
-                    return flavourOf(file) === "image";
+                    return flavourOf(file) !== "file";
                 });
                 if ( held.privacy.hidden ) { held.privacy.querySelector("input").checked = false; }
             }
