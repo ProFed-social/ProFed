@@ -13,15 +13,21 @@ def recorded_initializers(monkeypatch):
     def fake_initializer(projection, handle_events, name):
         async def init(config):
             awaited.append(name)
+            return name
         return init
 
     monkeypatch.setattr(c2s, "_projection_initializer", fake_initializer)
-    monkeypatch.setattr(c2s.statuses_compressor, "start", lambda config: None)
-    monkeypatch.setattr(c2s.statuses_sweeper, "start", lambda config: None)
+
+    def started(name, result):
+        awaited.append(name)
+        return result
+
+    monkeypatch.setattr(c2s.statuses_compressor, "start", lambda config: "compressor")
+    monkeypatch.setattr(c2s.statuses_sweeper, "start", lambda config: "sweeper")
     monkeypatch.setattr(c2s, "init_media_storage", AsyncMock())
-    monkeypatch.setattr(c2s.oauth, "init", AsyncMock(side_effect=lambda config: awaited.append("c2s_oauth")))
-    monkeypatch.setattr(c2s.oauth, "init_tokens", AsyncMock(side_effect=lambda: awaited.append("c2s_oauth_tokens")))
-    monkeypatch.setattr(c2s.v1, "init", AsyncMock())
+    monkeypatch.setattr(c2s.oauth, "init", AsyncMock(side_effect=lambda config: started("c2s_oauth", ["login"])))
+    monkeypatch.setattr(c2s.oauth, "init_tokens", AsyncMock(side_effect=lambda: started("c2s_oauth_tokens", "tokens")))
+    monkeypatch.setattr(c2s.v1, "init", AsyncMock(return_value=["v1"]))
     monkeypatch.setattr(c2s.v2, "init", AsyncMock())
     monkeypatch.setattr(start, "established", AsyncMock(side_effect=lambda: awaited.append("moderation")))
 
@@ -187,4 +193,35 @@ async def test_without_the_organizations_router_there_is_no_moderation(monkeypat
     await c2s.init({}, everything_but("v1_accounts"))
 
     assert "moderation" not in awaited
+
+
+async def test_whoever_starts_the_projections_gets_hold_of_all_of_them(monkeypatch):
+    awaited = recorded_initializers(monkeypatch)
+    running = await c2s.init({}, [])
+
+    assert set(running) == ({name for name in awaited if name.startswith("c2s_") and "oauth" not in name} |
+                            {"compressor", "sweeper", "tokens", "login", "v1"})
+
+
+async def test_without_the_login_nobody_waits_for_it(monkeypatch):
+    recorded_initializers(monkeypatch)
+
+    assert "login" not in await c2s.init({}, ["oauth"])
+
+
+async def test_the_initializer_hands_out_the_task_that_follows_the_topic():
+    projection = Mock(init=AsyncMock(), rebuild=AsyncMock())
+
+    task = await c2s._projection_initializer(projection, AsyncMock(return_value="done"), "probe")({})
+
+    assert (task.get_name(), await task) == ("probe", "done")
+
+
+async def test_the_media_hand_out_their_task_as_well(monkeypatch):
+    monkeypatch.setattr(c2s, "init_media_storage", AsyncMock())
+    projection = Mock(init=AsyncMock(), rebuild=AsyncMock())
+
+    task = await c2s._media_projection_initializer(projection, AsyncMock(return_value="done"))({})
+
+    assert (task.get_name(), await task) == ("c2s_media", "done")
 

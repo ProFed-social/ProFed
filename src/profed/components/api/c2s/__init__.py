@@ -31,13 +31,13 @@ def _projection_initializer(projection, handle_events, name):
     async def _init(config: dict):
         await projection.init(config)
         await projection.rebuild()
-        asyncio.create_task(handle_events(), name=name)
+        return asyncio.create_task(handle_events(), name=name)
     return _init
 
 
 def _background_task_initializer(task, config_key):
     async def _init(config: dict):
-        task.start({k[len(config_key)+1:]: v for k, v in config.items() if k.startswith(config_key)})
+        return task.start({k[len(config_key)+1:]: v for k, v in config.items() if k.startswith(config_key)})
     return _init
 
 
@@ -46,11 +46,12 @@ def _media_projection_initializer(projection, handle_events):
 
     async def _init(config: dict):
         await init_media_storage()
-        await _projection_init(config)
+        return await _projection_init(config)
     return _init
 
 
-async def init(config: dict, deactivate: List[str]) -> None:
+async def init(config: dict, deactivate: List[str]) -> List[asyncio.Task]:
+    running = []
     v1_deactivate = narrow_deactivate_routers("v1_", deactivate)
     v2_deactivate = narrow_deactivate_routers("v2_", deactivate)
     for routers, init_fn in [(["v1_search",
@@ -137,14 +138,15 @@ async def init(config: dict, deactivate: List[str]) -> None:
                              (["v1_media", "v2_media"],
                               _media_projection_initializer(media_projection, media_projection.handle_events))]:
         if any(r not in deactivate for r in routers):
-            await init_fn(config)
-    await oauth.init_tokens()
-    await _projection_initializer(organizations_projection,
-                                  organizations_projection.handle_events,
-                                  "c2s_organizations")(config)
+            running.append(await init_fn(config))
+    running.append(await oauth.init_tokens())
+    running.append(await _projection_initializer(organizations_projection,
+                                                 organizations_projection.handle_events,
+                                                 "c2s_organizations")(config))
     if "oauth" not in deactivate:
-        await oauth.init(config)
-    await v1.init(config, v1_deactivate)
+        running.extend(await oauth.init(config))
+    running.extend(await v1.init(config, v1_deactivate))
     await v2.init(config, v2_deactivate)
     await profed.init(config, narrow_deactivate_routers("profed_", deactivate))
+    return running
 

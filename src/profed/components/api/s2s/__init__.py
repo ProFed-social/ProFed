@@ -27,11 +27,12 @@ def _projection_initializer(projection, handle_events, name):
     async def _init(config: dict):
         await projection.init(config)
         await projection.rebuild()
-        asyncio.create_task(handle_events(), name=name)
+        return asyncio.create_task(handle_events(), name=name)
     return _init
 
 
-async def init(config: dict, deactivate: List[str]) -> None:
+async def init(config: dict, deactivate: List[str]) -> List[asyncio.Task]:
+    running = []
     if "actor" not in deactivate:
         await init_media_storage()
     for routers, init_fn in [(["webfinger"],
@@ -75,7 +76,8 @@ async def init(config: dict, deactivate: List[str]) -> None:
                                                       instance_actor_projection.handle_user_events,
                                                       "s2s_instance_actor"))]:
         if any(r not in deactivate for r in routers):
-            await init_fn(config)
+            running.append(await init_fn(config))
+    return running
 
 
 def mount_routers(parent, deactivate: List[str]) -> None:

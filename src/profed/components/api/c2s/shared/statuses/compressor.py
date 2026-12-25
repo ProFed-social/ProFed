@@ -8,7 +8,7 @@ from .as_objects import storage
 logger = logging.getLogger(__name__)
 
 
-def start(config: dict) -> None:
+def start(config: dict) -> asyncio.Task:
     sample_size = config["sample_size"]
     sleep_min = config["sleep_min"]
     sleep_max = config["sleep_max"]
@@ -28,5 +28,5 @@ def start(config: dict) -> None:
         while True:
             await sleep_after_changed(await compress())
 
-    asyncio.create_task(watch(), name="c2s_statuses_compression")
+    return asyncio.create_task(watch(), name="c2s_statuses_compression")
 

@@ -8,7 +8,7 @@ from .as_objects import storage
 logger = logging.getLogger(__name__)
 
 
-def start(config: dict) -> None:
+def start(config: dict) -> asyncio.Task:
     sleep_min = config["sleep_min"]
     sleep_max = config["sleep_max"]
     agility = config["agility"]
@@ -27,4 +27,5 @@ def start(config: dict) -> None:
         while True:
             await asyncio.sleep(interval(await sweep()))
 
-    asyncio.create_task(watch(), name="c2s_statuses_sweep")
+    return asyncio.create_task(watch(), name="c2s_statuses_sweep")
+

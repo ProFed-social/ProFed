@@ -1,6 +1,8 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
+
 import pytest
 from unittest.mock import AsyncMock, Mock, patch
 from profed.components.api.c2s.shared.statuses import compressor
@@ -72,4 +74,12 @@ async def test_the_loop_keeps_running_after_a_failing_pass():
 
     assert len(slept) == 2
     assert slept[1] < slept[0]
+
+
+async def test_whoever_starts_the_compressor_gets_hold_of_its_task(monkeypatch):
+    monkeypatch.setattr(compressor, "storage", AsyncMock(side_effect=RuntimeError("no database")))
+    task = compressor.start(TUNING)
+
+    assert isinstance(task, asyncio.Task)
+    task.cancel()
 

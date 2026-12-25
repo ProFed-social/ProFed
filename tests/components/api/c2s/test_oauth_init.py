@@ -16,6 +16,7 @@ class Startup:
     def start(self, coroutine, name=None):
         coroutine.close()
         self.tasks.append(name)
+        return name
 
 
 @pytest.fixture
@@ -44,15 +45,16 @@ async def test_the_login_rebuilds_and_follows_what_the_identity_provider_publish
 
 
 async def test_the_login_leaves_the_tokens_to_their_own_start(startup):
-    await oauth.init({})
+    running = await oauth.init({})
 
     startup.tokens.assert_not_awaited()
     assert sorted(startup.tasks) == ["c2s_oauth_apps", "c2s_oauth_codes", "c2s_oauth_provider"]
+    assert set(running) == set(startup.tasks)
 
 
 async def test_the_tokens_rebuild_and_follow_their_topic(startup):
-    await oauth.init_tokens()
+    running = await oauth.init_tokens()
 
     startup.tokens.assert_awaited_once_with()
-    assert startup.tasks == ["c2s_oauth_tokens"]
+    assert [running] == startup.tasks == ["c2s_oauth_tokens"]
 

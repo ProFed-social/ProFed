@@ -35,6 +35,15 @@ async def test_all_projections_start_when_nothing_deactivated():
                                               "s2s_instance_actor"]
 
 
+async def test_whoever_starts_the_projections_gets_hold_of_all_of_them():
+    def named(projection, handle_events, name):
+        return AsyncMock(return_value=name)
+
+    with patch("profed.components.api.s2s._projection_initializer", side_effect=named), \
+         patch("profed.components.api.s2s.init_media_storage", AsyncMock()):
+        assert await init({}, []) == await _started_projections([])
+
+
 @pytest.mark.asyncio
 async def test_reactions_stop_with_the_outbox():
     assert "s2s_reactions" not in await _started_projections(["outbox"])
@@ -84,4 +93,12 @@ async def test_the_initializer_prepares_the_projection_before_rebuilding_it(monk
 
     assert order == ["init", "rebuild"]
     projection.init.assert_awaited_once_with({"host": "db"})
+
+
+async def test_the_initializer_hands_out_the_task_that_follows_the_topic():
+    projection = Mock(init=AsyncMock(), rebuild=AsyncMock())
+
+    task = await s2s._projection_initializer(projection, AsyncMock(return_value="done"), "probe")({})
+
+    assert (task.get_name(), await task) == ("probe", "done")
 

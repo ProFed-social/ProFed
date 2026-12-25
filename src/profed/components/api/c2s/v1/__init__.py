@@ -28,12 +28,13 @@ def _projection_initializer(projection, handle_events, name):
     async def _init_projection(config: dict):
         await projection.init(config)
         await projection.rebuild()
-        asyncio.create_task(handle_events(), name=name)
+        return asyncio.create_task(handle_events(), name=name)
 
     return _init_projection
 
 
-async def init(config: dict, deactivate: List[str]) -> None:
+async def init(config: dict, deactivate: List[str]) -> List[asyncio.Task]:
+    running = []
     if any(router not in deactivate for router in ("accounts", "statuses")):
         await init_media_storage()
 
@@ -50,7 +51,7 @@ async def init(config: dict, deactivate: List[str]) -> None:
                                                       reaction_formats_projection.handle_events,
                                                       "c2s_v1_reaction_formats"))]:
         if any(r not in deactivate for r in routers):
-            await init_fn(config)
+            running.append(await init_fn(config))
 
     for r in get_active({"apps": apps,
                          "instance": instance,
@@ -65,6 +66,8 @@ async def init(config: dict, deactivate: List[str]) -> None:
                          "pleroma": pleroma},
                         deactivate):
         r.init(config)
+
+    return running
 
 
 def mount_routers(parent, deactivate: List[str]) -> None:

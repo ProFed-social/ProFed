@@ -12,6 +12,7 @@ async def test_api_does_not_require_proxy_token(monkeypatch):
 
     async def _fake_init(config, deactivate):
         inited.append(deactivate)
+        return []
 
     monkeypatch.setattr(api.s2s, "init", _fake_init)
     monkeypatch.setattr(api.c2s, "init", _fake_init)
@@ -55,3 +56,4 @@ async def test_mount_endpoints_teaches_the_app_about_unready_storages(monkeypatc
     await api.mount_endpoints(app, {})
 
     assert [call.args[0] for call in app.add_exception_handler.call_args_list] == [NotReady]
+

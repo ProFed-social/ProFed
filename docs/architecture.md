@@ -187,6 +187,10 @@ There are two ways to use more than one process, and you can combine them:
   front, this gives you a hot failover: every process is up to date all the time, and if one of them
   dies, the others just carry on.
 
+When a component can't go on, for example because its database connection broke, the whole process ends.
+That is on purpose, because a process that keeps answering with old data would be worse. So run ProFed
+under something that starts it again, like the Docker setup does.
+
 The processes share only the bus and the uploaded media files, so there are no caches to keep in sync.
 The limit is what the message bus can handle, and that is one more reason to keep it replaceable.
 
