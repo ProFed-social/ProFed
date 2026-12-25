@@ -13,7 +13,7 @@ from starlette.responses import Response as StarletteResponse
 
 from profed.core.component_manager import collect_component_hooks, run
 from profed.core.config import config
-from profed.core.message_bus import init_message_bus
+from profed.core.message_bus import init_message_bus, run_tickers
 from profed.core.persistence import projections
 from profed.core.readiness import NOT_READY_BODY, RETRY_AFTER
 from profed.sanitize import sanitize_as_object
@@ -112,6 +112,10 @@ async def web_service(readiness):
     await server.serve()
 
 
+async def tickers(_readiness) -> None:
+    await run_tickers(names())
+
+
 if __name__ == "__main__":
     config.set_defaults({"profed": {"run": standard_components(),
                                     "http_client_timeout": 5,
@@ -126,5 +130,5 @@ if __name__ == "__main__":
     projections.configure_defaults(sanitize=sanitize_as_object,
                                    correction_verb_map={"Create": "Update", "created": "updated"})
 
-    run(cfg, init=[partial(init_message_bus, names())], services=[web_service])
+    run(cfg, init=[partial(init_message_bus, names())], services=[web_service, tickers])
 

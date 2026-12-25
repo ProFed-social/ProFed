@@ -3,13 +3,19 @@
 
 import asyncio
 import json
+import os
+import subprocess
+import sys
+
 import pytest
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.testclient import TestClient
 
+from profed import __main__ as main
 from profed.__main__ import ReadinessMiddleware, mounted_app
 from profed.core.readiness import RETRY_AFTER
+from profed.topics import names
 
 
 async def _served(request: Request) -> Response:
@@ -93,4 +99,33 @@ async def test_the_mounted_app_still_demands_the_proxy_token():
 
     with TestClient(app) as client:
         assert client.get("/ping", headers=HTTPS).status_code == 403
+
+
+def test_the_process_waits_for_the_web_server_and_the_tickers():
+    start = """
+import runpy
+import profed.core.component_manager as manager
+manager.run = lambda cfg, init, services: print(*(service.__name__ for service in services))
+runpy.run_module("profed", run_name="__main__")
+"""
+    started = subprocess.run([sys.executable, "-c", start],
+                             capture_output=True,
+                             check=True,
+                             env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+                             text=True)
+
+    assert started.stdout.split() == ["web_service", "tickers"]
+
+
+@pytest.mark.asyncio
+async def test_the_tickers_run_for_every_topic(monkeypatch):
+    seen = []
+
+    async def recorded(topic_names):
+        seen.append(topic_names)
+
+    monkeypatch.setattr(main, "run_tickers", recorded)
+    await main.tickers(None)
+
+    assert seen == [names()]
 

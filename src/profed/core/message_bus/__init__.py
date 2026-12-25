@@ -5,31 +5,35 @@ from importlib import import_module
 from profed.core.config import config
 from profed.core.config.database import with_database_defaults
 from profed.core.readiness import NotReady
-from .tick import start_tickers, TICK
+from .tick import keep_ticking, TICK
 from .catch_up import CatchUp
+
+
+__all__ = ["CatchUp", "TICK", "init_message_bus", "message_bus", "run_tickers"]
 
 _instance = None
 
 
-async def init_message_bus(topic_names):
+def _settings() -> dict:
+    return with_database_defaults(config().get("message_bus", {}), config().get("database", {}))
+
+
+async def init_message_bus(topic_names) -> None:
     global _instance
     if _instance is not None:
-        return None
+        return
 
-    cfg = config().get("message_bus", {})
-    typ = cfg.get("type", "postgresql")
+    cfg = _settings()
+    mod = import_module(f".{cfg.get('type', 'postgresql')}", package=__name__)
+    _instance = await mod.init(cfg, topic_names)
 
-    db_cfg = config().get("database", {})
-    cfg = with_database_defaults(cfg, db_cfg)
-
-    mod = import_module(f".{typ}", package=__name__)
-    init = getattr(mod, "init")
-    _instance = await init(cfg, topic_names)
-
-    return start_tickers(_instance, cfg, topic_names)
 
 def message_bus():
     if _instance is None:
         raise NotReady("Message bus not initialized. Call init(config) first.")
     return _instance
+
+
+async def run_tickers(topic_names) -> None:
+    await keep_ticking(message_bus(), _settings(), topic_names)
 

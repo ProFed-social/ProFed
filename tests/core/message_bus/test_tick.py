@@ -4,8 +4,8 @@
 import asyncio
 
 import pytest
-from _fakes.message_bus import FakeTopic
-from profed.core.message_bus.tick import TICK, Ticker, tick_source
+from _fakes.message_bus import FakeMessageBus, FakeTopic
+from profed.core.message_bus.tick import TICK, Ticker, keep_ticking, tick_source
 
 
 def _ticks(topic):
@@ -18,13 +18,30 @@ def _history(topic, *ids):
     return topic
 
 
+async def _for_a_moment(running):
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(running, 0.05)
+
+
 async def _tracked(topic):
     ticker = Ticker(topic, interval=10)
-    ticker.start()
-    await asyncio.sleep(0.01)
-    await ticker.aclose()
+    await _for_a_moment(ticker.run())
 
     return ticker
+
+
+class BrokenPublisher(FakeTopic):
+    def publish(self):
+        raise ConnectionError("cannot publish")
+
+
+class BrokenSubscription(FakeTopic):
+    def subscribe(self, last_seen=0, caught_up=None):
+        async def generator():
+            raise ConnectionError("cannot subscribe")
+            yield
+
+        return generator()
 
 
 @pytest.mark.asyncio
@@ -179,4 +196,69 @@ async def test_an_event_after_the_head_still_makes_the_ticker_tick():
     await ticker.emit_tick_if_pending()
 
     assert len(_ticks(topic)) == 1
+
+
+def _arriving(topic, event_type):
+    history = topic.head
+
+    async def head():
+        known = await history()
+        topic.messages.append((known + 1, event_type, "christof", None, {}))
+        return known
+
+    topic.head = head
+
+    return topic
+
+
+@pytest.mark.asyncio
+async def test_a_running_ticker_ticks_after_its_interval():
+    topic = _arriving(FakeTopic(), "created")
+
+    await _for_a_moment(Ticker(topic, interval=0.001).run())
+
+    assert len(_ticks(topic)) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_ticker_that_cannot_publish_ends():
+    with pytest.raises(ConnectionError, match="cannot publish"):
+        await asyncio.wait_for(Ticker(_arriving(BrokenPublisher(), "created"), interval=0.001).run(), 1)
+
+
+@pytest.mark.asyncio
+async def test_a_ticker_that_cannot_read_its_topic_ends():
+    with pytest.raises(ConnectionError, match="cannot subscribe"):
+        await asyncio.wait_for(Ticker(BrokenSubscription(), interval=10).run(), 1)
+
+
+def _bus(**topics):
+    bus = FakeMessageBus()
+    bus._topics.update(topics)
+
+    return bus
+
+
+@pytest.mark.asyncio
+async def test_one_broken_topic_ends_the_ticking_of_all():
+    with pytest.raises(ConnectionError, match="cannot subscribe"):
+        await asyncio.wait_for(keep_ticking(_bus(users=FakeTopic(), person=BrokenSubscription()),
+                                            {},
+                                            ["users", "person"]),
+                               1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("settings, ticks",
+                         [({"tick_interval": "0.001"}, 1),
+                          ({"tick_interval": "10", "tick_interval_users": "0.001"}, 1),
+                          ({"tick_interval": "0.001", "tick_interval_users": "10"}, 0),
+                          ({"tick_interval": "0"}, 0),
+                          ({}, 0)])
+async def test_the_interval_comes_from_the_configuration(settings, ticks):
+    users = _arriving(FakeTopic(), "created")
+
+    await _for_a_moment(keep_ticking(_bus(users=users), settings, ["users"]))
+
+    assert len(_ticks(users)) == ticks
 

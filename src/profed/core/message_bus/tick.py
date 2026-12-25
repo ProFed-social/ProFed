@@ -19,7 +19,6 @@ class Ticker:
         self._interval = interval
         self._last_tick = 0
         self._head = 0
-        self._tasks = []
 
     def _observe_tick(self, sequence_id):
         self._last_tick = sequence_id
@@ -57,31 +56,15 @@ class Ticker:
             await asyncio.sleep(self._interval)
             await self.emit_tick_if_pending()
 
-    def start(self) -> None:
-        self._tasks = [asyncio.create_task(self._track(), name="tick-track"),
-                       asyncio.create_task(self._emit_loop(), name="tick-emit")]
-
-    async def aclose(self) -> None:
-        if self._tasks:
-            for task in self._tasks:
-                task.cancel()
-            await asyncio.gather(*self._tasks, return_exceptions=True)
-        self._tasks = []
+    async def run(self) -> None:
+        await asyncio.gather(self._track(), self._emit_loop())
 
 
-def start_tickers(bus, cfg, topic_names):
+async def keep_ticking(bus, cfg, topic_names) -> None:
     def interval_for(name: str) -> float:
         def configured() -> float:
             return float(cfg.get(f"tick_interval_{name}", cfg.get("tick_interval", 10)))
         return configured() if configured() > 0 else 10
 
-    async def aclose(tickers: list[Ticker]):
-        await asyncio.gather(*(ticker.aclose() for ticker in tickers))
-
-    def started(tickers: list[Ticker]):
-        for ticker in tickers:
-            ticker.start()
-        return aclose(tickers)
-
-    return started([Ticker(bus.topic(name), interval_for(name)) for name in topic_names])
+    await asyncio.gather(*(Ticker(bus.topic(name), interval_for(name)).run() for name in topic_names))
 

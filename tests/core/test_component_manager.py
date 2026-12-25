@@ -8,14 +8,12 @@ from pytest import fixture, mark, raises
 
 from profed.core.component_manager import run, Component, collect_component_hooks, ComponentError
 
+
 @fixture
 def mock_module():
     mod = ModuleType("profed.components.example")
     sys.modules["profed.components.example"] = mod
-    exec("async def Example(cfg, ready):\n"
-         "    assert(cfg[\"foo\"] == \"bar\")\n"
-         "    ready()\n",
-         mod.__dict__)
+    exec("async def Example(cfg, ready):\n    assert(cfg[\"foo\"] == \"bar\")\n    ready()\n", mod.__dict__)
 
 
 def test_component_manager_with_main(mock_module):
@@ -35,6 +33,7 @@ async def test_component(mock_module):
 @fixture
 def fake_components():
     created = []
+
     def make(name, **attrs):
         full = f"profed.components.{name}"
         mod = ModuleType(full)
@@ -99,29 +98,31 @@ def test_collect_component_hooks_raises_for_unimportable_component():
 
 def test_run_executes_services_alongside_components(mock_module):
     ran = []
+
     async def service(readiness):
         ran.append("service")
 
-    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}},
-        services=[service])
+    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}}, services=[service])
 
     assert ran == ["service"]
 
 
 def test_run_with_empty_services(mock_module):
-    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}},
-        services=[])
+    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}}, services=[])
 
 
 def test_run_runs_services_after_init(mock_module):
     order = []
+
     async def init_fn():
         order.append("init")
+
     async def service(readiness):
         order.append("service")
 
     run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}},
-        init=[init_fn], services=[service])
+        init=[init_fn],
+        services=[service])
 
     assert order == ["init", "service"]
 
@@ -146,8 +147,7 @@ def test_run_hands_the_readiness_to_the_services(mock_module):
         await asyncio.wait_for(readiness.opened.wait(), 1)
         seen.append(sorted(readiness.pending()))
 
-    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}},
-        services=[service])
+    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}}, services=[service])
 
     assert seen == [[]]
 
@@ -168,4 +168,32 @@ def test_run_keeps_the_barrier_closed_until_a_component_reports(fake_components)
     run({"profed": {"run": ["epsilon"], "readiness_timeout": 30}}, services=[service])
 
     assert pending == [["epsilon"]]
+
+
+def test_run_ends_when_a_service_fails(fake_components):
+    async def endless(config, ready):
+        ready()
+        await asyncio.Event().wait()
+
+    async def failing(readiness):
+        await readiness.opened.wait()
+        raise ConnectionError("cannot go on")
+
+    fake_components("zeta", Zeta=endless)
+
+    with raises(ConnectionError, match="cannot go on"):
+        run({"profed": {"run": ["zeta"], "readiness_timeout": 30}}, services=[failing])
+
+
+def test_run_ends_when_the_initialization_fails(fake_components):
+    async def failing():
+        raise ConnectionError("cannot start")
+
+    async def service(readiness):
+        assert False, "must not run"
+
+    fake_components("eta", Eta=None)
+
+    with raises(ConnectionError, match="cannot start"):
+        run({"profed": {"run": ["eta"], "readiness_timeout": 30}}, init=[failing], services=[service])
 
