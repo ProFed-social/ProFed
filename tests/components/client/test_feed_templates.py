@@ -120,11 +120,10 @@ def test_the_profile_page_can_be_read_by_the_own_importer():
 
 def _parse_card(fields):
     environment = build_environment(standard_templates(), None)
-    html = environment.get_template("profile.html").render(account=dict(ACCOUNT, fields=fields),
+    return environment.get_template("profile.html").render(account=dict(ACCOUNT, fields=fields),
                                                            statuses=[],
                                                            handle="alice",
                                                            relationship=None)
-    return html
 
 
 def test_a_profile_without_fields_shows_no_field_list():
@@ -209,6 +208,10 @@ def test_the_origin_link_names_the_remote_host():
 
 def test_a_local_profile_has_no_origin_link():
     assert 'class="origin"' not in _card_for("alice", "https://example.com/actors/alice")
+
+
+def test_a_local_profile_with_a_full_handle_has_no_origin_link():
+    assert 'class="origin"' not in _card_for("alice@example.com", "https://example.com/@alice")
 
 
 def _boost_button(status):

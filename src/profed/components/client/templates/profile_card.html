@@ -11,7 +11,7 @@
       <h1 class="p-name">{{ account.display_name or account.username }}</h1>
       <p class="acct">
         <a class="u-url" href="{{ account.url }}">@<data class="p-nickname" value="{{ account.acct | qualified }}">{{ account.acct }}</data></a>
-        {% if "@" in account.acct %}
+        {% if account.acct is remote %}
         <a class="origin" href="{{ account.url }}" rel="noopener">view on {{ account.acct.split("@")[1] }}</a>
         {% endif %}
       </p>

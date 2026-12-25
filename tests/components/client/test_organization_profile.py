@@ -321,6 +321,16 @@ def test_others_get_no_editor_link():
     assert page(organization(), current_acct="alice").select("a.edit-profile") == []
 
 
+def test_an_own_organization_with_a_full_handle_is_not_elsewhere():
+    assert page({**organization(), "acct": "acme@example.com"}).select("a.origin") == []
+
+
+def test_an_organization_elsewhere_links_to_its_origin():
+    link = one(page({**organization(), "acct": "acme@r.test", "url": "https://r.test/@acme"}), "a.origin")
+
+    assert (link["href"], link.get_text()) == ("https://r.test/@acme", "view on r.test")
+
+
 def test_the_page_renders_without_labels():
     shown = BeautifulSoup(template().render(account=organization(), statuses=[], handle="acme"), "html.parser")
 

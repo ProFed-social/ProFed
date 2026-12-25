@@ -28,7 +28,7 @@
       {% if facts.slogan %}<p class="p-x-slogan slogan">{{ facts.slogan }}</p>{% endif %}
       <p class="acct">
         <a class="u-url u-uid" href="{{ account.url }}">@<data class="p-nickname" value="{{ account.acct | qualified }}">{{ account.acct }}</data></a>
-        {% if "@" in account.acct %}
+        {% if account.acct is remote %}
         <a class="origin" href="{{ account.url }}" rel="noopener">view on {{ account.acct.split("@")[1] }}</a>
         {% endif %}
       </p>

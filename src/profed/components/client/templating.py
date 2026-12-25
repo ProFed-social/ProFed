@@ -14,7 +14,7 @@ from profed import emoji
 from profed.contacts import Contact, classified
 from profed.components.client.media import media_rows
 from profed.core.config import config
-from profed.identity import domain
+from profed.identity import domain, is_local
 from profed.languages import supported
 from profed.logos import logo_of
 from profed.models.mastodon import placeholder_avatar, placeholder_header
@@ -90,6 +90,10 @@ def qualified(acct: str) -> str:
     return acct if "@" in acct else f"{acct}@{domain()}"
 
 
+def is_remote(acct: str) -> bool:
+    return not is_local(qualified(acct))
+
+
 def profile_href(account) -> str:
     acct = (account or {}).get("acct")
     return f"https://{domain()}/@{acct}" if acct else (account or {}).get("url", "")
@@ -156,7 +160,7 @@ def build_environment(standard_dir, theme_dir):
                          rfc822=rfc822,
                          relative_time=relative_time,
                          local_minutes=local_minutes)
-    built.tests.update(picture=is_picture)
+    built.tests.update(picture=is_picture, remote=is_remote)
     built.globals.update(media_rows=media_rows,
                          breakdown_title=breakdown_title,
                          emoji_tones=emoji.tones,

@@ -257,6 +257,12 @@ def test_a_local_post_offers_no_original_elsewhere():
     assert "Original" not in _render(STATUS)
 
 
+def test_a_local_post_with_a_full_handle_offers_no_original_elsewhere():
+    assert "Original" not in _render({**STATUS,
+                                      "url": "https://example.com/@alice/1",
+                                      "account": {**STATUS["account"], "acct": "alice@example.com"}})
+
+
 def test_a_remote_post_offers_the_original_next_to_our_page():
     body = _render({**STATUS,
                     "url": "https://remote.example/@bob/9",
