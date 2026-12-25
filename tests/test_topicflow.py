@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import importlib.util
+import shutil
 from pathlib import Path
 
 import pytest
@@ -158,12 +159,16 @@ def test_the_first_arrows_come_before_the_colors(tmp_path):
     assert f"{arrows()}  class shop" in (tmp_path / "docs/topic-graph.mermaid").read_text()
 
 
+def up_to_date() -> str:
+    return "docs/topic-graph.md: up to date\ndocs/topic-graph.mermaid: up to date\n"
+
+
 def test_a_second_run_changes_nothing(tmp_path, capsys):
     script().main(described(tmp_path, shop()))
     capsys.readouterr()
 
     assert script().main(tmp_path) == 0
-    assert capsys.readouterr().out == "docs/topic-graph.md: up to date\ndocs/topic-graph.mermaid: up to date\n"
+    assert capsys.readouterr().out == up_to_date()
 
 
 @pytest.mark.parametrize("change, complaint",
@@ -183,4 +188,15 @@ def test_what_has_to_be_added_by_hand_is_named(tmp_path, capsys, change, complai
 
     assert script().main(tmp_path) == 1
     assert complaint in capsys.readouterr().out.splitlines()
+
+
+def test_the_documentation_shows_what_the_code_does(tmp_path, capsys):
+    repository = Path(__file__).parent.parent
+    shutil.copytree(repository / "docs", tmp_path / "docs")
+    (tmp_path / "src").symlink_to(repository / "src")
+
+    script().main(tmp_path)
+    report = capsys.readouterr().out
+
+    assert report == up_to_date(), f"please run python3 scripts/topicflow.py\n\n{report}"
 

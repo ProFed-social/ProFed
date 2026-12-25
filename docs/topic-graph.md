@@ -9,7 +9,7 @@ The diagrams each tell a part of the story. The tables at the end are for lookin
 
 Which component appears in which diagram is decided here by hand. The arrows, and who writes and reads a
 topic in the tables, come from the code: `python3 scripts/topicflow.py` brings them up to date and says
-what is missing.
+what is missing. A test compares both, so a change to the topics that isn't shown here makes it fail.
 
 ## How to Read the Diagrams
 
