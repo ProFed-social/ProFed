@@ -7,6 +7,10 @@ projections are.
 The diagrams each tell a part of the story. The tables at the end are for looking things up, and
 [this picture](topic-graph.svg) shows everything at once.
 
+Which component appears in which diagram is decided here by hand. The arrows, and who writes and reads a
+topic in the tables, come from the code: `python3 scripts/topicflow.py` brings them up to date and says
+what is missing.
+
 ## How to Read the Diagrams
 
 ```mermaid
@@ -127,6 +131,7 @@ flowchart LR
   person_account["person_account"]
   organization_account["organization_account"]
   t_accounts@{ shape: h-cyl, label: "accounts" }
+  t_media@{ shape: h-cyl, label: "media" }
   t_organization_actors@{ shape: h-cyl, label: "organization_actors" }
   t_organizations@{ shape: h-cyl, label: "organizations" }
   t_person@{ shape: h-cyl, label: "person" }
@@ -135,6 +140,8 @@ flowchart LR
   t_accounts --> api_c2s
   person_account --> t_accounts
   organization_account --> t_accounts
+  api_c2s <--> t_media
+  profile_importer <--> t_media
   organization_actor --> t_organization_actors
   t_organization_actors --> organization_activities
   t_organization_actors --> organization_account
@@ -150,7 +157,7 @@ flowchart LR
   profile_importer <--> t_users
   t_users --> user_person
   class api_c2s,profile_importer,user_person,organization_actor,person_activities,organization_activities,person_account,organization_account component
-  class t_accounts,t_organization_actors,t_organizations,t_person,t_raw_activities,t_users topic
+  class t_accounts,t_media,t_organization_actors,t_organizations,t_person,t_raw_activities,t_users topic
 ```
 
 ## Outgoing Activities
