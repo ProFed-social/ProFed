@@ -155,9 +155,10 @@ of them keeps the license of its source, see
 
 ### Protocol Specification and Architecture Documents
 
-The protocol specification and architecture documentation are licensed under:
+The protocol specification and architecture documentation, [docs/architecture.md](docs/architecture.md) and
+[docs/architecture_outwards.md](docs/architecture_outwards.md), are licensed under:
 
-MIT License  
+[MIT License](https://opensource.org/license/mit), Copyright (C) 2026 Christof Donat  
 SPDX Identifier: `MIT`
 
 This allows anyone to implement compatible components or use the protocol

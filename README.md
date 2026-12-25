@@ -113,9 +113,10 @@ ProFed is licensed under:
 
 [GNU Affero General Public License v3.0 or later](LICENSE)
 
-The protocol specification and architecture documentation are licensed under:
+The protocol specification and architecture documentation, [docs/architecture.md](docs/architecture.md) and
+[docs/architecture_outwards.md](docs/architecture_outwards.md), are licensed under:
 
-MIT License
+[MIT License](https://opensource.org/license/mit), Copyright (C) 2026 Christof Donat
 
 Some data files in the package come from Unicode, Inc. and keep their own license, the Unicode License v3:
 the English names of countries and languages from the Unicode Common Locale Data Repository
