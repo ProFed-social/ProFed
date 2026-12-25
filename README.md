@@ -13,6 +13,15 @@ moderators.
 
 You can read more about the project and the ideas behind it at https://joinprofed.social.
 
+<p>
+  <img src="docs/images/profile.png" width="49%"
+       alt="The profile of the invented engineer Erika Mustermann, with a verified website, experience and education">
+  <img src="docs/images/timeline.png" width="49%"
+       alt="Her timeline: a question and its answer, an organization's post with pictures, and a post from another server">
+</p>
+
+The people and the organization in these pictures are invented.
+
 ## What ProFed Can Do
 
 - **Professional profiles** with your experience, education, projects and skills. You can write yours in
