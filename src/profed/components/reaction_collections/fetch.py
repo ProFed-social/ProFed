@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from dataclasses import dataclass
 from typing import Optional
 from profed.federation import pages
 from profed.models.activity_pub.shapes import object_shape, shaped
@@ -9,6 +10,16 @@ from profed.topics.statuses_topic import inner_object_id
 
 
 PREFERRED = ("emojiReactions", "likes")
+
+
+@dataclass
+class Reading:
+    state: str
+    entries: int = 0
+    content_hash: Optional[str] = None
+    retry_after: Optional[str] = None
+    last_modified: Optional[str] = None
+    etag: Optional[str] = None
 
 
 def collection_url(obj: dict) -> Optional[str]:

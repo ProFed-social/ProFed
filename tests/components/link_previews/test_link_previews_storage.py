@@ -40,8 +40,7 @@ def fake_pool(fake_conn, monkeypatch):
 
 async def _storage(fake_pool):
     await module.init({})
-    store = await module.storage()
-    return store
+    return await module.storage()
 
 
 @pytest.mark.asyncio
@@ -112,7 +111,7 @@ async def test_the_schema_holds_one_preview_and_one_claim_per_link(fake_pool, fa
 
     statements = [call.args[0] for call in fake_conn.execute.await_args_list]
     assert any("link_previews.preview" in s and "PRIMARY KEY (link_url)" in s for s in statements)
-    assert any("link_previews.claim" in s and "PRIMARY KEY (link_url)" in s for s in statements)
+    assert any("link_previews.claim" in s and "PRIMARY KEY (object_id)" in s for s in statements)
     assert any("claim_due" in s and "next_due_at" in s for s in statements)
     assert any("object_link_by_link" in s and "(link_url)" in s for s in statements)
 
@@ -158,56 +157,6 @@ async def test_the_preview_of_a_link_is_read_by_its_link(fake_pool, fake_conn):
 
 
 @pytest.mark.asyncio
-async def test_a_claim_replaces_the_one_before_it(fake_pool, fake_conn):
-    await (await _storage(fake_pool)).record_resolution(LINK, 1, 2, "attempting", NOW, None)
-
-    sql, *args = fake_conn.execute.await_args.args
-    assert "ON CONFLICT (link_url) DO UPDATE" in sql
-    assert args == [LINK, 1, 2, "attempting", NOW, None]
-
-
-@pytest.mark.asyncio
-async def test_a_result_carries_the_next_turn_of_the_link(fake_pool, fake_conn):
-    await (await _storage(fake_pool)).record_resolution(LINK, 1, 2, "failed", NOW, NOW)
-
-    sql, *args = fake_conn.execute.await_args.args
-    assert "$6::timestamptz" in sql
-    assert args == [LINK, 1, 2, "failed", NOW, NOW]
-
-
-@pytest.mark.asyncio
-async def test_the_times_of_a_claim_carry_their_type(fake_pool, fake_conn):
-    await (await _storage(fake_pool)).record_resolution(LINK, 1, 2, "attempting", NOW, None)
-
-    sql = fake_conn.execute.await_args.args[0]
-    assert "CASE WHEN $4 = 'attempting' THEN $5::timestamptz END" in sql
-    assert "CASE WHEN $4 <> 'attempting' THEN $5::timestamptz END" in sql
-
-
-@pytest.mark.asyncio
-async def test_the_times_of_a_claim_belong_to_their_cycle(fake_pool, fake_conn):
-    await (await _storage(fake_pool)).record_resolution(LINK, 1, 2, "attempting", NOW, None)
-
-    sql = " ".join(fake_conn.execute.await_args.args[0].split())
-    assert "WHEN claim.cycle = EXCLUDED.cycle THEN COALESCE(claim.first_attempt_at," in sql
-    assert "WHEN claim.cycle = EXCLUDED.cycle THEN COALESCE(EXCLUDED.attempted_at, claim.attempted_at)" in sql
-    assert "WHEN claim.cycle = EXCLUDED.cycle THEN COALESCE(EXCLUDED.settled_at, claim.settled_at)" in sql
-    assert "WHEN claim.cycle = EXCLUDED.cycle THEN COALESCE(EXCLUDED.next_due_at, claim.next_due_at)" in sql
-    assert sql.count("ELSE EXCLUDED.") == 4
-
-
-@pytest.mark.asyncio
-async def test_the_claim_of_a_link_is_read_by_its_link(fake_pool, fake_conn):
-    fake_conn.fetchrow = AsyncMock(return_value={"link_url": LINK, "cycle": 0, "attempt": 0, "attempted_at": NOW})
-
-    assert (await (await _storage(fake_pool)).claim_of(LINK))["cycle"] == 0
-
-    sql, *args = fake_conn.fetchrow.await_args.args
-    assert "link_previews.claim" in sql
-    assert args == [LINK]
-
-
-@pytest.mark.asyncio
 async def test_a_link_nobody_links_any_more_is_orphaned(fake_pool, fake_conn):
     fake_conn.fetch = AsyncMock(return_value=[])
 
@@ -219,34 +168,11 @@ async def test_a_link_nobody_links_any_more_is_orphaned(fake_pool, fake_conn):
 
 
 @pytest.mark.asyncio
-async def test_due_links_come_from_the_claims_of_the_links_that_are_still_there(fake_pool, fake_conn):
-    fake_conn.fetch = AsyncMock(return_value=[])
+async def test_the_links_of_all_objects_are_what_is_looked_at(fake_pool, fake_conn):
+    fake_conn.fetch = AsyncMock(return_value=[{"object_id": LINK}])
 
-    await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5))
+    assert await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5)) == [LINK]
 
-    sql, *args = fake_conn.fetch.await_args.args
-    assert "SELECT DISTINCT" in sql
-    assert "link_previews.object_link AS l LEFT JOIN" in sql and "link_previews.claim AS c" in sql
-    assert "c.link_url IS NULL" in sql
-    assert args == [NOW, timedelta(minutes=5)]
-
-
-@pytest.mark.asyncio
-async def test_a_link_somebody_is_looking_at_is_due_again_only_after_the_lease(fake_pool, fake_conn):
-    fake_conn.fetch = AsyncMock(return_value=[])
-
-    await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5))
-
-    sql = " ".join(fake_conn.fetch.await_args.args[0].split())
-    assert "c.state = 'attempting' AND c.attempted_at <= $1::timestamptz - $2::interval" in sql
-
-
-@pytest.mark.asyncio
-async def test_a_result_without_a_next_turn_is_due_at_once(fake_pool, fake_conn):
-    fake_conn.fetch = AsyncMock(return_value=[])
-
-    await (await _storage(fake_pool)).due(NOW, timedelta(minutes=5))
-
-    sql = " ".join(fake_conn.fetch.await_args.args[0].split())
-    assert "COALESCE(c.next_due_at, $1::timestamptz) <= $1::timestamptz" in sql
+    assert "link_previews.object_link AS s LEFT JOIN" in fake_conn.fetch.await_args.args[0]
+    assert "c.object_id = s.link_url" in fake_conn.fetch.await_args.args[0]
 

@@ -3,7 +3,6 @@
 
 import pytest
 from profed.components.reaction_collections import projection
-from profed.components.reaction_collections import storage as storage_module
 from _fakes import configured
 
 
@@ -14,29 +13,10 @@ REACTIONS = f"{NOTE}/emojiReactions"
 LIKES = f"{NOTE}/likes"
 
 
-class FakeStorage:
-    def __init__(self):
-        self.known = {}
-
-    async def remember(self, object_url, collection_url):
-        self.known[object_url] = collection_url
-
-    async def forget(self, object_url):
-        self.known.pop(object_url, None)
-
-
 @pytest.fixture(autouse=True)
 def our_domain():
     with configured({"profed": {"run": "api"}, "web_server": {"domain": "example.com"}}):
         yield
-
-
-@pytest.fixture
-def store():
-    backup = storage_module._instance
-    storage_module._instance = FakeStorage()
-    yield storage_module._instance
-    storage_module._instance = backup
 
 
 def _create(**obj):

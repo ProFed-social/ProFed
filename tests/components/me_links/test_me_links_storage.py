@@ -1,11 +1,10 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-import re
-from unittest.mock import AsyncMock, MagicMock
-
 import pytest
-
+import re
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, MagicMock
 from profed.components.me_links.storage import MeLinksStorage
 
 
@@ -54,4 +53,23 @@ async def test_a_former_page_still_stands_for_the_links_of_its_actor(store, conn
     assert said(conn.fetch) == ("SELECT link_url FROM me_links.link WHERE profile_url = $1 OR "
                                 "actor_url IN (SELECT actor_url FROM me_links.profile WHERE profile_url = $1)",
                                 ("https://p.test/@amce_",))
+
+
+async def test_a_link_carries_the_name_its_claims_go_by(store, conn):
+    await store.replace_links("https://p.test/users/alice", "https://p.test/@alice", ["https://a.test/"])
+
+    sql, values = said(conn.execute)
+    assert "INSERT INTO me_links.link (link_id, actor_url, profile_url, link_url) VALUES ($1, $2, $3, $4)" in sql
+    assert values == ("https://p.test/users/alice|https://a.test/",
+                      "https://p.test/users/alice",
+                      "https://p.test/@alice",
+                      "https://a.test/")
+
+
+async def test_the_links_of_all_actors_are_what_is_looked_at(store, conn):
+    conn.fetch.return_value = [{"object_id": "https://p.test/users/alice|https://a.test/"}]
+
+    assert await store.due(datetime.now(timezone.utc),
+                           timedelta(minutes=5)) == ["https://p.test/users/alice|https://a.test/"]
+    assert "FROM me_links.link AS s LEFT JOIN me_links.claim AS c ON c.object_id = s.link_id" in said(conn.fetch)[0]
 

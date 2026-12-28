@@ -17,14 +17,21 @@ def _payload(**rest):
 
 @pytest.mark.asyncio
 async def test_a_discovered_host_is_remembered(component):
-    await projection._discovered(HOST, {})
+    await projection.discovered(HOST, {})
 
     assert component.hosts == {HOST}
 
 
 @pytest.mark.asyncio
+async def test_our_own_host_is_not_remembered(component):
+    await projection.discovered("example.com", {})
+
+    assert component.hosts == set()
+
+
+@pytest.mark.asyncio
 async def test_an_update_records_the_check(component):
-    await projection._checked(HOST, _payload(etag='"a"'))
+    await projection.checked(HOST, _payload(etag='"a"'))
 
     assert component.checks[HOST]["checked_at"] == NOW
     assert component.checks[HOST]["etag"] == '"a"'
@@ -32,14 +39,14 @@ async def test_an_update_records_the_check(component):
 
 @pytest.mark.asyncio
 async def test_the_age_of_the_document_is_kept(component):
-    await projection._checked(HOST, _payload(stable_since=(NOW - timedelta(days=90)).isoformat()))
+    await projection.checked(HOST, _payload(stable_since=(NOW - timedelta(days=90)).isoformat()))
 
     assert component.checks[HOST]["stable_since"] == NOW - timedelta(days=90)
 
 
 @pytest.mark.asyncio
 async def test_the_row_carries_no_schedule_and_no_counters(component):
-    await projection._checked(HOST, _payload())
+    await projection.checked(HOST, _payload())
 
     assert set(component.checks[HOST]) == {"host",
                                            "checked_at",
@@ -51,18 +58,18 @@ async def test_the_row_carries_no_schedule_and_no_counters(component):
 
 @pytest.mark.asyncio
 async def test_a_lost_host_is_no_longer_scheduled(component):
-    await projection._discovered(HOST, {})
+    await projection.discovered(HOST, {})
 
-    await projection._lost(HOST, {})
+    await projection.lost(HOST, {})
 
     assert component.hosts == set()
 
 
 @pytest.mark.asyncio
 async def test_a_lost_host_keeps_what_was_known_about_it(component):
-    await projection._checked(HOST, _payload(etag='"a"'))
+    await projection.checked(HOST, _payload(etag='"a"'))
 
-    await projection._lost(HOST, {})
+    await projection.lost(HOST, {})
 
     assert component.checks[HOST]["etag"] == '"a"'
 

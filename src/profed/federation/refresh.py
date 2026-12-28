@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from datetime import datetime, timedelta
+from typing import Optional
 from profed.http.dates import parse_http_date
 
 
@@ -17,10 +18,29 @@ def refresh_interval(age: timedelta, config: dict) -> timedelta:
     return min(maximum, minimum + (maximum - minimum) * (age / ramp))
 
 
-def due_at(row: dict, config: dict, now: datetime) -> datetime:
-    return row["checked_at"] + refresh_interval(now - modified_at(row, now), config)
+def stable_since(seen, known: Optional[dict], now: datetime) -> datetime:
+    def kept(value, previous) -> bool:
+        return value is not None and value == previous
+
+    return (known["stable_since"]
+            if known is not None and (seen.state != "read" or
+                                      kept(seen.etag, known.get("etag")) or
+                                      kept(seen.content_hash, known.get("content_hash"))) else
+            now)
 
 
-def is_due(row: dict, config: dict, now: datetime) -> bool:
-    return due_at(row, config, now) <= now
+def carried(seen, known: Optional[dict], now: datetime) -> dict:
+    return {"checked_at": now.isoformat(),
+            "stable_since": stable_since(seen, known, now).isoformat(),
+            "last_modified": seen.last_modified or (known or {}).get("last_modified"),
+            "etag": seen.etag or (known or {}).get("etag"),
+            "content_hash": seen.content_hash or (known or {}).get("content_hash")}
+
+
+def next_look_at(seen, known: Optional[dict], now: datetime, config: dict) -> datetime:
+    return now + refresh_interval(now - modified_at({"stable_since": stable_since(seen, known, now),
+                                                     "last_modified": (seen.last_modified or
+                                                                       (known or {}).get("last_modified"))},
+                                                    now),
+                                  config)
 

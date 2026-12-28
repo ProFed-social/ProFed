@@ -70,12 +70,17 @@ def test_a_schema_given_by_a_component_is_a_projection():
     assert [name for path, name, _ in _tables() if given_by_a_component(path, name)] == [
         "{self.schema}.edges",
         "{self.schema}.statuses",
+        "{self.schema}.claim",
         "{self.schema}.organization_offers",
         "{self.schema}.server_software"]
 
 
 def test_the_schemata_the_counting_tables_are_given_are_thrown_away():
     assert {"person_account", "organization_account"} <= _schemata()
+
+
+def test_the_schemata_the_claim_tables_are_given_are_thrown_away():
+    assert {"known_servers", "link_previews", "me_links", "reaction_collections"} <= _schemata()
 
 
 def test_the_schemata_the_server_software_tables_are_given_are_thrown_away():

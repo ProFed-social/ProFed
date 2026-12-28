@@ -3,21 +3,20 @@
 
 import pytest
 from datetime import timedelta
+from unittest.mock import patch
 from profed.components.known_servers import storage as storage_module
-from profed.components.known_servers import worker
+from profed.components.known_servers.config import cfg
+from _fakes import FakeClaimStorage
 
 
-CONFIG = {"min_wait": timedelta(days=1),
-          "max_wait": timedelta(days=30),
-          "ramp": timedelta(days=90),
-          "lease": 300.0}
-
-
-class FakeStorage:
+class FakeStorage(FakeClaimStorage):
     def __init__(self):
+        super().__init__()
         self.hosts = set()
         self.checks = {}
-        self.claims = {}
+
+    def subjects(self):
+        return {host: {"host": host} for host in self.hosts}
 
     async def remember_host(self, host):
         self.hosts.add(host)
@@ -36,57 +35,20 @@ class FakeStorage:
     async def check_of(self, host):
         return self.checks.get(host)
 
-    async def record_resolution(self, host, cycle, attempt, state, logged_at, next_due_at):
-        def of_the_cycle():
-            return (self.claims.get(host) or {}) if (self.claims.get(host) or {}).get("cycle") == cycle else {}
-
-        def times(before, started, settled):
-            return {"first_attempt_at": before.get("first_attempt_at") or started,
-                    "attempted_at": started or before.get("attempted_at"),
-                    "settled_at": settled or before.get("settled_at"),
-                    "next_due_at": next_due_at or before.get("next_due_at")}
-
-        self.claims[host] = {"host": host,
-                             "cycle": cycle,
-                             "attempt": attempt,
-                             "state": state,
-                             **times(of_the_cycle(),
-                                     logged_at if state == "attempting" else None,
-                                     None if state == "attempting" else logged_at)}
-
-    async def claim_of(self, host):
-        return self.claims.get(host)
-
-    async def due(self, now, lease):
-        def waiting(claim):
-            return (claim["attempted_at"] > now - lease
-                    if claim["state"] == "attempting" else
-                    (claim["next_due_at"] or now) > now)
-
-        return [{"host": host}
-                for host in sorted(self.hosts)
-                if self.claims.get(host) is None or not waiting(self.claims[host])]
-
-
-class FakeWorkers:
-    def __init__(self):
-        self.submitted = []
-
-    def submit(self, key, item=None):
-        self.submitted.append(key)
-
-    def start(self):
-        return None
-
 
 @pytest.fixture
 def component():
-    backup_storage = storage_module._instance
-    backup_workers = worker._workers
-    storage_module._instance = FakeStorage()
-    worker._workers = FakeWorkers()
-    worker.configure(dict(CONFIG))
-    yield storage_module._instance
-    storage_module._instance = backup_storage
-    worker._workers = backup_workers
+    with patch.dict(cfg,
+                    {"min_wait": timedelta(days=1),
+                     "max_wait": timedelta(days=30),
+                     "ramp": timedelta(days=90),
+                     "lease": 300.0,
+                     "sweep_interval": 3600.0},
+                    clear=True):
+        backup = storage_module._instance
+        storage_module._instance = FakeStorage()
+
+        yield storage_module._instance
+
+        storage_module._instance = backup
 

@@ -3,16 +3,18 @@
 
 from datetime import datetime
 from profed.core.persistence.projections import build_projection
+from profed.identity import is_local_url
 from profed.topics import known_servers as topic
 from profed.util import noop
 from .storage import storage
 
 
-async def _discovered(object_id: str, payload: dict) -> None:
-    await (await storage()).remember_host(object_id)
+async def discovered(object_id: str, payload: dict) -> None:
+    if not is_local_url(f"https://{object_id}/"):
+        await (await storage()).remember_host(object_id)
 
 
-async def _checked(object_id: str, payload: dict) -> None:
+async def checked(object_id: str, payload: dict) -> None:
     await (await storage()).record_check(object_id,
                                          datetime.fromisoformat(payload["checked_at"]),
                                          datetime.fromisoformat(payload["stable_since"]),
@@ -21,14 +23,14 @@ async def _checked(object_id: str, payload: dict) -> None:
                                          payload.get("content_hash"))
 
 
-async def _lost(object_id: str, payload: dict) -> None:
+async def lost(object_id: str, payload: dict) -> None:
     await (await storage()).forget_host(object_id)
 
 
 handle_events, rebuild, _ = build_projection(topic=topic,
                                              init=noop,
                                              on_snapshot_item=noop,
-                                             on_message_type={"discovered": _discovered,
-                                                              "updated": _checked,
-                                                              "lost": _lost})
+                                             on_message_type={"discovered": discovered,
+                                                              "updated": checked,
+                                                              "lost": lost})
 

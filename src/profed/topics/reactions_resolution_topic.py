@@ -9,13 +9,8 @@ from pydantic import Field
 
 class ReactionsResolutionEvent(RefreshResolutionEvent):
     object_url: str = Field(min_length=1)
-    collection_url: str = ""
     stable_since: Optional[str] = None
     content_hash: Optional[str] = None
-
-
-def claim_id(object_url: str, cycle: int, attempt: int) -> uuid.UUID:
-    return uuid.uuid5(uuid.NAMESPACE_URL, f"reactions#{object_url}#{cycle}#{attempt}")
 
 
 def resolution_id(object_url: str, cycle: int, attempt: int, state: str) -> uuid.UUID:

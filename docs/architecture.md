@@ -198,6 +198,14 @@ Components that run several times will sometimes do the same work. An event that
 one can carry an ID that is calculated from its source. The bus stores each ID only once, so the second
 result is simply dropped.
 
+The same trick decides who talks to other servers, for example to fetch a link preview or to verify a link
+in a profile. Before a component asks, it claims the work with an event that has such an ID. Only one claim
+is stored, and only the process that wrote it asks. The result goes to the same topic, together with the
+time of the next look. So nobody asks twice, also after a restart, and a server that doesn't answer is asked
+less and less often. The code for that is in `profed/federation/rounds.py` and `profed/federation/claims.py`.
+A new component of this kind only brings its topic, the table of what to look at, and a function that looks
+once.
+
 ## What It Costs
 
 No architecture is free. This is what we pay:

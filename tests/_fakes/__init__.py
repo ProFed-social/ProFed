@@ -5,6 +5,7 @@ from .message_bus import FakeLastSnapshot, FakeMessageBus, FakePublishContext, F
 from .media_storage import FakeMediaStorage
 from .key_value_storage import FakeKeyValueStorage
 from .background_task import background_task_driver
+from .claims import FakeClaimStorage
 from .config import configured
 from .organization_tree import FakeOrganizationTree
 from .organizations import FakeOrganizationNames, FakeOrganizations, organization_row
@@ -18,6 +19,7 @@ __all__ = ["FakeLastSnapshot",
            "FakeMediaStorage",
            "FakeKeyValueStorage",
            "background_task_driver",
+           "FakeClaimStorage",
            "configured",
            "FakeOrganizationTree",
            "FakeOrganizationNames",

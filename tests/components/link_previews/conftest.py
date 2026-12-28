@@ -5,8 +5,8 @@ import pytest
 from datetime import timedelta
 from unittest.mock import patch
 from profed.components.link_previews import storage as storage_module
-from profed.components.link_previews import worker
 from profed.components.link_previews.config import cfg, known_embed_hosts, known_endpoints
+from _fakes import FakeClaimStorage
 
 
 def settings() -> dict:
@@ -21,11 +21,16 @@ def settings() -> dict:
             "embed_hosts": known_embed_hosts()}
 
 
-class FakeStorage:
+class FakeStorage(FakeClaimStorage):
     def __init__(self):
+        super().__init__()
         self.links = {}
         self.previews = {}
-        self.claims = {}
+
+    def subjects(self):
+        return {link_url: {"object_url": object_url, "link_url": link_url}
+                for object_url, links in self.links.items()
+                for link_url in links}
 
     async def replace_links(self, object_url, link_urls):
         self.links[object_url] = list(link_urls)
@@ -52,65 +57,19 @@ class FakeStorage:
     async def preview_of(self, link_url):
         return self.previews.get(link_url)
 
-    async def record_resolution(self, link_url, cycle, attempt, state, logged_at, next_due_at):
-        def of_the_cycle():
-            return (self.claims.get(link_url) or {}) if (self.claims.get(link_url) or {}).get("cycle") == cycle else {}
-
-        def times(before, started, settled):
-            return {"first_attempt_at": before.get("first_attempt_at") or started,
-                    "attempted_at": started or before.get("attempted_at"),
-                    "settled_at": settled or before.get("settled_at"),
-                    "next_due_at": next_due_at or before.get("next_due_at")}
-
-        self.claims[link_url] = {"link_url": link_url,
-                                 "cycle": cycle,
-                                 "attempt": attempt,
-                                 "state": state,
-                                 **times(of_the_cycle(),
-                                         logged_at if state == "attempting" else None,
-                                         None if state == "attempting" else logged_at)}
-
-    async def claim_of(self, link_url):
-        return self.claims.get(link_url)
-
     async def orphaned(self):
         return [{"link_url": link_url}
                 for link_url in sorted(self.previews)
                 if not any(link_url in links for links in self.links.values())]
 
-    async def due(self, now, lease):
-        def waiting(claim):
-            return (claim["attempted_at"] > now - lease
-                    if claim["state"] == "attempting" else
-                    (claim["next_due_at"] or now) > now)
-
-        return [{"link_url": link_url}
-                for link_url in sorted({link for links in self.links.values() for link in links})
-                if self.claims.get(link_url) is None or not waiting(self.claims[link_url])]
-
-
-class FakeWorkers:
-    def __init__(self):
-        self.submitted = []
-
-    def submit(self, key, item=None):
-        self.submitted.append(key)
-
-    def start(self, keys=()):
-        return None
-
 
 @pytest.fixture
 def component():
-    def swapped(store, workers):
-        storage_module._instance = store
-        worker._workers = workers
-
     with patch.dict(cfg, settings(), clear=True):
-        backup = (storage_module._instance, worker._workers)
-        swapped(FakeStorage(), FakeWorkers())
+        backup = storage_module._instance
+        storage_module._instance = FakeStorage()
 
         yield storage_module._instance
 
-        swapped(*backup)
+        storage_module._instance = backup
 

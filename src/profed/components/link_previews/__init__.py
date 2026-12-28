@@ -4,8 +4,8 @@
 import asyncio
 import logging
 from profed.core.readiness import Ready
-from . import claims, objects, previews, storage, worker
-from .guard import watch
+from profed.federation.rounds import watch
+from . import claims, guard, objects, previews, storage, worker
 
 
 logger = logging.getLogger(__name__)
@@ -23,11 +23,11 @@ async def LinkPreviews(config: dict, ready: Ready) -> None:
     ready()
     logger.info("link_previews: projections rebuilt, tailing")
 
-    worker.workers().start()
+    worker.workers.start()
 
     await asyncio.gather(objects.own_handle_events(),
                          objects.incoming_handle_events(),
                          previews.handle_events(),
                          claims.handle_events(),
-                         watch())
+                         watch("link_previews", guard.sweep, config))
 

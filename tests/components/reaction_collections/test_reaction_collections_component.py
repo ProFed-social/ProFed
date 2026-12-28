@@ -5,7 +5,7 @@ import pytest
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock
 from profed.components import reaction_collections as component
-from profed.components.reaction_collections import projection, resolution, storage, worker
+from profed.components.reaction_collections import claims, projection, storage, worker
 
 
 CONFIG = {"lease": 300.0, "sweep_interval": 3600.0, "max_pages": 500}
@@ -21,7 +21,7 @@ def order(monkeypatch):
     async def tail():
         seen.append("tail")
 
-    async def watch(config):
+    async def watch(name, sweep, config):
         seen.append("watch")
 
     @asynccontextmanager
@@ -35,10 +35,10 @@ def order(monkeypatch):
                         AsyncMock(return_value=MagicMock(ensure_schema=AsyncMock(), batched=batched)))
     monkeypatch.setattr(projection, "rebuild", rebuild)
     monkeypatch.setattr(projection, "handle_events", tail)
-    monkeypatch.setattr(resolution, "rebuild", rebuild)
-    monkeypatch.setattr(resolution, "handle_events", tail)
+    monkeypatch.setattr(claims, "rebuild", rebuild)
+    monkeypatch.setattr(claims, "handle_events", tail)
     monkeypatch.setattr(component, "watch", watch)
-    monkeypatch.setattr(worker, "workers", lambda: MagicMock(start=lambda *keys: seen.append("start")))
+    monkeypatch.setattr(worker, "workers", MagicMock(start=lambda *keys: seen.append("start")))
     return seen
 
 

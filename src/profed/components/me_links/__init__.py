@@ -3,11 +3,9 @@
 
 import asyncio
 import logging
-
 from profed.core.readiness import Ready
-
-from . import claims, instance_key, local_actors, projection, remote_actors, storage, worker
-from .guard import watch
+from profed.federation.rounds import watch
+from . import claims, guard, instance_key, local_actors, projection, remote_actors, storage, worker
 
 
 logger = logging.getLogger(__name__)
@@ -16,8 +14,6 @@ using_schemata = ["me_links"]
 
 
 async def MeLinks(config: dict, ready: Ready) -> None:
-    worker.configure(config)
-
     await storage.init(config)
     await (await storage.storage()).ensure_schema()
 
@@ -30,12 +26,12 @@ async def MeLinks(config: dict, ready: Ready) -> None:
     ready()
     logger.info("me_links: projections rebuilt, tailing")
 
-    worker.workers().start()
+    worker.workers.start()
 
     await asyncio.gather(instance_key.handle_events(),
                          projection.handle_events(),
                          claims.handle_events(),
                          local_actors.handle_events(),
                          remote_actors.handle_events(),
-                         watch(config))
+                         watch("me_links", guard.sweep, config))
 

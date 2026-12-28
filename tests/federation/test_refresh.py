@@ -1,9 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import pytest
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from profed.components.me_links.config import parse
-from profed.federation.refresh import due_at, is_due, modified_at, parse_http_date, refresh_interval
+from profed.federation.refresh import carried, modified_at, next_look_at, refresh_interval, stable_since
+from profed.http.dates import parse_http_date
 
 
 NOW = datetime(2026, 8, 30, 12, 0, tzinfo=timezone.utc)
@@ -59,37 +61,79 @@ def test_without_last_modified_the_stability_counts():
     assert modified_at({"stable_since": _days(5)}, NOW) == _days(5)
 
 
-def test_a_check_is_due_after_its_interval():
-    row = {"checked_at": _days(2), "stable_since": _days(2), "last_modified": None}
-
-    assert is_due(row, CONFIG, NOW) is True
-
-
-def test_a_recent_check_is_not_due():
-    row = {"checked_at": NOW - timedelta(hours=1), "stable_since": _days(2), "last_modified": None}
-
-    assert is_due(row, CONFIG, NOW) is False
+@dataclass
+class Seen:
+    state: str
+    last_modified: str | None = None
+    etag: str | None = None
+    content_hash: str | None = None
 
 
-def test_a_stable_page_is_checked_later_than_a_fresh_one():
-    stable = {"checked_at": NOW, "stable_since": _days(60), "last_modified": None}
-    fresh = {"checked_at": NOW, "stable_since": NOW, "last_modified": None}
-
-    assert due_at(stable, CONFIG, NOW) > due_at(fresh, CONFIG, NOW)
+def known(since=5, **rest) -> dict:
+    return {"stable_since": _days(since), "last_modified": None, "etag": None, "content_hash": None, **rest}
 
 
-def test_the_waits_come_from_the_configuration():
-    parsed = parse({"min_wait": 60, "max_wait": 600, "ramp_days": 7}, {})
-
-    assert parsed["min_wait"] == timedelta(seconds=60)
-    assert parsed["max_wait"] == timedelta(seconds=600)
-    assert parsed["ramp"] == timedelta(days=7)
+def test_what_is_seen_for_the_first_time_is_stable_since_now():
+    assert stable_since(Seen("read", etag='"a"', content_hash="h"), None, NOW) == NOW
 
 
-def test_the_waits_have_defaults():
-    parsed = parse({}, {})
+@pytest.mark.parametrize("state", ["unchanged", "failed", "not_found", "tombstone"])
+def test_a_look_that_read_nothing_keeps_the_stability(state):
+    assert stable_since(Seen(state), known(), NOW) == _days(5)
 
-    assert parsed["min_wait"] == timedelta(days=1)
-    assert parsed["max_wait"] == timedelta(days=30)
-    assert parsed["ramp"] == timedelta(days=90)
+
+@pytest.mark.parametrize("seen, before", [({"etag": '"a"', "content_hash": "new"},
+                                           {"etag": '"a"', "content_hash": "old"}),
+                                          ({"etag": '"b"', "content_hash": "same"},
+                                           {"etag": '"a"', "content_hash": "same"})])
+def test_the_same_etag_or_the_same_body_keeps_the_stability(seen, before):
+    assert stable_since(Seen("read", **seen), known(**before), NOW) == _days(5)
+
+
+@pytest.mark.parametrize("seen, before", [({"etag": '"b"', "content_hash": "new"},
+                                           {"etag": '"a"', "content_hash": "old"}),
+                                          ({}, {})])
+def test_everything_else_restarts_the_stability(seen, before):
+    assert stable_since(Seen("read", **seen), known(**before), NOW) == NOW
+
+
+def test_what_was_seen_is_carried_to_the_next_look():
+    seen = Seen("read", last_modified="Sun, 30 Aug 2026 08:00:00 GMT", etag='"b"', content_hash="new")
+    before = known(etag='"a"', content_hash="old")
+
+    assert carried(seen, before, NOW) == {"checked_at": NOW.isoformat(),
+                                          "stable_since": NOW.isoformat(),
+                                          "last_modified": "Sun, 30 Aug 2026 08:00:00 GMT",
+                                          "etag": '"b"',
+                                          "content_hash": "new"}
+
+
+def test_what_was_not_seen_again_stays_as_it_was():
+    before = known(last_modified="Sat, 01 Aug 2026 08:00:00 GMT", etag='"a"', content_hash="old")
+
+    assert carried(Seen("not_found"), before, NOW) == {"checked_at": NOW.isoformat(),
+                                                       "stable_since": _days(5).isoformat(),
+                                                       "last_modified": "Sat, 01 Aug 2026 08:00:00 GMT",
+                                                       "etag": '"a"',
+                                                       "content_hash": "old"}
+
+
+def test_a_fresh_page_is_looked_at_again_after_the_minimum_wait():
+    assert next_look_at(Seen("read"), None, NOW, CONFIG) == NOW + timedelta(days=1)
+
+
+def test_a_stable_page_is_looked_at_later_than_a_fresh_one():
+    assert next_look_at(Seen("unchanged"), known(60), NOW, CONFIG) > next_look_at(Seen("read"), None, NOW, CONFIG)
+
+
+def test_the_age_a_page_states_counts_for_the_next_look():
+    stated = Seen("read", last_modified="Sun, 31 May 2026 12:00:00 GMT")
+
+    assert next_look_at(stated, None, NOW, CONFIG) == NOW + timedelta(days=30)
+
+
+def test_the_age_a_page_stated_before_still_counts():
+    before = known(0, last_modified="Sun, 31 May 2026 12:00:00 GMT")
+
+    assert next_look_at(Seen("unchanged"), before, NOW, CONFIG) == NOW + timedelta(days=30)
 
