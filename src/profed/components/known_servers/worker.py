@@ -4,8 +4,7 @@
 from datetime import datetime
 from profed.core.message_bus import message_bus
 from profed.federation.refresh import carried, next_look_at
-from profed.federation.rounds import Outcome, make_rounds
-from profed.http.retry import exhausted
+from profed.federation.rounds import Outcome, given_up, make_rounds
 from profed.topics.known_server_resolution_topic import resolution_id
 from . import fetch
 from .config import cfg
@@ -26,6 +25,9 @@ async def resolved(state: str, host: str, payload: dict) -> bool:
 
 
 async def look(turn: dict, now: datetime) -> Outcome:
+    def is_lost(info: fetch.NodeInfo) -> bool:
+        return info.state == "failed" and given_up(turn, now, cfg)
+
     async def reported(info: fetch.NodeInfo, known: dict | None) -> Outcome:
         if info.state == "read":
             await publish("updated",
@@ -33,10 +35,12 @@ async def look(turn: dict, now: datetime) -> Outcome:
                           {**carried(info, known, now),
                            "software": info.software,
                            "features": info.features})
-        elif info.state == "failed" and exhausted(turn["first_attempt_at"], now, cfg):
+        elif is_lost(info):
             await publish("lost", turn["host"], {})
 
-        return Outcome(info.state, next_look_at(info, known, now, cfg), info.retry_after)
+        return Outcome(info.state,
+                       now + cfg["min_wait"] if is_lost(info) else next_look_at(info, known, now, cfg),
+                       info.retry_after)
 
     async def looked(known: dict | None) -> Outcome:
         return await reported(await fetch.perform(turn["host"], known), known)

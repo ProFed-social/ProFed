@@ -46,6 +46,10 @@ def next_round(subject: dict, now: datetime, config: dict) -> Optional[dict]:
             opened(subject["cycle"] + 1))
 
 
+def given_up(turn: dict, now: datetime, config: dict) -> bool:
+    return exhausted(turn["first_attempt_at"], retry_due_at(now, turn["attempt"] + 1, config), config)
+
+
 def make_rounds(name: str,
                 config: dict,
                 storage: Callable[[], Awaitable[ClaimStorage]],
@@ -58,7 +62,7 @@ def make_rounds(name: str,
 
     def due_after(outcome: Outcome, turn: dict, now: datetime) -> Optional[datetime]:
         return (retry_due_at(now, turn["attempt"] + 1, config, outcome.retry_after)
-                if outcome.state == "failed" and not exhausted(turn["first_attempt_at"], now, config) else
+                if outcome.state == "failed" and not given_up(turn, now, config) else
                 outcome.next_due_at)
 
     async def claimed(object_id: str, turn: dict) -> bool:

@@ -27,9 +27,10 @@ async def _record(component, etag=None, content_hash=None, stable_since=NOW - ti
     await component.record_check(HOST, checked_at, stable_since, None, etag, content_hash)
 
 
-async def _look(info, first_attempt_at=NOW):
+async def _look(info, first_attempt_at=NOW, attempt=0):
     with patch.object(worker.fetch, "perform", AsyncMock(return_value=info)) as perform:
-        return await worker.look({"host": HOST, "first_attempt_at": first_attempt_at}, NOW), perform.await_args.args
+        return (await worker.look({"host": HOST, "attempt": attempt, "first_attempt_at": first_attempt_at}, NOW),
+                perform.await_args.args)
 
 
 async def _step(info):
@@ -90,16 +91,24 @@ async def test_the_pause_a_server_asks_for_is_passed_on(component, fake_bus):
     assert outcome.retry_after == "3600"
 
 
-async def test_a_host_that_has_failed_for_too_long_is_given_up(component, fake_bus):
-    await _look(NodeInfo("failed"), first_attempt_at=NOW - timedelta(days=3))
+async def test_a_host_that_has_no_time_for_another_retry_is_given_up(component, fake_bus):
+    await _look(NodeInfo("failed"), first_attempt_at=NOW - timedelta(hours=43), attempt=9)
 
     assert _published(fake_bus) == [("lost", {})]
 
 
 async def test_a_host_is_not_given_up_while_it_still_has_time(component, fake_bus):
-    await _look(NodeInfo("failed"), first_attempt_at=NOW - timedelta(hours=2))
+    await _look(NodeInfo("failed"), first_attempt_at=NOW - timedelta(hours=21), attempt=8)
 
     assert _published(fake_bus) == []
+
+
+async def test_a_host_that_was_given_up_rests_for_a_day_however_stable_it_was(component, fake_bus):
+    await _record(component, etag='"a"', stable_since=NOW - timedelta(days=365))
+
+    outcome, _ = await _look(NodeInfo("failed"), first_attempt_at=NOW - timedelta(hours=43), attempt=9)
+
+    assert outcome.next_due_at == NOW + timedelta(days=1)
 
 
 async def test_a_host_that_answers_at_last_is_not_given_up(component, fake_bus):

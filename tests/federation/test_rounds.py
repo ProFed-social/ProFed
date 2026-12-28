@@ -6,7 +6,7 @@ import pytest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 from profed.federation import rounds
-from profed.federation.rounds import Outcome, make_rounds, next_round, watch
+from profed.federation.rounds import Outcome, given_up, make_rounds, next_round, watch
 from _fakes import FakeClaimStorage
 
 
@@ -100,6 +100,16 @@ def test_a_new_round_starts_its_own_clock():
     assert started_at(a_book("succeeded", cycle=1, first_attempt_at=noon() - timedelta(hours=2))) == noon()
 
 
+@pytest.mark.parametrize("attempt, started, finished", [(0, timedelta(0), False),
+                                                        (9, timedelta(hours=20), False),
+                                                        (8, timedelta(hours=40), True),
+                                                        (0, timedelta(days=3), True)])
+def test_a_round_is_given_up_when_the_next_retry_would_come_too_late(attempt, started, finished):
+    turn = a_book("attempting", attempt=attempt, first_attempt_at=noon() - started)
+
+    assert given_up(turn, noon(), settings()) is finished
+
+
 class Shelf(FakeClaimStorage):
     def __init__(self, *books):
         super().__init__()
@@ -113,6 +123,7 @@ class Reader:
     def __init__(self, outcome=Outcome("succeeded"), books=(the_book(),), config=None):
         self.shelf = Shelf(*books)
         self.published = []
+        self.seen = []
         self.ids = set()
         self.look = AsyncMock(return_value=outcome)
         self.step, self.workers, self.submit_due = make_rounds("reading",
@@ -142,6 +153,19 @@ class Reader:
     async def stepped(self, now=noon(), queue=None):
         with patch.object(rounds, "datetime", **{"now.return_value": now}):
             return await self.step(the_book(), asyncio.Queue() if queue is None else queue)
+
+    async def caught_up(self, now):
+        for state, payload in self.published[len(self.seen):]:
+            await self.shelf.record_resolution(the_book(),
+                                               payload["cycle"],
+                                               payload["attempt"],
+                                               state,
+                                               now,
+                                               (datetime.fromisoformat(payload["next_due_at"])
+                                                if payload["next_due_at"] is not None else
+                                                None))
+
+        self.seen = list(self.published)
 
     async def claimed(self, state, cycle=0, attempt=0, logged_at=noon(), next_due_at=None):
         await self.shelf.record_resolution(the_book(), cycle, attempt, "attempting", logged_at, None)
@@ -330,6 +354,27 @@ async def test_a_round_that_ran_out_of_time_waits_as_the_look_says():
 
     assert reader.reported()[-1] == ("failed", 0, 10)
     assert reader.turns() == [(noon() + timedelta(days=4)).isoformat()]
+
+
+async def test_a_failure_that_has_no_time_for_another_retry_waits_as_the_look_says():
+    reader = Reader(Outcome("failed", noon() + timedelta(days=4)))
+    await reader.claimed("failed", attempt=8, logged_at=noon() - timedelta(hours=43))
+
+    await reader.stepped()
+
+    assert reader.reported()[-1] == ("failed", 0, 9)
+    assert reader.turns() == [(noon() + timedelta(days=4)).isoformat()]
+
+
+async def test_who_never_answers_is_left_alone_after_two_days():
+    reader = Reader(Outcome("failed", noon() + timedelta(days=30)))
+
+    for now in (noon() + timedelta(hours=hour) for hour in range(24 * 20)):
+        await reader.stepped(now)
+        await reader.caught_up(now)
+
+    assert reader.look.await_count == 10
+    assert reader.turns()[-1] == (noon() + timedelta(days=30)).isoformat()
 
 
 async def test_what_a_look_learned_travels_with_its_result():
