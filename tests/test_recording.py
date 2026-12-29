@@ -16,6 +16,7 @@ from _fakes.recordings import (content_types,
                                found,
                                located,
                                manifest,
+                               needs_encoder,
                                needs_recorder,
                                position,
                                recorded,
@@ -80,6 +81,7 @@ def test_a_place_that_somebody_wrote_down_stays():
 
 
 @needs_recorder()
+@needs_encoder("mov_text")
 def test_the_track_of_a_flight_goes_and_the_film_stays():
     cleaned = shareable(flown(), "video/quicktime")
 

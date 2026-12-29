@@ -19,6 +19,15 @@ def needs_recorder():
                               reason="exiftool or ffmpeg is not installed")
 
 
+def needs_encoder(name: str):
+    def encoders() -> list[str]:
+        return ([]
+                if shutil.which("ffmpeg") is None else
+                subprocess.run(["ffmpeg", "-v", "error", "-encoders"], capture_output=True).stdout.decode().split())
+
+    return pytest.mark.skipif(name not in encoders(), reason=f"ffmpeg cannot write {name}")
+
+
 def content_types() -> dict[str, str]:
     return {"mp4": "video/mp4",
             "mov": "video/quicktime",
@@ -99,25 +108,28 @@ def flown() -> bytes:
 
 
 def seen_and_heard(data: bytes) -> list[str]:
+    def hashes(output: str) -> list[str]:
+        return [line for line in output.splitlines() if not line.startswith("#")]
+
     with tempfile.TemporaryDirectory() as directory:
         recording = Path(directory) / "recording"
         recording.write_bytes(data)
-        return subprocess.run(["ffmpeg",
-                               "-v",
-                               "error",
-                               "-i",
-                               str(recording),
-                               "-map",
-                               "0:v?",
-                               "-map",
-                               "0:a?",
-                               "-c",
-                               "copy",
-                               "-f",
-                               "streamhash",
-                               "-"],
-                              check=True,
-                              capture_output=True).stdout.decode().split()
+        return hashes(subprocess.run(["ffmpeg",
+                                      "-v",
+                                      "error",
+                                      "-i",
+                                      str(recording),
+                                      "-map",
+                                      "0:v?",
+                                      "-map",
+                                      "0:a?",
+                                      "-c",
+                                      "copy",
+                                      "-f",
+                                      "streamhash",
+                                      "-"],
+                                     check=True,
+                                     capture_output=True).stdout.decode())
 
 
 def found(data: bytes, *names: str) -> str:
