@@ -3,6 +3,7 @@
 
 
 import asyncio
+from collections.abc import Iterable
 import importlib
 
 from profed.core.persistence.schemata import reset_schemata
@@ -34,22 +35,33 @@ class Component:
             await (self.entry(cfg, ready))
 
 
-def run(config, init=None, services=None):
+async def finished(work: asyncio.Future, companions: Iterable[asyncio.Future]) -> None:
+    waiting = {work, *companions}
+
+    while work in waiting:
+        done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+        for ended in done:
+            ended.result()
+
+
+def run(config, init=None, services=None, companions=None):
     async def main():
         await asyncio.gather(*(fn() for fn in (init or [])))
 
-        components = [Component(name)
-                      for name in extract_component_names(config["profed"]["run"])]
+        components = [Component(name) for name in extract_component_names(config["profed"]["run"])]
         readiness = Readiness(component.name for component in components)
-        watcher = asyncio.create_task(readiness.watch(config["profed"]["readiness_timeout"]))
+        accompanying = [asyncio.create_task(readiness.watch(config["profed"]["readiness_timeout"])),
+                        *(asyncio.create_task(companion()) for companion in (companions or []))]
+        work = asyncio.gather(*(component(config.get(component.name, {}), readiness.reporter(component.name))
+                                for component in components),
+                              *(service(readiness) for service in (services or [])))
 
         try:
-            await asyncio.gather(*(component(config.get(component.name, {}), readiness.reporter(component.name))
-                                   for component in components),
-                                 *(service(readiness) for service in (services or [])))
+            await finished(work, accompanying)
         finally:
-            watcher.cancel()
-            await asyncio.gather(watcher, return_exceptions=True)
+            for task in (work, *accompanying):
+                task.cancel()
+            await asyncio.gather(work, *accompanying, return_exceptions=True)
 
     asyncio.run(main())
 

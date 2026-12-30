@@ -197,3 +197,54 @@ def test_run_ends_when_the_initialization_fails(fake_components):
     with raises(ConnectionError, match="cannot start"):
         run({"profed": {"run": ["eta"], "readiness_timeout": 30}}, init=[failing], services=[service])
 
+
+async def endless(*_):
+    await asyncio.Event().wait()
+
+
+def test_run_ends_when_the_work_is_done_whoever_accompanies_it(mock_module):
+    stopped = []
+
+    async def companion():
+        try:
+            await asyncio.wait_for(endless(), 5)
+        except asyncio.CancelledError:
+            stopped.append("companion")
+            raise
+
+    run({"example": {"foo": "bar"}, "profed": {"run": ["example"], "readiness_timeout": 30}}, companions=[companion])
+
+    assert stopped == ["companion"]
+
+
+def test_run_ends_when_a_companion_fails(fake_components):
+    async def failing():
+        raise ConnectionError("lost the database")
+
+    fake_components("theta", Theta=endless)
+
+    with raises(ConnectionError, match="lost the database"):
+        run({"profed": {"run": ["theta"], "readiness_timeout": 30}}, companions=[endless, failing])
+
+
+def test_run_goes_on_when_a_companion_has_nothing_left_to_do(fake_components):
+    done = []
+
+    async def entry(config, ready):
+        ready()
+        await asyncio.sleep(0.02)
+        done.append("component")
+
+    async def service(readiness):
+        await asyncio.sleep(0.04)
+        done.append("service")
+
+    async def companion():
+        done.append("companion")
+
+    fake_components("iota", Iota=entry)
+
+    run({"profed": {"run": ["iota"], "readiness_timeout": 30}}, services=[service], companions=[companion])
+
+    assert done == ["companion", "component", "service"]
+

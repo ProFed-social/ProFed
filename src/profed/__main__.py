@@ -114,10 +114,6 @@ async def web_service(readiness):
     await server.serve()
 
 
-async def tickers(_readiness) -> None:
-    await run_tickers(names())
-
-
 if __name__ == "__main__":
     config.set_defaults({"profed": {"run": standard_components(),
                                     "http_client_timeout": 5,
@@ -132,5 +128,8 @@ if __name__ == "__main__":
     projections.configure_defaults(sanitize=sanitize_as_object,
                                    correction_verb_map={"Create": "Update", "created": "updated"})
 
-    run(cfg, init=[partial(init_message_bus, names())], services=[web_service, tickers])
+    run(cfg,
+        init=[partial(init_message_bus, names())],
+        services=[web_service],
+        companions=[partial(run_tickers, names())])
 
