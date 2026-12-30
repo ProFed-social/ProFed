@@ -64,7 +64,7 @@ async def init(config: dict, deactivate: List[str]) -> List[asyncio.Task]:
                               _projection_initializer(known_accounts_projection,
                                                       known_accounts_projection.handle_events,
                                                       "c2s_known_accounts")),
-                             (["v1_accounts", "profed_organizations", "oauth"],
+                             (["v1_accounts", "profed_organizations", "oauth", "v1_media", "profed_media"],
                               _projection_initializer(actors_projection,
                                                       actors_projection.handle_account_events,
                                                       "c2s_actor")),
@@ -89,7 +89,9 @@ async def init(config: dict, deactivate: List[str]) -> List[asyncio.Task]:
                                "v1_pleroma",
                                "profed_reactions",
                                "v1_accounts",
-                               "profed_timeline"],
+                               "v1_media",
+                               "profed_timeline",
+                               "profed_media"],
                               _projection_initializer(statuses_projection,
                                                       statuses_projection.handle_events,
                                                       "c2s_statuses")),
@@ -135,7 +137,7 @@ async def init(config: dict, deactivate: List[str]) -> List[asyncio.Task]:
                                "v1_accounts",
                                "profed_timeline"],
                               _background_task_initializer(statuses_sweeper, "sweeping")),
-                             (["v1_media", "v2_media"],
+                             (["v1_media", "v2_media", "v1_statuses", "profed_media"],
                               _media_projection_initializer(media_projection, media_projection.handle_events))]:
         if any(r not in deactivate for r in routers):
             running.append(await init_fn(config))

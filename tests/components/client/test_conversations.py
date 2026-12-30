@@ -7,6 +7,7 @@ from functools import cache
 from unittest.mock import AsyncMock, Mock
 
 import httpx
+import pytest
 from fastapi import FastAPI
 
 from profed.components.client import auth, conversations, posting, templating
@@ -374,6 +375,23 @@ async def test_conversation_offers_deleting_an_own_message(monkeypatch):
     assert 'hx-delete="/statuses/11"' in body
 
     assert 'hx-target="closest .entry"' in body
+
+
+@pytest.mark.parametrize("attached, offered",
+                         [([], False), ([{"id": "m", "type": "image", "url": "https://example.com/m"}], True)])
+async def test_conversation_offers_deleting_a_message_with_its_files(monkeypatch, attached, offered):
+    _login(monkeypatch)
+    mine = _status("11",
+                   "from me",
+                   acct="christof@example.com",
+                   username="christof",
+                   display_name="Christof",
+                   account_url="https://example.com/@christof")
+    _api(monkeypatch, [_conversation()], messages=[{**mine, "media_attachments": attached}])
+
+    body = (await _fetch(_app(monkeypatch), "/conversations/42")).text
+
+    assert ('hx-delete="/statuses/11?files=true"' in body) is offered
 
 
 async def test_conversation_omits_deleting_a_foreign_message(monkeypatch):

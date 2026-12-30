@@ -46,7 +46,7 @@ async def test_ensure_schema_creates_table_function_view_and_compression_functio
 
     statements = [call.args[0] for call in fake_conn.execute.await_args_list]
 
-    assert fake_conn.execute.await_count == 30
+    assert fake_conn.execute.await_count == 31
     assert any("CREATE UNLOGGED TABLE" in s for s in statements)
     assert any("CREATE TYPE api.visibility AS ENUM ('public', 'followers', 'direct')" in s for s in statements)
     assert any("api.as_objects" in s and "visibility    api.visibility NOT NULL" in s for s in statements)
@@ -76,6 +76,8 @@ async def test_ensure_schema_creates_table_function_view_and_compression_functio
     assert any("CREATE OR REPLACE FUNCTION api.delete_object" in s for s in statements)
     assert any("CREATE OR REPLACE FUNCTION api.refresh_boosts(object_urls TEXT[])" in s for s in statements)
     assert any("CREATE OR REPLACE FUNCTION api.refresh_edges(object_urls TEXT[])" in s for s in statements)
+    assert any(re.search(r"ON api\.as_objects \(actor_url\)\s+WHERE status->'media_attachments' <> '\[\]'::jsonb", s)
+               for s in statements)
 
 
 @pytest.mark.asyncio

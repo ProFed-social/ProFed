@@ -486,6 +486,10 @@ class _storage(BaseStorage):
                               as_objects_reply_idx
                               ON api.as_objects ((status->>'in_reply_to_id'))""")
         await self.execute("""CREATE INDEX IF NOT EXISTS
+                              as_objects_with_files_idx
+                              ON api.as_objects (actor_url)
+                              WHERE status->'media_attachments' <> '[]'::jsonb""")
+        await self.execute("""CREATE INDEX IF NOT EXISTS
                               reactions_object_actor_idx
                               ON api.reactions (object_url, actor_url)""")
         await self.execute("""CREATE INDEX IF NOT EXISTS

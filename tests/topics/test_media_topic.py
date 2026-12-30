@@ -1,7 +1,9 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.topics.media_topic import (validate_media_event, validate_media_snapshot_item)
+import pytest
+
+from profed.topics.media_topic import validate_media_event, validate_media_snapshot_item
 
 
 UPLOADED = {"url": "https://example.com/media/ab/abc123",
@@ -43,8 +45,18 @@ def test_uploaded_non_integer_size_returns_none():
     assert validate_media_event("uploaded", bad) is None
 
 
-def test_deleted_with_non_empty_payload_returns_none():
-    assert validate_media_event("deleted", {"file_id": "x"}) is None
+@pytest.mark.parametrize("payload", [{"file_id": "x"}, {"person": "alice", "file_id": "x"}])
+def test_deleted_with_other_fields_returns_none(payload):
+    assert validate_media_event("deleted", payload) is None
+
+
+def test_deleted_may_name_who_did_it_for_an_organization():
+    assert validate_media_event("deleted", {"person": "alice"}) == {"person": "alice"}
+
+
+@pytest.mark.parametrize("person", ["", None, 7, ["alice"]])
+def test_deleted_with_something_that_is_no_name_returns_none(person):
+    assert validate_media_event("deleted", {"person": person}) is None
 
 
 def test_variants_added_missing_field_in_variant_returns_none():

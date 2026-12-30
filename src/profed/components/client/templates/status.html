@@ -46,6 +46,13 @@
                   hx-target="closest .entry"
                   hx-swap="delete"
                   hx-confirm="Delete this post?">Delete</button></li>
+      {% if s.media_attachments %}
+      <li><button type="button" class="action-menu-item destructive"
+                  hx-delete="/statuses/{{ s.id }}?files=true"
+                  hx-target="closest .entry"
+                  hx-swap="delete"
+                  hx-confirm="Delete this post and its files? Files that something else shows stay.">Delete with files</button></li>
+      {% endif %}
       {% endif %}
     </ul>
   </span>

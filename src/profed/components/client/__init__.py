@@ -6,8 +6,9 @@ import asyncio
 from profed.core.key_value_store import init_key_value_store
 from profed.core.readiness import Ready
 
-from . import api_client, auth, bookmarks, compose, conversations, errors, home, identities, organization_editor
-from . import organization_management, organizations, profile, profile_editor, settings, sign_in_as, statuses
+from . import api_client, auth, bookmarks, compose, conversations, errors, files, home, identities
+from . import organization_editor, organization_management, organizations, profile, profile_editor, settings
+from . import sign_in_as, statuses
 
 
 _mounted = asyncio.Event()
@@ -36,6 +37,6 @@ async def mount_endpoints(app, config):
     app.include_router(organization_editor.router)
     app.include_router(organization_management.router)
     app.include_router(settings.router)
-    app.include_router(bookmarks.router)
+    app.include_router(files.router)
     _mounted.set()
 

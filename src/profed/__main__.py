@@ -30,6 +30,7 @@ def standard_components() -> list[str]:
             "organization_activities",
             "polish_activities",
             "preview_activities",
+            "media_files",
             "person_account",
             "organization_account",
             "local_accounts",

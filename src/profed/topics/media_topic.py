@@ -23,11 +23,14 @@ def _validate_uploaded(payload: dict) -> Optional[Dict]:
 
 
 def _validate_deleted(payload: dict) -> Optional[Dict]:
-    if payload != {}:
-        logger.warning(_ignore(f"deleted payload must be empty: {payload!r}"))
+    def by_somebody() -> bool:
+        return payload.keys() == {"person"} and isinstance(payload["person"], str) and payload["person"] != ""
+
+    if payload != {} and not by_somebody():
+        logger.warning(_ignore(f"deleted may only name a person: {payload!r}"))
         return None
 
-    return {}
+    return payload
 
 
 def _validate_variants_added(payload: dict) -> Optional[Dict]:

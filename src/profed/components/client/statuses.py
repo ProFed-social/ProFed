@@ -139,15 +139,15 @@ async def arrival(request: Request,
 
 @router.delete("/statuses/{status_id}", response_class=HTMLResponse)
 @requires_login
-async def delete_status(request: Request, session, status_id: str):
-    def deleted(response) -> HTMLResponse:
-        return HTMLResponse("")
+async def delete_status(request: Request, session, status_id: str, *, files: bool = False):
+    checked(await api_client().request("DELETE",
+                                       f"/api/v1/statuses/{status_id}",
+                                       token=session["token"],
+                                       params={"delete_media": str(files).lower()}),
+            "deleting a status",
+            "deleting failed")
 
-    return deleted(checked(await api_client().request("DELETE",
-                                                      f"/api/v1/statuses/{status_id}",
-                                                      token=session["token"]),
-                           "deleting a status",
-                           "deleting failed"))
+    return HTMLResponse("")
 
 
 async def status_action(status_id: str, action: str, token: str, template: str) -> HTMLResponse:

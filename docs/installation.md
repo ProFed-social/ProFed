@@ -242,6 +242,26 @@ then. When neither tool can make sure that no position is left, the upload is re
 
 PDF files are stored as they come.
 
+## Deleting files
+
+A post that is deleted leaves its files behind, because other posts may show them as well. In the web
+client the page *Media* lists all files that somebody has uploaded and says which posts, messages and
+profile pictures use them. What nothing uses can be deleted there, one by one or all at once. The menu
+of a post also offers *Delete with files*. It deletes the post together with the files that nothing
+else shows.
+
+A file counts as unused when it is older than a day, because apps upload a file before they send the
+post it belongs to. The setting `media_unused_after_hours` in the section `[api]` changes that.
+
+Apps can use `DELETE /api/v1/media/:id` and the parameter `delete_media` of `DELETE
+/api/v1/statuses/:id`, like on Mastodon. The list is at `GET /api/profed/media`, with `unused=true`
+only what is unused, `GET /api/profed/media/totals` counts the files, and `DELETE
+/api/profed/media/unused` deletes everything unused.
+
+The component `media_files` removes the files from the disk, together with their smaller versions. If
+your configuration lists the components in `run`, add it there. Without it the files stay on the disk
+until it runs.
+
 ## Acting for an organization
 
 The owner and the members of an organization act for it: they post, follow, like and share as

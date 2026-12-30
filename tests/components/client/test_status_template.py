@@ -183,6 +183,25 @@ def test_the_menu_offers_deleting_an_own_status():
     assert ">Delete</button>" in rendered
 
 
+def picture() -> dict:
+    return {"id": "m", "type": "image", "url": "https://example.com/m", "preview_url": "https://example.com/m"}
+
+
+def test_the_menu_offers_deleting_a_status_with_its_files():
+    rendered = _render({**STATUS, "media_attachments": [picture()]}, current_acct="alice")
+
+    assert 'hx-delete="/statuses/1"' in rendered
+    assert 'hx-delete="/statuses/1?files=true"' in rendered
+
+
+def test_a_status_without_files_is_only_deleted():
+    assert "files=true" not in _render(STATUS, current_acct="alice")
+
+
+def test_the_menu_omits_deleting_a_foreign_status_with_its_files():
+    assert "hx-delete" not in _render({**STATUS, "media_attachments": [picture()]}, current_acct="bob@remote.example")
+
+
 def test_the_menu_omits_deleting_a_foreign_status():
     rendered = _render(STATUS, current_acct="bob@remote.example")
 

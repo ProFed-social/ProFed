@@ -45,6 +45,7 @@ from profed.components.api.c2s.shared.media import storage as media_attachment_s
 from profed.components.api.c2s.shared.organizations import storage as organizations_storage
 from profed.components.api.config import cfg
 from profed.components.api.http import not_found_if_none
+from profed.components.api.c2s.shared.media.files import owner_of, publish_deleted
 from profed.components.api.c2s.shared.media.upload import as_type
 from profed.models import MediaKind
 from profed.sanitize import sanitize_html
@@ -253,22 +254,26 @@ async def get_status(status_id: str, claims: Annotated[dict | None, Depends(curr
 
 
 @router.delete("/statuses/{status_id}")
-async def delete_status(status_id: str, claims: Annotated[dict, Depends(current_user)]):
+async def delete_status(status_id: str, claims: Annotated[dict, Depends(current_user)], *, delete_media: bool = False):
     async def own_url(actor_url: str) -> Optional[str]:
         return (await (await as_objects.storage()).url_for_author(status_id, actor_url)
                 if status_id.isdigit() else
                 None)
 
-    async def deleted(activity: DeleteActivity) -> dict:
-        await publish_activity(claims, activity)
+    async def its_files(url: str) -> list[str]:
+        return (await (await media_attachment_storage.storage()).only_in(await owner_of(claims), url)
+                if delete_media else
+                [])
+
+    async def deleted(actor_url: str, url: str) -> dict:
+        files = await its_files(url)
+        await publish_activity(claims,
+                               DeleteActivity(id=f"{actor_url}#delete/{status_id}", actor=actor_url, object=url))
+        await publish_deleted(files, claims)
+
         return {}
 
-    async def by(actor_url: str) -> dict:
-        return await deleted(DeleteActivity(id=f"{actor_url}#delete/{status_id}",
-                                            actor=actor_url,
-                                            object=not_found_if_none(await own_url(actor_url), "status_not_found")))
-
-    return await by(acting_url(claims))
+    return await deleted(acting_url(claims), not_found_if_none(await own_url(acting_url(claims)), "status_not_found"))
 
 
 @router.get("/statuses/{status_id}/context")

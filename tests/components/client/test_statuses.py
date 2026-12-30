@@ -69,6 +69,17 @@ async def test_delete_status_calls_the_api_with_the_session_token(monkeypatch):
     assert client.request.call_args.kwargs["token"] == "tok"
 
 
+@pytest.mark.parametrize("query, asked", [("", "false"), ("?files=true", "true")])
+async def test_delete_status_says_whether_the_files_go_as_well(monkeypatch, query, asked):
+    _login(monkeypatch)
+    client = Mock(request=AsyncMock(return_value=_resp(200)))
+    monkeypatch.setattr(statuses, "api_client", lambda: client)
+
+    await _delete(_app(), f"/statuses/424242{query}")
+
+    assert client.request.call_args.kwargs["params"] == {"delete_media": asked}
+
+
 async def test_delete_status_returns_an_empty_fragment(monkeypatch):
     _login(monkeypatch)
     monkeypatch.setattr(statuses, "api_client", lambda: Mock(request=AsyncMock(return_value=_resp(200))))

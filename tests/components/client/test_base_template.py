@@ -106,6 +106,7 @@ def test_acting_for_an_organization_edits_the_organization():
                                                        "/organizations",
                                                        "/conversations",
                                                        "/bookmarks",
+                                                       "/files",
                                                        "/settings",
                                                        "/logout"]
 

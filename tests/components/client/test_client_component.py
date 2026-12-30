@@ -42,7 +42,9 @@ async def test_mount_endpoints_binds_the_api_client_and_mounts_the_profile_route
     assert _serves(app, "/@alice")
     assert _serves(app, "/login")
     assert _serves(app, "/")
+    assert _serves(app, "/files")
     api_client._reset_api_client()
+
 
 def test_component_resolves_the_entry_without_db_schema():
     component = Component("client")

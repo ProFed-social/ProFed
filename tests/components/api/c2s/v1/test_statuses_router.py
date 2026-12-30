@@ -330,6 +330,34 @@ def test_delete_status_returns_404_for_a_non_numeric_id(client, fake_bus):
     assert fake_bus.topic("raw_activities").published == []
 
 
+def _deleting_with_files(client, query, files):
+    store = Mock(only_in=AsyncMock(return_value=files))
+
+    with _store_resolving_author(NOTE_URL), \
+         patch.object(statuses_module.media_attachment_storage, "storage", AsyncMock(return_value=store)), \
+         patch.object(statuses_module, "owner_of", AsyncMock(return_value="alice")):
+        return client.delete(f"/statuses/424242{query}"), store
+
+
+def test_a_post_takes_its_files_along_on_request(client, fake_bus):
+    response, store = _deleting_with_files(client, "?delete_media=true", ["a", "b"])
+
+    assert (response.status_code, response.json()) == (200, {})
+    store.only_in.assert_awaited_once_with("alice", NOTE_URL)
+    assert [message["event_type"] for message in fake_bus.topic("raw_activities").published] == ["Delete"]
+    assert [(message["event_type"], message["object_id"]) for message in fake_bus.topic("media").published] == \
+           [("deleted", "a"), ("deleted", "b")]
+
+
+@pytest.mark.parametrize("query", ["", "?delete_media=false"])
+def test_a_post_leaves_its_files_behind_otherwise(client, fake_bus, query):
+    _, store = _deleting_with_files(client, query, ["a", "b"])
+
+    store.only_in.assert_not_awaited()
+    assert fake_bus.topic("media").published == []
+    assert [message["event_type"] for message in fake_bus.topic("raw_activities").published] == ["Delete"]
+
+
 def test_status_context_returns_empty_context(client, fake_bus):
     response = client.get("/statuses/some-id/context")
 

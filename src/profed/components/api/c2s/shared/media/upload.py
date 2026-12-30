@@ -53,6 +53,10 @@ def as_type(content_type: str) -> str:
     return (MediaKind.of(content_type) or MediaKind.document).as_type
 
 
+def mastodon_type(content_type: str) -> str:
+    return "gifv" if content_type == "image/gif" else (MediaKind.of(content_type) or MediaKind.document).mastodon_type
+
+
 def refused(status_code: int, detail: str) -> NoReturn:
     raise HTTPException(status_code=status_code, detail=detail)
 
@@ -103,9 +107,6 @@ async def process_upload(username: str,
 
         return from_measures(metadata.model_dump())
 
-    def mastodon_type(kind: MediaKind, stored_type: str) -> str:
-        return "gifv" if stored_type == "image/gif" else kind.mastodon_type
-
     async def visible(file_id: str) -> None:
         async def readable() -> None:
             while not await (await storage()).owned_by([file_id], acct_from_username(username)):
@@ -117,7 +118,6 @@ async def process_upload(username: str,
             refused(503, "attachment_not_ready")
 
     async def announced(stored: StoredFile,
-                        kind: MediaKind,
                         metadata: Optional[MediaMeta],
                         preview_url: Optional[str]) -> MediaAttachment:
         async with message_bus().topic("media").publish() as publish:
@@ -135,7 +135,7 @@ async def process_upload(username: str,
         await visible(stored.file_id)
 
         return MediaAttachment(id=stored.file_id,
-                               type=mastodon_type(kind, stored.content_type),
+                               type=mastodon_type(stored.content_type),
                                url=stored.url,
                                preview_url=preview_url,
                                mime_type=stored.content_type,
@@ -153,7 +153,6 @@ async def process_upload(username: str,
         async def kept(chosen: Picture) -> MediaAttachment:
             stored = await media_storage().store(chosen.data, chosen.content_type)
             return await announced(stored,
-                                   MediaKind.image,
                                    ImageMeta(width=chosen.width, height=chosen.height),
                                    media_storage().url_for(stored.file_id))
 
@@ -161,7 +160,7 @@ async def process_upload(username: str,
 
     async def unchanged(data: bytes, kind: MediaKind) -> MediaAttachment:
         stored = await media_storage().store(data, content_type())
-        return await announced(stored, kind, *(await probed(stored.file_id, data, kind)))
+        return await announced(stored, *(await probed(stored.file_id, data, kind)))
 
     async def recording(data: bytes, kind: MediaKind) -> MediaAttachment:
         return await unchanged(await cleaned(shareable, data, content_type()), kind)

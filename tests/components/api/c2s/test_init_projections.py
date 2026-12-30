@@ -3,6 +3,8 @@
 
 from unittest.mock import AsyncMock, Mock
 
+import pytest
+
 from profed.components.api import c2s
 from profed.components.api.c2s.profed.organizations import start
 
@@ -68,7 +70,8 @@ async def test_the_reaction_history_alone_still_gets_its_projections(monkeypatch
                         "v1_media",
                         "v2_media",
                         "oauth",
-                        "profed_timeline"])
+                        "profed_timeline",
+                        "profed_media"])
 
     assert "c2s_known_accounts" in awaited
     assert "c2s_statuses" in awaited
@@ -151,6 +154,7 @@ def everything_but(*kept) -> list:
                          "profed_reactions",
                          "profed_timeline",
                          "profed_organizations",
+                         "profed_media",
                          "oauth"]
             if name not in kept]
 
@@ -224,4 +228,19 @@ async def test_the_media_hand_out_their_task_as_well(monkeypatch):
     task = await c2s._media_projection_initializer(projection, AsyncMock(return_value="done"))({})
 
     assert (task.get_name(), await task) == ("c2s_media", "done")
+
+
+@pytest.mark.parametrize("router", ["v1_media", "profed_media"])
+async def test_who_deletes_files_knows_what_shows_them(monkeypatch, router):
+    awaited = recorded_initializers(monkeypatch)
+    await c2s.init({}, everything_but(router))
+
+    assert {"c2s_media", "c2s_statuses", "c2s_actor"} <= set(awaited)
+
+
+async def test_a_post_can_be_deleted_with_its_files_without_the_upload(monkeypatch):
+    awaited = recorded_initializers(monkeypatch)
+    await c2s.init({}, everything_but("v1_statuses"))
+
+    assert "c2s_media" in awaited
 

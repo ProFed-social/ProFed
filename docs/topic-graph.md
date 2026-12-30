@@ -515,6 +515,32 @@ flowchart LR
   class net outside
 ```
 
+## Files
+
+Pictures, videos and other files lie in the media storage, not in a topic. The topic `media` says which files there
+are. When a file is deleted, `media_files` removes it from the storage, together with its smaller versions.
+
+```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
+flowchart LR
+  classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
+  classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
+  api_c2s["api (clients)"]
+  profile_importer["profile_importer"]
+  preview_activities["preview_activities"]
+  media_files["media_files"]
+  t_media@{ shape: h-cyl, label: "media" }
+  api_c2s <--> t_media
+  profile_importer <--> t_media
+  preview_activities <--> t_media
+  t_media --> media_files
+  class api_c2s,profile_importer,preview_activities,media_files component
+  class t_media topic
+```
+
 ## The API for Clients
 
 What the API for clients reads and writes. The web client and Mastodon apps use the same interface.
@@ -641,7 +667,7 @@ These topics hold what users and other servers have done.
 | `person` | Local persons as ActivityPub actors, without the private key | created, updated, deleted | `user_person` | `actor_extractor`, `api` (servers), `me_links`, `person_account`, `person_activities`, `polish_activities`, `remote_outboxes` |
 | `organization_actors` | Local organizations as ActivityPub actors | created, updated, deleted | `organization_actor` | `api` (servers), `me_links`, `organization_account`, `organization_activities`, `polish_activities`, `remote_outboxes` |
 | `instance` | Key of the instance | set | `instance_actor` | `account_resolver`, `activity_resolver`, `api` (clients), `api` (servers), `delivery_distributor`, `instance_actor`, `me_links`, `polish_activities`, `remote_outboxes` |
-| `media` | Metadata and variants of media files | uploaded, variants_added, deleted | `api` (clients), `preview_activities`, `profile_importer` | `api` (clients), `preview_activities`, `profile_importer` |
+| `media` | Metadata and variants of media files | uploaded, variants_added, deleted | `api` (clients), `preview_activities`, `profile_importer` | `api` (clients), `media_files`, `preview_activities`, `profile_importer` |
 | `raw_activities` | Outgoing activities as they were created | ActivityPub activities | `api` (clients), `follow_handler`, `move_handler`, `organization_activities`, `person_activities` | `actor_extractor`, `polish_activities` |
 | `activities` | Outgoing activities with resolved mentions and links | ActivityPub activities | `polish_activities` | `api` (clients), `link_previews`, `organization_account`, `own_statuses`, `person_account`, `preview_activities` |
 | `deliverable_activities` | Outgoing activities, media previews are ready | ActivityPub activities | `preview_activities` | `api` (servers), `delivery_splitter` |

@@ -65,6 +65,7 @@ flowchart TB
   subgraph domain["Domain"]
     instance_actor["instance_actor"]
     known_servers["known_servers"]
+    media_files["media_files"]
     profile_importer["profile_importer"]
     t_instance@{ shape: h-cyl, label: "instance" }
     t_known_server_resolution@{ shape: h-cyl, label: "known_server_resolution" }
@@ -206,6 +207,7 @@ flowchart TB
   me_links <--> t_me_links
   api_c2s <--> t_media
   preview_activities <--> t_media
+  t_media --> media_files
   profile_importer <--> t_media
   api_c2s <--> t_organizations
   t_organizations --> delivery_distributor
@@ -241,7 +243,7 @@ flowchart TB
   apps -. "HTTP API" .-> api_c2s
   net -. "ActivityPub, WebFinger, NodeInfo" .-> api_s2s
   api_c2s -. login .-> oidc
-  class accept_handler,account_resolver,activity_resolver,actor_extractor,api_c2s,api_s2s,delivery_distributor,delivery_splitter,follow_handler,incoming_timeline,instance_actor,known_servers,link_previews,local_accounts,local_delivery,me_links,move_handler,normalize_reactions,organization_account,organization_activities,organization_actor,own_statuses,own_timeline,person_account,person_activities,polish_activities,preview_activities,profile_importer,reaction_collections,remote_accounts,remote_outboxes,user_person,client component
+  class accept_handler,account_resolver,activity_resolver,actor_extractor,api_c2s,api_s2s,delivery_distributor,delivery_splitter,follow_handler,incoming_timeline,instance_actor,known_servers,link_previews,local_accounts,local_delivery,me_links,media_files,move_handler,normalize_reactions,organization_account,organization_activities,organization_actor,own_statuses,own_timeline,person_account,person_activities,polish_activities,preview_activities,profile_importer,reaction_collections,remote_accounts,remote_outboxes,user_person,client component
   class t_accounts,t_activities,t_bookmarks,t_deliverable_activities,t_followers,t_incoming_activities,t_instance,t_known_accounts,t_known_servers,t_link_previews,t_local_delivery,t_me_links,t_media,t_oauth_apps,t_oauth_codes,t_oauth_tokens,t_oidc_provider,t_organization_actors,t_organizations,t_person,t_preferences,t_raw_activities,t_remote_actors,t_resolved_activities,t_statuses,t_timeline,t_users topic
   class t_account_resolution,t_deliveries,t_known_server_resolution,t_link_preview_resolution,t_me_link_resolution,t_reactions_resolution,t_remote_outbox_resolution,t_resolution,t_unknown_actors state
   class net,browser,apps,oidc outside
