@@ -29,6 +29,13 @@ def _addressed(payload: dict) -> bool:
             actor_url_from_username(payload["username"]) in payload.get("recipients", []))
 
 
+def _audience(data: dict) -> dict:
+    return {"visibility": data.get("visibility", "public"),
+            "recipients": [recipient
+                           for recipient in data.get("recipients", [])
+                           if is_local_actor_url(recipient)]}
+
+
 def _dated(data: dict) -> dict:
     return ({**data["status"], "created_at": data["emitted_at"]}
             if _edge(data.get("reference"))[0] == "announce" and data.get("emitted_at") else
@@ -42,10 +49,7 @@ async def _apply_item(data: dict) -> None:
                                               data.get("actor_url", ""),
                                               _dated(data),
                                               *_edge(data.get("reference")),
-                                              visibility=data.get("visibility", "public"),
-                                              recipients=[recipient
-                                                          for recipient in data.get("recipients", [])
-                                                          if is_local_actor_url(recipient)],
+                                              **_audience(data),
                                               emitted_at=data.get("emitted_at"))
     await (await as_objects.storage()).replace_links(url, data.get("links", []))
     await (await user_timeline.storage()).add(data["username"], url, _addressed(data))
@@ -62,7 +66,8 @@ async def _on_update(object_id: str, payload: dict) -> None:
                                               url,
                                               payload.get("actor_url", ""),
                                               status,
-                                              *_edge(payload.get("reference")))
+                                              *_edge(payload.get("reference")),
+                                              **_audience(payload))
     await (await as_objects.storage()).update_content(url, status, status.get("edited_at"))
     await (await as_objects.storage()).replace_links(url, payload.get("links", []))
 

@@ -62,3 +62,20 @@ async def test_skips_a_non_direct_message(fake_conversations):
 
     assert fake_conversations.records == []
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verb", ["Create", "Update"])
+async def test_a_message_we_only_know_from_its_edit_belongs_to_the_conversation_too(fake_bus, fake_conversations, verb):
+    fake_bus.topic("timeline").messages = [(1,
+                                            verb,
+                                            "https://remote/activities/1",
+                                            datetime.fromisoformat("2026-01-02T00:00:00Z"),
+                                            {"username": "bob",
+                                             "status_id": "https://remote/notes/1",
+                                             "actor_url": "https://s/alice",
+                                             "status": DIRECT})]
+
+    await projection.rebuild()
+
+    assert [record[0] for record in fake_conversations.records] == ["https://remote/notes/1"]
+

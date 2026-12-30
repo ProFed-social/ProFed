@@ -277,6 +277,15 @@ async def test_the_instance_actor_is_not_recorded_either(fake_objects, fake_memb
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("visibility, recipients", [("direct", [LOCAL_ACTOR]), ("followers", []), ("public", [])])
+async def test_an_edit_of_a_post_that_never_arrived_shows_it_to_nobody_else(fake_objects, visibility, recipients):
+    await projection._on_update("https://remote/activities/2",
+                                {**_payload(), "visibility": visibility, "recipients": [ACTOR_URL, *recipients]})
+
+    assert (fake_objects.audience[0]["visibility"], fake_objects.audience[0]["recipients"]) == (visibility, recipients)
+
+
+@pytest.mark.asyncio
 async def test_a_payload_without_an_audience_is_taken_as_public(fake_objects, fake_memberships):
     await projection._on_store("https://remote/activities/1", _payload())
 
