@@ -132,11 +132,11 @@ async def test_no_ids_means_no_query(fake_pool):
     conn.fetch.assert_not_awaited()
 
 
-async def asked(pool, method: str, *arguments, rows=(), row=None) -> tuple:
+async def asked(pool, method: str, *arguments, rows=(), row=None, **choice) -> tuple:
     async with pool.acquire() as conn:
         conn.fetch.return_value = list(rows)
         conn.fetchrow.return_value = row
-        result = await getattr(await module.storage(), method)(owner(), *arguments)
+        result = await getattr(await module.storage(), method)(owner(), *arguments, **choice)
         called = conn.fetch if conn.fetch.await_count else conn.fetchrow
 
     return result, called.await_args.args[0], list(called.await_args.args[1:])
@@ -219,4 +219,37 @@ async def test_a_description_replaces_the_one_before(fake_pool, description):
     sql, *given = conn.execute.await_args.args
     assert given == ["abc", description]
     assert "UPDATE api.media SET description = $2 WHERE file_id = $1" in unspaced(sql)
+
+
+@pytest.mark.asyncio
+async def test_all_pictures_come_without_a_choice(fake_pool):
+    _, sql, given = await asked(fake_pool, "pictures")
+
+    assert "content_type LIKE 'image/%'" in sql
+    assert "ORDER BY uploaded_at ASC, file_id ASC LIMIT $7 OFFSET $8" in unspaced(sql)
+    assert given[4:] == [None, None, None, 0]
+
+
+@pytest.mark.asyncio
+async def test_pictures_can_be_chosen_by_their_use(fake_pool):
+    _, sql, given = await asked(fake_pool,
+                                "pictures",
+                                in_profile=False,
+                                unused=True,
+                                newest_first=True,
+                                limit=10,
+                                offset=20)
+
+    assert ("($5::boolean IS NULL OR in_profile = $5) AND ($6::boolean IS NULL OR unused = $6)" in unspaced(sql) and
+            "ORDER BY uploaded_at DESC, file_id DESC" in unspaced(sql))
+    assert given[4:] == [False, True, 10, 20]
+
+
+@pytest.mark.asyncio
+async def test_pictures_are_counted_by_their_use(fake_pool):
+    _, sql, given = await asked(fake_pool, "picture_groups")
+
+    assert "COUNT(*) AS files, MIN(uploaded_at) AS since FROM file WHERE content_type LIKE 'image/%'" in unspaced(sql)
+    assert "GROUP BY in_profile, unused" in unspaced(sql)
+    assert given[4:] == []
 

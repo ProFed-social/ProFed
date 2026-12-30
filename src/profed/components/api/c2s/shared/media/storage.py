@@ -202,6 +202,52 @@ class _Storage(BaseStorage):
     async def unused_files(self, owner: Owner, after: Optional[Place], limit: int) -> list[dict]:
         return await self.fetch_all(page_of("unused"), *owner, *(after or (None, None)), limit)
 
+    async def pictures(self,
+                       owner: Owner,
+                       *,
+                       in_profile: Optional[bool] = None,
+                       unused: Optional[bool] = None,
+                       newest_first: bool = False,
+                       limit: Optional[int] = None,
+                       offset: int = 0) -> list[dict]:
+        direction = "DESC" if newest_first else "ASC"
+
+        return await self.fetch_all(with_files(f"""
+            SELECT
+                *
+            FROM
+                file
+            WHERE
+                content_type LIKE 'image/%' AND
+                ($5::boolean IS NULL OR in_profile = $5) AND
+                ($6::boolean IS NULL OR unused = $6)
+            ORDER BY
+                uploaded_at {direction},
+                file_id {direction}
+            LIMIT $7
+            OFFSET $8"""),
+                                    *owner,
+                                    in_profile,
+                                    unused,
+                                    limit,
+                                    offset)
+
+    async def picture_groups(self, owner: Owner) -> list[dict]:
+        return await self.fetch_all(with_files("""
+            SELECT
+                in_profile,
+                unused,
+                COUNT(*) AS files,
+                MIN(uploaded_at) AS since
+            FROM
+                file
+            WHERE
+                content_type LIKE 'image/%'
+            GROUP BY
+                in_profile,
+                unused"""),
+                                    *owner)
+
     async def file(self, owner: Owner, file_id: str) -> Optional[dict]:
         return await self.fetch_one(with_files("SELECT * FROM file WHERE file_id = $5"), *owner, file_id)
 

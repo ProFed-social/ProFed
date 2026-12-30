@@ -30,10 +30,7 @@ def make_jpeg(width: int = 100, height: int = 80) -> bytes:
 class FakeStorage:
     async def store(self, data, content_type):
         file_id = str(uuid4()).replace("-", "")
-        return StoredFile(file_id=file_id,
-                          url=self.url_for(file_id),
-                          content_type=content_type,
-                          size=len(data))
+        return StoredFile(file_id=file_id, url=self.url_for(file_id), content_type=content_type, size=len(data))
 
     async def add_variant(self, file_id, variant, data, content_type):
         return StoredFile(file_id=file_id,
@@ -131,8 +128,7 @@ def test_upload_with_description(client):
 
 
 def test_thumbnail_is_smaller_than_original(client):
-    response = client.post("/media",
-                           files={"file": ("large.jpg", make_jpeg(800, 600), "image/jpeg")})
+    response = client.post("/media", files={"file": ("large.jpg", make_jpeg(800, 600), "image/jpeg")})
 
     meta = response.json()["meta"]
     assert meta["small"]["width"] <= 400
@@ -153,6 +149,12 @@ def test_upload_description_drops_dangerous_url(client):
                            data={"description": "javascript:alert(1)"})
 
     assert response.json()["description"] == ""
+
+
+def test_a_picture_may_come_without_its_exact_type(client):
+    response = client.post("/media", files={"file": ("image.jpeg", make_jpeg(), "image/*")})
+
+    assert (response.status_code, response.json()["mime_type"]) == (200, "image/jpeg")
 
 
 def test_the_upload_waits_until_the_attachment_can_be_read_back(client, projection):

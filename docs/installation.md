@@ -266,6 +266,24 @@ The component `media_files` removes the files from the disk, together with their
 your configuration lists the components in `run`, add it there. Without it the files stay on the disk
 until it runs.
 
+## Pictures in apps for Friendica
+
+Apps that know the photo albums of Friendica find them here as well. Below `/api/friendica/` they can
+list, upload, describe and delete pictures, as
+[Friendica describes it](https://docs.friendi.ca/develop/spec/api/friendica). ProFed does not store
+albums. It has three of them, and where a picture is used decides which one it is in:
+
+| Album | Pictures |
+| --- | --- |
+| `Profile Photos` | The picture and the banner of the profile. |
+| `Unused` | What *Delete all unused* would delete. Deleting this album deletes these pictures. |
+| `Wall Photos` | All others, also those that were just uploaded. |
+
+The other two albums cannot be deleted, none can be renamed, and a picture cannot be moved. A picture
+that a post or the profile shows cannot be deleted here, which is different from Friendica. Besides
+what Friendica says about a picture, the field `profed` names the posts that show it. Videos,
+recordings and documents are not in the albums; they are in the list at `GET /api/profed/media`.
+
 ## Acting for an organization
 
 The owner and the members of an organization act for it: they post, follow, like and share as

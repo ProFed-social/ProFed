@@ -4,6 +4,8 @@
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from profed.components.api import c2s
 from profed.components.api.c2s.profed.organizations import start
@@ -155,6 +157,7 @@ def everything_but(*kept) -> list:
                          "profed_timeline",
                          "profed_organizations",
                          "profed_media",
+                         "friendica_photos",
                          "oauth"]
             if name not in kept]
 
@@ -230,7 +233,7 @@ async def test_the_media_hand_out_their_task_as_well(monkeypatch):
     assert (task.get_name(), await task) == ("c2s_media", "done")
 
 
-@pytest.mark.parametrize("router", ["v1_media", "profed_media"])
+@pytest.mark.parametrize("router", ["v1_media", "friendica_photos", "profed_media"])
 async def test_who_deletes_files_knows_what_shows_them(monkeypatch, router):
     awaited = recorded_initializers(monkeypatch)
     await c2s.init({}, everything_but(router))
@@ -243,4 +246,21 @@ async def test_a_post_can_be_deleted_with_its_files_without_the_upload(monkeypat
     await c2s.init({}, everything_but("v1_statuses"))
 
     assert "c2s_media" in awaited
+
+
+@pytest.mark.parametrize("deactivate, status_code", [([], 401), (["friendica_photos"], 404), (["profed_media"], 401)])
+def test_the_friendica_routers_can_be_left_out(deactivate, status_code):
+    app = FastAPI()
+    c2s.mount_routers(app, deactivate)
+
+    assert TestClient(app).get("/api/friendica/photoalbums").status_code == status_code
+
+
+async def test_what_is_left_out_is_not_prepared_either(monkeypatch):
+    recorded_initializers(monkeypatch)
+    prepared = AsyncMock()
+    monkeypatch.setattr(c2s.friendica, "init", prepared)
+    await c2s.init({"a": 1}, ["friendica_photos", "profed_media"])
+
+    prepared.assert_awaited_once_with({"a": 1}, ["photos"])
 

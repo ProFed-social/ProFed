@@ -4,7 +4,8 @@
 import asyncio
 from typing import Callable, NoReturn, Optional
 
-from fastapi import HTTPException, UploadFile
+from fastapi import HTTPException
+from starlette.datastructures import UploadFile
 
 from profed.components.api.config import cfg
 from profed.core.media_storage import StoredFile, media_storage
@@ -68,7 +69,7 @@ async def process_upload(username: str,
         return file.content_type or ""
 
     def accepted() -> MediaKind:
-        return ((MediaKind.of(content_type()) if content_type() in supported_types() else None) or
+        return ((MediaKind.of(content_type()) if content_type() in {*supported_types(), "image/*"} else None) or
                 refused(422, "unsupported_media_type"))
 
     def within_limit(data: bytes, kind: MediaKind) -> bytes:

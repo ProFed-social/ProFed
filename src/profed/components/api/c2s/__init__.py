@@ -21,7 +21,7 @@ from profed.components.api.c2s.shared.statuses import sweeper as statuses_sweepe
 from profed.components.api.c2s.shared.bookmarks import projection as bookmarks_projection
 from profed.components.api.c2s.shared.conversations import projection as conversations_projection
 from . import oauth
-from . import v1, v2, profed
+from . import friendica, v1, v2, profed
 from .router import mount_routers
 
 __all__ = ["init", "mount_routers"]
@@ -64,7 +64,12 @@ async def init(config: dict, deactivate: List[str]) -> List[asyncio.Task]:
                               _projection_initializer(known_accounts_projection,
                                                       known_accounts_projection.handle_events,
                                                       "c2s_known_accounts")),
-                             (["v1_accounts", "profed_organizations", "oauth", "v1_media", "profed_media"],
+                             (["v1_accounts",
+                               "profed_organizations",
+                               "oauth",
+                               "v1_media",
+                               "friendica_photos",
+                               "profed_media"],
                               _projection_initializer(actors_projection,
                                                       actors_projection.handle_account_events,
                                                       "c2s_actor")),
@@ -91,6 +96,7 @@ async def init(config: dict, deactivate: List[str]) -> List[asyncio.Task]:
                                "v1_accounts",
                                "v1_media",
                                "profed_timeline",
+                               "friendica_photos",
                                "profed_media"],
                               _projection_initializer(statuses_projection,
                                                       statuses_projection.handle_events,
@@ -137,7 +143,7 @@ async def init(config: dict, deactivate: List[str]) -> List[asyncio.Task]:
                                "v1_accounts",
                                "profed_timeline"],
                               _background_task_initializer(statuses_sweeper, "sweeping")),
-                             (["v1_media", "v2_media", "v1_statuses", "profed_media"],
+                             (["v1_media", "v2_media", "v1_statuses", "friendica_photos", "profed_media"],
                               _media_projection_initializer(media_projection, media_projection.handle_events))]:
         if any(r not in deactivate for r in routers):
             running.append(await init_fn(config))
@@ -149,6 +155,7 @@ async def init(config: dict, deactivate: List[str]) -> List[asyncio.Task]:
         running.extend(await oauth.init(config))
     running.extend(await v1.init(config, v1_deactivate))
     await v2.init(config, v2_deactivate)
+    await friendica.init(config, narrow_deactivate_routers("friendica_", deactivate))
     await profed.init(config, narrow_deactivate_routers("profed_", deactivate))
     return running
 
