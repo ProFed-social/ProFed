@@ -42,6 +42,10 @@ async def variants_added(object_id: str, payload: dict, emitted_at: datetime) ->
     await (await storage.storage()).add_variants(object_id, sorted(payload))
 
 
+async def described(object_id: str, payload: dict, emitted_at: datetime) -> None:
+    await (await storage.storage()).describe(object_id, payload["description"])
+
+
 async def deleted(object_id: str, payload: dict, emitted_at: datetime) -> None:
     await (await storage.storage()).delete(object_id)
 
@@ -55,6 +59,7 @@ handle_events, rebuild, _ = build_projection(topic=media,
                                              on_snapshot_item=uploaded_snapshot,
                                              on_message_type={"uploaded": uploaded,
                                                               "variants_added": variants_added,
+                                                              "described": described,
                                                               "deleted": deleted},
                                              event_handler_signature=with_emitted_at)
 

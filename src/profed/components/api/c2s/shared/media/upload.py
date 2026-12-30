@@ -18,6 +18,7 @@ from profed.sanitize import strip_tags
 from profed.models.mastodon import MediaAttachment, MediaAttachmentMeta, MediaAttachmentMetadata
 from .probe import measured
 from .storage import storage
+from .visible import until_visible
 
 
 def supported_types() -> set[str]:
@@ -39,10 +40,6 @@ def supported_types() -> set[str]:
             "audio/x-wav",
             "application/ogg",
             "application/pdf"}
-
-
-def visibility_poll() -> float:
-    return 0.01
 
 
 def size_limit(kind: MediaKind) -> int:
@@ -107,19 +104,12 @@ async def process_upload(username: str,
 
         return from_measures(metadata.model_dump())
 
-    async def visible(file_id: str) -> None:
-        async def readable() -> None:
-            while not await (await storage()).owned_by([file_id], acct_from_username(username)):
-                await asyncio.sleep(visibility_poll())
-
-        try:
-            await asyncio.wait_for(readable(), cfg["media_visible_timeout"])
-        except TimeoutError:
-            refused(503, "attachment_not_ready")
-
     async def announced(stored: StoredFile,
                         metadata: Optional[MediaMeta],
                         preview_url: Optional[str]) -> MediaAttachment:
+        async def readable() -> bool:
+            return bool(await (await storage()).owned_by([stored.file_id], acct_from_username(username)))
+
         async with message_bus().topic("media").publish() as publish:
             await publish(event_type="uploaded",
                           object_id=stored.file_id,
@@ -132,7 +122,7 @@ async def process_upload(username: str,
                                               description=strip_tags(description),
                                               metadata=metadata).model_dump(exclude_none=True))
 
-        await visible(stored.file_id)
+        await until_visible(readable)
 
         return MediaAttachment(id=stored.file_id,
                                type=mastodon_type(stored.content_type),

@@ -169,6 +169,16 @@ class _Storage(BaseStorage):
                            file_id,
                            variants)
 
+    async def describe(self, file_id: str, description: Optional[str]) -> None:
+        await self.execute("""UPDATE
+                                  api.media
+                              SET
+                                  description = $2
+                              WHERE
+                                  file_id = $1""",
+                           file_id,
+                           description)
+
     async def owned_by(self, file_ids: list[str], uploader: str) -> list[dict]:
         return await self.fetch_all("""SELECT
                                            file_id,

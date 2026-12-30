@@ -9,11 +9,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from profed.components.api.c2s.shared.auth import current_user
 from profed.components.api.c2s.shared.media import storage
 from profed.components.api.c2s.shared.media.files import owner_of, publish_deleted
-from profed.components.api.c2s.shared.media.upload import mastodon_type
+from profed.components.api.c2s.shared.media.shown import attachment_of
 from profed.components.api.c2s.shared.pagination import cursor_in, only, paginated
 from profed.components.api.c2s.shared.statuses.position import date_of
-from profed.core.media_storage import media_storage
-from profed.models import MediaKind
 
 
 router = APIRouter()
@@ -23,31 +21,8 @@ async def init(config: dict) -> None:
     return None
 
 
-def preview_of(file: dict) -> Optional[str]:
-    kind = MediaKind.of(file["content_type"])
-    scaled = next((variant
-                   for variant in ("preview", "large", "wide", "icon", "small")
-                   if variant in file["variants"]),
-                  "small" if kind is MediaKind.video and file["width"] else None)
-
-    return (media_storage().url_for(file["file_id"], scaled)
-            if scaled is not None else
-            file["url"]
-            if kind is MediaKind.image else
-            None)
-
-
 def shown(file: dict) -> dict:
-    return {"id": file["file_id"],
-            "type": mastodon_type(file["content_type"]),
-            "url": file["url"],
-            "preview_url": preview_of(file),
-            "mime_type": file["content_type"],
-            "filename": file["filename"],
-            "description": file["description"],
-            "meta": ({"original": {"width": file["width"], "height": file["height"]}}
-                     if file["width"] or file["height"] else
-                     None),
+    return {**attachment_of(file),
             "size": file["size"],
             "created_at": date_of(file["uploaded_at"]),
             "posts": file["posts"],

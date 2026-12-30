@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import logging
-from typing import Optional, Dict
+from typing import Dict, Optional
 
 from profed.models import MediaObject
 
@@ -33,11 +33,15 @@ def _validate_deleted(payload: dict) -> Optional[Dict]:
     return payload
 
 
-def _validate_variants_added(payload: dict) -> Optional[Dict]:
-    if not isinstance(payload, dict):
-        logger.warning(_ignore(f"variants_added payload not a dict: {payload!r}"))
+def validated_description(payload: dict) -> Optional[Dict]:
+    if "description" not in payload or not isinstance(payload["description"], str | None):
+        logger.warning(_ignore(f"described needs a text or nothing: {payload!r}"))
         return None
 
+    return payload
+
+
+def _validate_variants_added(payload: dict) -> Optional[Dict]:
     for variant_name, variant_data in payload.items():
         if not isinstance(variant_name, str) or not variant_name:
             logger.warning(_ignore(f"invalid variant name: {variant_name!r}"))
@@ -60,8 +64,9 @@ def validate_media_event(event_type: str, payload: Dict) -> Optional[Dict]:
         logger.warning(_ignore(f"payload not a dict: {payload!r}"))
         return None
 
-    validators = {"uploaded":       _validate_uploaded,
-                  "deleted":        _validate_deleted,
+    validators = {"uploaded": _validate_uploaded,
+                  "described": validated_description,
+                  "deleted": _validate_deleted,
                   "variants_added": _validate_variants_added}
     if event_type not in validators:
         logger.warning(_ignore(f"unknown event type {event_type!r}"))
@@ -78,7 +83,5 @@ def validate_media_snapshot_item(item) -> Optional[Dict]:
     return item
 
 
-topic = {"name":              "media",
-         "validate":          validate_media_event,
-         "snapshot_validate": validate_media_snapshot_item}
+topic = {"name": "media", "validate": validate_media_event, "snapshot_validate": validate_media_snapshot_item}
 

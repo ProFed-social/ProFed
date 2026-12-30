@@ -31,6 +31,9 @@ class FakeStorage:
     async def add_variants(self, file_id, variants):
         self.rows[file_id]["variants"] = self.rows[file_id].get("variants", []) + variants
 
+    async def describe(self, file_id, description):
+        self.rows[file_id]["description"] = description
+
     async def delete(self, file_id):
         self.rows.pop(file_id, None)
 
@@ -113,10 +116,12 @@ async def test_the_projection_follows_every_event_about_a_file(store, fake_bus):
     fake_bus.topic("media").messages = [(1, "uploaded", "abc123", arrival(), UPLOADED),
                                         (2, "uploaded", "def456", arrival(), UPLOADED),
                                         (3, "variants_added", "abc123", arrival(), {"small": small}),
-                                        (4, "deleted", "def456", arrival(), {})]
+                                        (4, "described", "abc123", arrival(), {"description": "Ein Balken"}),
+                                        (5, "deleted", "def456", arrival(), {})]
 
     await projection.handle_events()
 
-    assert [(file_id, row["uploaded_at"], row["variants"]) for file_id, row in store.rows.items()] == \
-           [("abc123", arrival(), ["small"])]
+    assert [(file_id, row["uploaded_at"], row["variants"], row["description"])
+            for file_id, row in store.rows.items()] == \
+           [("abc123", arrival(), ["small"], "Ein Balken")]
 

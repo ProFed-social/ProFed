@@ -6,9 +6,10 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from profed.components.api.c2s.shared.auth import claimed_username, current_user, recorded_person
-from profed.components.api.c2s.shared.media import storage
-from profed.components.api.c2s.shared.media.files import owner_of, publish_deleted
+from profed.components.api.c2s.shared.media.files import described, owned_file, publish_deleted
+from profed.components.api.c2s.shared.media.shown import attachment_of
 from profed.components.api.c2s.shared.media.upload import process_upload
+from profed.components.api.c2s.shared.submitted import submitted
 from profed.components.api.http import not_found_if_none
 
 
@@ -33,6 +34,20 @@ async def upload_media(claims: Annotated[dict, Depends(current_user)],
                                 keep_private=profed_keep_private)
 
 
+@router.put("/media/{media_id}")
+async def update_media(media_id: str,
+                       claims: Annotated[dict, Depends(current_user)],
+                       fields: Annotated[dict, Depends(submitted)]):
+    async def updated(file: dict, description) -> dict:
+        if not isinstance(description, str | None):
+            raise HTTPException(status_code=422, detail="description_is_no_text")
+
+        return file if description is None else await described(file, description, claims)
+
+    return attachment_of(await updated(not_found_if_none(await owned_file(media_id, claims), "media_not_found"),
+                                       fields.get("description")))
+
+
 @router.delete("/media/{media_id}")
 async def delete_media(media_id: str, claims: Annotated[dict, Depends(current_user)]):
     async def deleted(file: dict) -> dict:
@@ -43,6 +58,5 @@ async def delete_media(media_id: str, claims: Annotated[dict, Depends(current_us
 
         return {}
 
-    return await deleted(not_found_if_none(await (await storage.storage()).file(await owner_of(claims), media_id),
-                                           "media_not_found"))
+    return await deleted(not_found_if_none(await owned_file(media_id, claims), "media_not_found"))
 

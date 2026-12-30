@@ -209,3 +209,14 @@ async def test_variants_are_added_to_those_already_known(fake_pool):
     assert given == ["abc", ["icon"]]
     assert "SET variants = variants || $2::text[] WHERE file_id = $1" in unspaced(sql)
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("description", ["A chart", None])
+async def test_a_description_replaces_the_one_before(fake_pool, description):
+    async with fake_pool.acquire() as conn:
+        await (await module.storage()).describe("abc", description)
+
+    sql, *given = conn.execute.await_args.args
+    assert given == ["abc", description]
+    assert "UPDATE api.media SET description = $2 WHERE file_id = $1" in unspaced(sql)
+

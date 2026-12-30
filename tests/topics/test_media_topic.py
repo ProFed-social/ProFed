@@ -24,6 +24,18 @@ def test_valid_deleted_event_returns_empty_payload():
     assert validate_media_event("deleted", {}) == {}
 
 
+@pytest.mark.parametrize("payload", [{"description": "A chart"},
+                                     {"description": None},
+                                     {"description": "A chart", "person": "alice"}])
+def test_a_description_is_a_text_or_nothing(payload):
+    assert validate_media_event("described", payload) == payload
+
+
+@pytest.mark.parametrize("payload", [{}, {"person": "alice"}, {"description": 7}, {"description": ["A chart"]}])
+def test_anything_else_is_no_description(payload):
+    assert validate_media_event("described", payload) is None
+
+
 def test_valid_variants_added_event_returns_payload():
     variants = {"small": {"url": "https://example.com/media/ab/abc123_small",
                           "width": 80,

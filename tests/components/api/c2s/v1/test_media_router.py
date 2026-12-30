@@ -1,8 +1,7 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from datetime import datetime, timezone
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -10,7 +9,6 @@ from fastapi.testclient import TestClient
 
 from profed.components.api.c2s.v1.media import router as media_module
 from profed.components.api.c2s.shared.auth import current_user
-from profed.components.api.c2s.shared.media.storage import Owner
 
 
 CLAIMS = {"preferred_username": "alice", "sub": "alice"}
@@ -70,23 +68,16 @@ def test_private_metadata_stays_only_on_request(fields, kept):
     assert uploaded_with(CLAIMS, **fields).kwargs["keep_private"] is kept
 
 
-def alice() -> Owner:
-    return Owner("alice@example.com", "https://example.com/actors/alice", [], datetime.now(timezone.utc))
-
-
 def deleting(client, found):
-    store = Mock(file=AsyncMock(return_value=found))
-
-    with patch.object(media_module.storage, "storage", AsyncMock(return_value=store)), \
-         patch.object(media_module, "owner_of", AsyncMock(return_value=alice())):
-        return client.delete("/media/abc"), store
+    with patch.object(media_module, "owned_file", AsyncMock(return_value=found)) as looked_up:
+        return client.delete("/media/abc"), looked_up
 
 
 def test_a_file_that_nothing_shows_is_deleted(client, fake_bus):
-    response, store = deleting(client, {"file_id": "abc", "free": True})
+    response, looked_up = deleting(client, {"file_id": "abc", "free": True})
 
     assert (response.status_code, response.json()) == (200, {})
-    assert (store.file.await_args.args[0].uploader, store.file.await_args.args[1]) == ("alice@example.com", "abc")
+    looked_up.assert_awaited_once_with("abc", CLAIMS)
     assert [(event["event_type"], event["object_id"]) for event in fake_bus.topic("media").published] == \
            [("deleted", "abc")]
 
@@ -103,4 +94,58 @@ def test_a_file_of_somebody_else_is_not_found(client, fake_bus):
 
     assert (response.status_code, response.json()) == (404, {"detail": "media_not_found"})
     assert fake_bus.topic("media").published == []
+
+
+def chart(**fields) -> dict:
+    return {"file_id": "abc",
+            "url": "https://fake.example.com/abc",
+            "content_type": "image/png",
+            "filename": "chart.png",
+            "description": "A chart",
+            "width": 4,
+            "height": 3,
+            "variants": ["preview"],
+            **fields}
+
+
+def changing(client, found, **body):
+    async def described(file: dict, description: str, claims: dict) -> dict:
+        return {**file, "description": f"{description} of {claims['sub']}"}
+
+    with patch.object(media_module, "owned_file", AsyncMock(return_value=found)), \
+         patch.object(media_module, "described", described):
+        return client.put("/media/abc", **body)
+
+
+@pytest.mark.parametrize("body", [{"data": {"description": "Bars"}},
+                                  {"json": {"description": "Bars"}},
+                                  {"files": {"description": (None, "Bars")}}])
+def test_a_description_can_be_changed_after_the_upload(client, fake_media_storage, body):
+    response = changing(client, chart(), **body)
+
+    assert (response.status_code, response.json()) == \
+           (200, {"id": "abc",
+                  "type": "image",
+                  "url": "https://fake.example.com/abc",
+                  "preview_url": "https://fake.example.com/abc_preview",
+                  "mime_type": "image/png",
+                  "filename": "chart.png",
+                  "description": "Bars of alice",
+                  "meta": {"original": {"width": 4, "height": 3}}})
+
+
+def test_a_change_without_a_description_leaves_it_alone(client, fake_media_storage):
+    assert changing(client, chart(), data={"focus": "0,0"}).json()["description"] == "A chart"
+
+
+def test_a_description_has_to_be_a_text(client, fake_media_storage):
+    response = changing(client, chart(), json={"description": 7})
+
+    assert (response.status_code, response.json()) == (422, {"detail": "description_is_no_text"})
+
+
+def test_a_file_of_somebody_else_cannot_be_described(client):
+    response = changing(client, None, data={"description": "Bars"})
+
+    assert (response.status_code, response.json()) == (404, {"detail": "media_not_found"})
 

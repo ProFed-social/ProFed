@@ -242,6 +242,10 @@ then. When neither tool can make sure that no position is left, the upload is re
 
 PDF files are stored as they come.
 
+The description of a file can be changed after the upload with `PUT /api/v1/media/:id` and the field
+`description`, like on Mastodon. It applies to posts written from then on; what is already published
+keeps the description it was published with.
+
 ## Deleting files
 
 A post that is deleted leaves its files behind, because other posts may show them as well. In the web
