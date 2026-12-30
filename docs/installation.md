@@ -388,6 +388,13 @@ and each of them falls back to `[database]` for whatever it does not say itself.
 whole mechanism behind the split above: the bus and the key-value store name their own host,
 and the components inherit the rest.
 
+`pool_max_size` is the number of connections ProFed opens at most, 10 unless you say otherwise.
+During a start it needs all of them at once. Sections with the same connection settings share
+one pool, so an installation with a single database gets by with 10 connections altogether.
+Sections that differ in anything, be it only the pool size, each get a pool of their own. More
+connections do not make ProFed faster, so on a database server that you share with others there
+is no reason to raise the number.
+
 `listen_host` is `0.0.0.0` in `profed.ini`. The port is not published to the host, so only
 containers on the same compose network can reach it; if you would rather bind it narrowly,
 set it to the address the application has on that network.
@@ -526,5 +533,6 @@ topics themselves is a different matter and will be called out in the release no
 | An app is logged out after a change of roles | Its token was for an organization, and the account is no longer its owner or member. |
 | `[profile_importer] 'url' is required` | `PROFED_PROFILE_URL` is empty. |
 | `ERROR asyncio Task was destroyed but it is pending!` at the end of an import run | Known and harmless: the process does not close its database pools before it exits. The exit code is `0` and the import itself went through; check the line above it in the journal. |
+| `TooManyConnectionsError` during a start | The database server has no free connections left, for you or for anyone else. Lower `pool_max_size`, or find out who holds them: `SELECT usename, count(*) FROM pg_stat_activity GROUP BY usename`. |
 | `schema "api" does not exist` in the log during a start | A request arrived before the API had rebuilt its projections. Harmless once the start is finished. |
 | Everyone is logged out after a restart | The key-value store is pointing at the components database, which is a tmpfs and comes up empty. Point `[key_value_store]` at the bus. |

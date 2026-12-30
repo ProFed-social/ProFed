@@ -5,11 +5,7 @@ from profed.core.config.database import with_database_defaults
 
 
 def test_missing_db_fields_are_filled():
-    db = {"host": "localhost",
-          "port": "5432",
-          "database": "mydb",
-          "user": "myuser",
-          "password": "secret"}
+    db = {"host": "localhost", "port": "5432", "database": "mydb", "user": "myuser", "password": "secret"}
     result = with_database_defaults({}, db)
     assert result["host"] == "localhost"
     assert result["database"] == "mydb"
@@ -26,23 +22,14 @@ def test_existing_fields_are_not_overridden():
 
 
 def test_only_db_keys_are_merged():
-    db = {"host": "localhost",
-          "port": "5432",
-          "database": "mydb",
-          "user": "u",
-          "password": "p",
-          "schema": "public"}
+    db = {"host": "localhost", "port": "5432", "database": "mydb", "user": "u", "password": "p", "schema": "public"}
     result = with_database_defaults({}, db)
     assert "schema" not in result
 
 
 def test_original_dicts_are_not_mutated():
     component = {"listen_host": "127.0.0.1"}
-    db = {"host": "localhost",
-          "port": "5432",
-          "database": "d",
-          "user": "u",
-          "password": "p"}
+    db = {"host": "localhost", "port": "5432", "database": "d", "user": "u", "password": "p"}
     _ = with_database_defaults(component, db)
     assert "host" not in component
 
@@ -56,6 +43,6 @@ def test_empty_database_cfg_is_harmless():
                                   "user": "profed",
                                   "password": None,
                                   "pool_min_size": "1",
-                                  "pool_max_size": "60"})
+                                  "pool_max_size": "10"})
     assert result == expected
 

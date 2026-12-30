@@ -1,0 +1,14 @@
+<div class="files-totals" hx-get="/files/totals" hx-trigger="files-changed from:body delay:1s" hx-swap="outerHTML">
+  <p>
+    {{- totals.files }} {{ "file" if totals.files == 1 else "files" }}, {{ totals.size | filesizeformat }}.
+    {%- if totals.unused_files %} Unused: {{ totals.unused_files }}, {{ totals.unused_size | filesizeformat }}.{% endif -%}
+  </p>
+  {% if totals.unused_files %}
+  <button class="button danger" type="button"
+          hx-delete="/files/unused"
+          hx-target="#files-notice"
+          hx-swap="innerHTML"
+          hx-confirm="Delete {{ totals.unused_files }} unused {{ "file" if totals.unused_files == 1 else "files" }}? They cannot be restored.">Delete all unused</button>
+  {% endif %}
+</div>
+

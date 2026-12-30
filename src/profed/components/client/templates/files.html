@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Media — ProFed{% endblock %}
+{% block content %}
+<section class="files">
+  <h1>Media</h1>
+  {% include "files_totals.html" %}
+  <p class="files-hint">A file is unused when no post, message or profile shows it and it is older than a day. When you delete a post, its files stay here until you delete them, too.</p>
+  <nav class="files-filter" aria-label="Which files">
+    <a href="/files"{% if not unused %} aria-current="page"{% endif %}>All</a>
+    <a href="/files?unused=true"{% if unused %} aria-current="page"{% endif %}>Unused</a>
+  </nav>
+  <div id="files-notice" role="status"></div>
+  {% if files %}
+  <ul class="files-list">
+    {% include "files_page.html" %}
+  </ul>
+  {% else %}
+  <p class="files-empty">{% if unused %}There are no unused files.{% else %}You have not uploaded anything yet.{% endif %}</p>
+  {% endif %}
+</section>
+{% endblock %}
+

@@ -1,0 +1,38 @@
+{% macro kind_of(file) -%}
+{{ {"image": "Picture", "gifv": "Animation", "video": "Video", "audio": "Recording"}.get(file.type, "Document") }}
+{%- endmacro %}
+{% macro place(post) -%}
+<a href="{{ post | status_href }}">{{ "message" if post.visibility == "direct" else "post" }} of {{ (post.created_at | local_minutes)[:10] }}</a>
+{%- endmacro %}
+{% for file in files %}
+<li class="file{% if file.unused %} unused{% endif %}">
+  <a class="file-preview" href="{{ file.url }}" target="_blank" rel="noopener">
+    {%- if file.preview_url %}<img src="{{ file.preview_url }}" alt="{{ file.description or "" }}" loading="lazy">
+    {%- else %}<span>{{ kind_of(file) }}</span>{% endif -%}
+  </a>
+  <div class="file-facts">
+    <span class="file-name">{{ file.filename or kind_of(file) }}</span>
+    <span class="file-size">{{ file.size | filesizeformat }}, <time datetime="{{ file.created_at }}" title="{{ file.created_at | local_minutes }}">{{ file.created_at | relative_time }}</time></span>
+    <span class="file-places">
+      {%- if file.in_profile %}Profile picture{% if file.posts %}, in {% endif %}{% elif file.posts %}In {% endif %}
+      {%- for post in file.posts[:3] %}{{ place(post) }}{% if not loop.last %}, {% endif %}{% endfor %}
+      {%- if file.posts | length > 3 %} and {{ file.posts | length - 3 }} more{% endif %}
+      {%- if not file.posts and not file.in_profile %}{{ "Unused" if file.unused else "Not used yet" }}{% endif -%}
+    </span>
+  </div>
+  {% if not file.posts and not file.in_profile %}
+  <button class="button secondary" type="button"
+          hx-delete="/files/{{ file.id }}"
+          hx-target="closest .file"
+          hx-swap="delete"
+          hx-confirm="Delete {{ file.filename or "this file" }}? It cannot be restored.">Delete</button>
+  {% endif %}
+</li>
+{% endfor %}
+{% if following and files %}
+<li class="more" hx-get="/files/more?following={{ following | urlencode }}"
+    hx-trigger="intersect once" hx-swap="outerHTML">
+  <span class="more-hint" role="status"><span class="spinner" aria-hidden="true"></span>Loading more&#8230;</span>
+</li>
+{% endif %}
+

@@ -1,7 +1,10 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
+from collections import defaultdict
 import json
+
 import asyncpg
 
 
@@ -20,11 +23,14 @@ async def _init_connection(conn: asyncpg.Connection) -> None:
 
 
 _pools: dict[str, asyncpg.Pool] = {}
+opening: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
 
 async def fetch_pool(**kwargs) -> asyncpg.Pool:
     key = json.dumps(kwargs, sort_keys=True)
-    if key not in _pools:
-        _pools[key] = await asyncpg.create_pool(**kwargs, init=_init_connection)
+    async with opening[key]:
+        if key not in _pools:
+            _pools[key] = await asyncpg.create_pool(**kwargs, init=_init_connection)
+
     return _pools[key]
 
