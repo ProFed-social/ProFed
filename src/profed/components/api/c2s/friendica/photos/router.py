@@ -27,8 +27,9 @@ async def init(config: dict) -> None:
 
 def answers(path: str, *methods: str) -> Callable:
     def registered(endpoint: Callable) -> Callable:
-        for name in (path, f"{path}.json"):
-            router.add_api_route(name, endpoint, methods=list(methods))
+        for method in methods:
+            router.add_api_route(path, endpoint, methods=[method])
+            router.add_api_route(f"{path}.json", endpoint, methods=[method], include_in_schema=False)
 
         return endpoint
 

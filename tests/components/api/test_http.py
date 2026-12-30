@@ -78,6 +78,14 @@ def test_a_caller_may_add_a_header_of_its_own():
     assert PublicActivityPubResponse({"type": "Note"}, headers={"X-Thing": "yes"}).headers["x-thing"] == "yes"
 
 
+@pytest.mark.parametrize("kind", [ActivityPubJSONResponse,
+                                  PublicActivityPubResponse,
+                                  PrivateActivityPubResponse,
+                                  MastodonJSONResponse])
+def test_a_response_may_carry_another_status(kind):
+    assert (kind({"type": "Note"}).status_code, kind({"type": "Note"}, status_code=202).status_code) == (200, 202)
+
+
 def test_a_found_value_passes_the_not_found_check_unchanged():
     assert not_found_if_none({}, "account_not_found") == {}
 

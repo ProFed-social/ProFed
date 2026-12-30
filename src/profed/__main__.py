@@ -84,7 +84,7 @@ class ProxyAuthMiddleware(BaseHTTPMiddleware):
 
 
 async def mounted_app(mounts, cfg, proxy_token: str, opened: asyncio.Event) -> FastAPI:
-    app = FastAPI()
+    app = FastAPI(title="ProFed")
     app.add_middleware(ReadinessMiddleware, opened=opened)
     app.add_middleware(ProxyAuthMiddleware, proxy_token=proxy_token)
 

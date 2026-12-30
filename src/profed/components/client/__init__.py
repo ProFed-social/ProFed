@@ -23,20 +23,21 @@ async def mount_endpoints(app, config):
     await init_key_value_store()
     api_client.bind(app)
     errors.mount(app)
-    app.include_router(home.router)
-    app.include_router(conversations.router)
-    app.include_router(bookmarks.router)
-    app.include_router(compose.router)
-    app.include_router(statuses.router)
-    app.include_router(profile.router)
-    app.include_router(profile_editor.router)
-    app.include_router(auth.router)
-    app.include_router(sign_in_as.router)
-    app.include_router(identities.router)
-    app.include_router(organizations.router)
-    app.include_router(organization_editor.router)
-    app.include_router(organization_management.router)
-    app.include_router(settings.router)
-    app.include_router(files.router)
+    for pages in (home,
+                  conversations,
+                  bookmarks,
+                  compose,
+                  statuses,
+                  profile,
+                  profile_editor,
+                  auth,
+                  sign_in_as,
+                  identities,
+                  organizations,
+                  organization_editor,
+                  organization_management,
+                  settings,
+                  files):
+        app.include_router(pages.router, include_in_schema=False)
     _mounted.set()
 

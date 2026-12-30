@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+from unittest.mock import AsyncMock
 
 import pytest
 from starlette.requests import Request
@@ -13,6 +14,9 @@ from starlette.responses import Response
 from starlette.testclient import TestClient
 
 from profed.__main__ import ReadinessMiddleware, mounted_app
+from profed.components import api
+from profed.components import client as client_component
+from profed.components.client import api_client
 from profed.core.readiness import RETRY_AFTER
 
 
@@ -97,6 +101,25 @@ async def test_the_mounted_app_still_demands_the_proxy_token():
 
     with TestClient(app) as client:
         assert client.get("/ping", headers=HTTPS).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_the_api_describes_itself_but_not_the_pages_of_the_client(monkeypatch):
+    monkeypatch.setattr(client_component, "init_key_value_store", AsyncMock())
+    opened = asyncio.Event()
+    opened.set()
+    app = await mounted_app({"api": api.mount_endpoints, "client": client_component.mount_endpoints}, {}, "", opened)
+
+    with TestClient(app) as visitor:
+        described = visitor.get("/openapi.json", headers=HTTPS)
+        shown = visitor.get("/docs", headers=HTTPS)
+
+    api_client._reset_api_client()
+    paths = described.json()["paths"]
+    assert (described.status_code, described.json()["info"]["title"], shown.status_code) == (200, "ProFed", 200)
+    assert {"/api/v1/statuses", "/api/profed/media", "/actors/{username}"} <= paths.keys()
+    assert set(paths["/api/friendica/photo/delete"]) == {"post", "delete"}
+    assert [path for path in paths if path.endswith(".json") or path in ("/", "/files", "/login")] == []
 
 
 def test_the_process_ends_with_the_web_server_and_not_with_the_tickers():
