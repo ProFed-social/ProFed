@@ -43,6 +43,7 @@ def standard_components() -> list[str]:
             "known_servers",
             "normalize_reactions",
             "reaction_collections",
+            "remote_outboxes",
             "own_statuses",
             "own_timeline",
             "incoming_timeline",

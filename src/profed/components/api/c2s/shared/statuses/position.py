@@ -5,16 +5,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from profed.identity import status_id_at
-
-
-def moment_of(value) -> Optional[datetime]:
-    def aware(moment: datetime) -> datetime:
-        return moment if moment.tzinfo is not None else moment.replace(tzinfo=timezone.utc)
-
-    try:
-        return aware(datetime.fromisoformat(value))
-    except (TypeError, ValueError):
-        return None
+from profed.models.activity_pub.moments import moment_of
 
 
 def date_of(moment: datetime) -> str:

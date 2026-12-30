@@ -6,11 +6,11 @@ from typing import Optional
 
 from pydantic import ValidationError
 from profed.core.message_bus import message_bus
+from profed.federation.authority import speaks_for_itself
 from profed.http.signatures import key_id_from_signature_header, verify_request
 from profed.identity import is_local_url
 from profed.topics.incoming_activities_topic import canonical_incoming, publish_incoming
 from profed.topics.unknown_actors_topic import throttled_id
-from profed.components.api.s2s.inbox.authority import speaks_for_itself
 from profed.components.api.s2s.inbox.storage import storage
 from profed.components.api.s2s.inbox.public_keys_storage import storage as public_keys_storage
 

@@ -9,8 +9,6 @@ from profed.core.message_bus import message_bus
 from profed.federation import pages
 from profed.federation.refresh import next_look_at, stable_since
 from profed.federation.rounds import Outcome, make_rounds
-from profed.http.client import HttpClient
-from profed.http.documents import document_of
 from profed.topics.incoming_activities_topic import canonical_incoming, publish_incoming
 from profed.topics.reactions_resolution_topic import resolution_id
 from . import fetch
@@ -40,24 +38,13 @@ async def resolved(state: str, object_url: str, payload: dict) -> bool:
                                                     state))) is not None
 
 
-async def document_at(url: str) -> tuple:
-    response = await HttpClient().get(url, headers={"Accept": "application/activity+json"}, raise_for_status=False)
-
-    try:
-        document = document_of(response) if response.is_success else {}
-        return fetch.classify(response), document if isinstance(document, dict) else {}, fetch.retry_hint(response)
-    except ValueError as error:
-        logger.warning("could not read the collection %s: %s", url, error)
-        return "failed", {}, None
-
-
 async def hand_on(reaction: dict) -> None:
     event_type, reaction_id, canonical = canonical_incoming(reaction)
     await publish_incoming(event_type, reaction_id, "", canonical, message_id_of(reaction_id))
 
 
 async def read(object_url: str, collection_url: str) -> fetch.Reading:
-    state, collection, asked = await document_at(collection_url)
+    state, collection, asked = await pages.document_at(collection_url)
 
     if state != "succeeded":
         return fetch.Reading(state, retry_after=asked)
@@ -78,7 +65,7 @@ async def read(object_url: str, collection_url: str) -> fetch.Reading:
         if following is None or pages.enough(seen, read_pages, total, cfg["max_pages"]):
             return fetch.Reading("read", seen, digest_of(urls))
 
-        state, document, asked = await document_at(following)
+        state, document, asked = await pages.document_at(following)
 
         if state != "succeeded":
             return fetch.Reading("failed", seen, retry_after=asked)

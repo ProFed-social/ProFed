@@ -7,13 +7,17 @@ projections are.
 The diagrams each tell a part of the story. The tables at the end are for looking things up, and
 [this picture](topic-graph.svg) shows everything at once.
 
-Which component appears in which diagram is decided here by hand. The arrows, and who writes and reads a
-topic in the tables, come from the code: `python3 scripts/topicflow.py` brings them up to date and says
+Which component appears in which diagram, and in which box, is decided here by hand. The arrows, and who writes
+and reads a topic in the tables, come from the code: `python3 scripts/topicflow.py` brings them up to date and says
 what is missing. A test compares both, so a change to the topics that isn't shown here makes it fail.
 
 ## How to Read the Diagrams
 
 ```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
 flowchart LR
   classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
   classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
@@ -34,10 +38,24 @@ flowchart LR
 ```
 
 Yellow topics hold content. Violet topics hold the state of some work, for example which deliveries are still
-open. Several processes that run the same component coordinate themselves with them.
+open. Several processes that run the same component coordinate themselves with them. A double line with two heads
+means that a component writes to a topic and reads it, too.
 
-The component `api` appears as two boxes, because it has two very different sides: one for clients and one for
-other servers.
+The component `api` appears twice, because it has two very different sides: one for clients and one for other
+servers.
+
+The large grey boxes show which language is spoken where:
+
+- **HTTP Interfaces**: where browsers, apps and other servers talk to ProFed, and what only the API for
+  clients needs, for example logins and bookmarks.
+- **Domain**: what ProFed itself knows about, for example users, organizations, media and links.
+- **ActivityPub**: actors and activities, our own and those from other servers.
+- **Mastodon**: accounts and statuses, the way the Mastodon API shows them.
+
+Some components translate from one language to another, so they stand between the boxes. For example,
+`user_person` turns a user into an ActivityPub actor, and `person_account` turns that actor into an account for
+the Mastodon API. The boxes are in the big picture and in the first two diagrams below. The others show only a
+small part, and the boxes wouldn't make it any clearer.
 
 ## Overview
 
@@ -45,32 +63,43 @@ The main path of a post: how our own posts get into the timeline and to other se
 other servers get into the timeline.
 
 ```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
 flowchart TB
   classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
   classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
   classDef state fill:#eeeaf7,stroke:#6b5ca5,color:#2a2140
   classDef outside fill:#ffffff,stroke:#777777,color:#222222
-  client["client"]
-  api_c2s["api (clients)"]
-  api_s2s["api (servers)"]
-  polish_activities["polish_activities"]
-  preview_activities["preview_activities"]
-  delivery_splitter["delivery_splitter"]
-  delivery_distributor["delivery_distributor"]
-  local_delivery["local_delivery"]
-  activity_resolver["activity_resolver"]
+  classDef box fill:#f7f7f7,stroke:#bbbbbb,color:#222222
+  subgraph interfaces["HTTP Interfaces"]
+    client["client"]
+    api_c2s["api (clients)"]
+    api_s2s["api (servers)"]
+  end
+  subgraph activitypub["ActivityPub"]
+    polish_activities["polish_activities"]
+    preview_activities["preview_activities"]
+    delivery_splitter["delivery_splitter"]
+    delivery_distributor["delivery_distributor"]
+    local_delivery["local_delivery"]
+    activity_resolver["activity_resolver"]
+    t_activities@{ shape: h-cyl, label: "activities" }
+    t_deliverable_activities@{ shape: h-cyl, label: "deliverable_activities" }
+    t_deliveries@{ shape: h-cyl, label: "deliveries" }
+    t_incoming_activities@{ shape: h-cyl, label: "incoming_activities" }
+    t_local_delivery@{ shape: h-cyl, label: "local_delivery" }
+    t_raw_activities@{ shape: h-cyl, label: "raw_activities" }
+    t_resolved_activities@{ shape: h-cyl, label: "resolved_activities" }
+  end
+  subgraph mastodon["Mastodon"]
+    own_timeline["own_timeline"]
+    t_statuses@{ shape: h-cyl, label: "statuses" }
+    t_timeline@{ shape: h-cyl, label: "timeline" }
+  end
   own_statuses["own_statuses"]
-  own_timeline["own_timeline"]
   incoming_timeline["incoming_timeline"]
-  t_activities@{ shape: h-cyl, label: "activities" }
-  t_deliverable_activities@{ shape: h-cyl, label: "deliverable_activities" }
-  t_deliveries@{ shape: h-cyl, label: "deliveries" }
-  t_incoming_activities@{ shape: h-cyl, label: "incoming_activities" }
-  t_local_delivery@{ shape: h-cyl, label: "local_delivery" }
-  t_raw_activities@{ shape: h-cyl, label: "raw_activities" }
-  t_resolved_activities@{ shape: h-cyl, label: "resolved_activities" }
-  t_statuses@{ shape: h-cyl, label: "statuses" }
-  t_timeline@{ shape: h-cyl, label: "timeline" }
   browser([Browser])
   apps([Mastodon apps])
   net([Other servers])
@@ -94,8 +123,8 @@ flowchart TB
   activity_resolver --> t_resolved_activities
   t_resolved_activities --> incoming_timeline
   t_statuses --> api_c2s
-  own_statuses --> t_statuses
   t_statuses --> own_timeline
+  own_statuses --> t_statuses
   t_timeline --> api_c2s
   t_timeline --> api_s2s
   own_timeline --> t_timeline
@@ -109,6 +138,7 @@ flowchart TB
   class t_activities,t_deliverable_activities,t_incoming_activities,t_local_delivery,t_raw_activities,t_resolved_activities,t_statuses,t_timeline topic
   class t_deliveries state
   class net,browser,apps outside
+  class interfaces,activitypub,mastodon box
 ```
 
 ## Persons and Organizations
@@ -117,47 +147,61 @@ How local actors come into being. Persons are created by the profile importer or
 organizations through the API. Both end up as an ActivityPub actor and as an account for the Mastodon API.
 
 ```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
 flowchart LR
   classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
   classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
   classDef state fill:#eeeaf7,stroke:#6b5ca5,color:#2a2140
   classDef outside fill:#ffffff,stroke:#777777,color:#222222
-  api_c2s["api (clients)"]
-  profile_importer["profile_importer"]
+  classDef box fill:#f7f7f7,stroke:#bbbbbb,color:#222222
+  subgraph interfaces["HTTP Interfaces"]
+    api_c2s["api (clients)"]
+  end
+  subgraph domain["Domain"]
+    profile_importer["profile_importer"]
+    t_media@{ shape: h-cyl, label: "media" }
+    t_organizations@{ shape: h-cyl, label: "organizations" }
+    t_users@{ shape: h-cyl, label: "users" }
+  end
+  subgraph activitypub["ActivityPub"]
+    person_activities["person_activities"]
+    organization_activities["organization_activities"]
+    t_organization_actors@{ shape: h-cyl, label: "organization_actors" }
+    t_person@{ shape: h-cyl, label: "person" }
+    t_raw_activities@{ shape: h-cyl, label: "raw_activities" }
+  end
+  subgraph mastodon["Mastodon"]
+    t_accounts@{ shape: h-cyl, label: "accounts" }
+  end
   user_person["user_person"]
   organization_actor["organization_actor"]
-  person_activities["person_activities"]
-  organization_activities["organization_activities"]
   person_account["person_account"]
   organization_account["organization_account"]
-  t_accounts@{ shape: h-cyl, label: "accounts" }
-  t_media@{ shape: h-cyl, label: "media" }
-  t_organization_actors@{ shape: h-cyl, label: "organization_actors" }
-  t_organizations@{ shape: h-cyl, label: "organizations" }
-  t_person@{ shape: h-cyl, label: "person" }
-  t_raw_activities@{ shape: h-cyl, label: "raw_activities" }
-  t_users@{ shape: h-cyl, label: "users" }
-  t_accounts --> api_c2s
-  person_account --> t_accounts
-  organization_account --> t_accounts
   api_c2s <--> t_media
   profile_importer <--> t_media
-  organization_actor --> t_organization_actors
-  t_organization_actors --> organization_activities
-  t_organization_actors --> organization_account
   api_c2s <--> t_organizations
   t_organizations --> organization_actor
-  user_person --> t_person
+  api_c2s --> t_users
+  profile_importer <--> t_users
+  t_users --> user_person
+  t_organization_actors --> organization_activities
+  organization_actor --> t_organization_actors
+  t_organization_actors --> organization_account
   t_person --> person_activities
+  user_person --> t_person
   t_person --> person_account
   api_c2s --> t_raw_activities
   person_activities --> t_raw_activities
   organization_activities --> t_raw_activities
-  api_c2s --> t_users
-  profile_importer <--> t_users
-  t_users --> user_person
+  t_accounts --> api_c2s
+  person_account --> t_accounts
+  organization_account --> t_accounts
   class api_c2s,profile_importer,user_person,organization_actor,person_activities,organization_activities,person_account,organization_account component
   class t_accounts,t_media,t_organization_actors,t_organizations,t_person,t_raw_activities,t_users topic
+  class interfaces,domain,activitypub,mastodon box
 ```
 
 ## Outgoing Activities
@@ -166,6 +210,10 @@ From a new activity to its delivery. Recipients on the same server get theirs th
 without a detour over the network.
 
 ```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
 flowchart LR
   classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
   classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
@@ -234,6 +282,10 @@ flowchart LR
 What happens to an activity from another server on its way to the timeline.
 
 ```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
 flowchart LR
   classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
   classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
@@ -273,11 +325,57 @@ flowchart LR
   class net outside
 ```
 
+## Missed Posts
+
+When a server could not reach us for some time, it gives up on the posts it had for us. `remote_outboxes` notices
+that somebody whom a local account follows has been silent for longer than usual. It reads their outbox and hands on
+what is missing as if it had arrived in the inbox. If something was missing, it also sends the other server the
+profile of a local follower, because some servers only start to deliver again when they hear from us.
+
+```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
+flowchart LR
+  classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
+  classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
+  classDef state fill:#eeeaf7,stroke:#6b5ca5,color:#2a2140
+  classDef outside fill:#ffffff,stroke:#777777,color:#222222
+  remote_outboxes["remote_outboxes"]
+  t_deliveries@{ shape: h-cyl, label: "deliveries" }
+  t_followers@{ shape: h-cyl, label: "followers" }
+  t_incoming_activities@{ shape: h-cyl, label: "incoming_activities" }
+  t_instance@{ shape: h-cyl, label: "instance" }
+  t_organization_actors@{ shape: h-cyl, label: "organization_actors" }
+  t_person@{ shape: h-cyl, label: "person" }
+  t_remote_actors@{ shape: h-cyl, label: "remote_actors" }
+  t_remote_outbox_resolution@{ shape: h-cyl, label: "remote_outbox_resolution" }
+  net([Other servers])
+  remote_outboxes --> t_deliveries
+  t_followers --> remote_outboxes
+  remote_outboxes <--> t_incoming_activities
+  t_instance --> remote_outboxes
+  t_organization_actors --> remote_outboxes
+  t_person --> remote_outboxes
+  t_remote_actors --> remote_outboxes
+  remote_outboxes <--> t_remote_outbox_resolution
+  remote_outboxes -. "fetches outboxes" .-> net
+  class remote_outboxes component
+  class t_followers,t_incoming_activities,t_instance,t_organization_actors,t_person,t_remote_actors topic
+  class t_deliveries,t_remote_outbox_resolution state
+  class net outside
+```
+
 ## Following and Moving
 
 Who follows whom, and what happens when somebody moves to another server.
 
 ```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
 flowchart LR
   classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
   classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
@@ -308,6 +406,10 @@ flowchart LR
 How unknown actors are resolved, and how local and remote accounts get their data.
 
 ```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
 flowchart LR
   classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
   classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
@@ -365,6 +467,10 @@ flowchart LR
 Workers that look at other servers and web pages, and the key of the instance.
 
 ```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
 flowchart LR
   classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
   classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
@@ -414,6 +520,10 @@ flowchart LR
 What the API for clients reads and writes. The web client and Mastodon apps use the same interface.
 
 ```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
 flowchart LR
   classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
   classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
@@ -477,6 +587,10 @@ flowchart LR
 What ProFed offers to other servers, and what it does with their activities.
 
 ```mermaid
+---
+config:
+  themeCSS: '.flowchart-link[marker-start] { stroke: white; stroke-width: 2px; filter: drop-shadow(0 1px #777) drop-shadow(0 -1px #777) drop-shadow(1px 0 #777) drop-shadow(-1px 0 #777) }'
+---
 flowchart LR
   classDef component fill:#e8f0f3,stroke:#2f6e78,color:#0f3338
   classDef topic fill:#fff3df,stroke:#c79100,color:#3a2a00
@@ -524,18 +638,18 @@ These topics hold what users and other servers have done.
 |---|---|---|---|---|
 | `users` | What happened to the profiles of local persons | created, updated, profile_edited, avatar_changed, header_changed, image_scaled, cv_changed, keys_generated, deleted | `api` (clients), `profile_importer` | `delivery_distributor`, `profile_importer`, `user_person` |
 | `organizations` | What happened to local organizations | founded, renamed, profile_edited, image_scaled, role_granted, role_revoked, transfer_offered, transfer_accepted, transfer_declined, transfer_withdrawn, admin_configured, deleted | `api` (clients) | `api` (clients), `delivery_distributor`, `organization_actor` |
-| `person` | Local persons as ActivityPub actors, without the private key | created, updated, deleted | `user_person` | `actor_extractor`, `api` (servers), `me_links`, `person_account`, `person_activities`, `polish_activities` |
-| `organization_actors` | Local organizations as ActivityPub actors | created, updated, deleted | `organization_actor` | `api` (servers), `me_links`, `organization_account`, `organization_activities`, `polish_activities` |
-| `instance` | Key of the instance | set | `instance_actor` | `account_resolver`, `activity_resolver`, `api` (clients), `api` (servers), `delivery_distributor`, `instance_actor`, `me_links`, `polish_activities` |
+| `person` | Local persons as ActivityPub actors, without the private key | created, updated, deleted | `user_person` | `actor_extractor`, `api` (servers), `me_links`, `person_account`, `person_activities`, `polish_activities`, `remote_outboxes` |
+| `organization_actors` | Local organizations as ActivityPub actors | created, updated, deleted | `organization_actor` | `api` (servers), `me_links`, `organization_account`, `organization_activities`, `polish_activities`, `remote_outboxes` |
+| `instance` | Key of the instance | set | `instance_actor` | `account_resolver`, `activity_resolver`, `api` (clients), `api` (servers), `delivery_distributor`, `instance_actor`, `me_links`, `polish_activities`, `remote_outboxes` |
 | `media` | Metadata and variants of media files | uploaded, variants_added, deleted | `api` (clients), `preview_activities`, `profile_importer` | `api` (clients), `preview_activities`, `profile_importer` |
 | `raw_activities` | Outgoing activities as they were created | ActivityPub activities | `api` (clients), `follow_handler`, `move_handler`, `organization_activities`, `person_activities` | `actor_extractor`, `polish_activities` |
 | `activities` | Outgoing activities with resolved mentions and links | ActivityPub activities | `polish_activities` | `api` (clients), `link_previews`, `organization_account`, `own_statuses`, `person_account`, `preview_activities` |
 | `deliverable_activities` | Outgoing activities, media previews are ready | ActivityPub activities | `preview_activities` | `api` (servers), `delivery_splitter` |
-| `incoming_activities` | Incoming activities as they arrived | ActivityPub activities, including Move | `api` (servers), `local_delivery`, `reaction_collections` | `accept_handler`, `activity_resolver`, `actor_extractor`, `follow_handler`, `move_handler`, `normalize_reactions` |
+| `incoming_activities` | Incoming activities as they arrived | ActivityPub activities, including Move | `api` (servers), `local_delivery`, `reaction_collections`, `remote_outboxes` | `accept_handler`, `activity_resolver`, `actor_extractor`, `follow_handler`, `move_handler`, `normalize_reactions`, `remote_outboxes` |
 | `local_delivery` | Activities for recipients on this server | ActivityPub activities | `activity_resolver`, `delivery_distributor` | `local_delivery` |
 | `resolved_activities` | Incoming activities, everything needed is resolved | ActivityPub activities | `activity_resolver`, `normalize_reactions` | `incoming_timeline`, `link_previews`, `reaction_collections` |
-| `followers` | Who follows whom | requested, accepted, rejected, deleted | `accept_handler`, `api` (clients), `follow_handler`, `move_handler` | `accept_handler`, `api` (clients), `api` (servers), `delivery_splitter`, `move_handler`, `organization_account`, `person_account` |
-| `remote_actors` | Actors on other servers with their public key | discovered | `account_resolver` | `actor_extractor`, `api` (servers), `me_links`, `move_handler`, `polish_activities`, `remote_accounts` |
+| `followers` | Who follows whom | requested, accepted, rejected, deleted | `accept_handler`, `api` (clients), `follow_handler`, `move_handler` | `accept_handler`, `api` (clients), `api` (servers), `delivery_splitter`, `move_handler`, `organization_account`, `person_account`, `remote_outboxes` |
+| `remote_actors` | Actors on other servers with their public key | discovered | `account_resolver` | `actor_extractor`, `api` (servers), `me_links`, `move_handler`, `polish_activities`, `remote_accounts`, `remote_outboxes` |
 | `accounts` | Local persons and organizations as Mastodon accounts | created, updated, followers_changed, following_changed, statuses_changed, deleted | `organization_account`, `person_account` | `api` (clients), `local_accounts` |
 | `known_accounts` | All known accounts, local and remote | created, updated, followers_changed, following_changed, statuses_changed, deleted | `local_accounts`, `remote_accounts` | `api` (clients) |
 | `statuses` | Our own posts as Mastodon statuses | Create, Update, Delete, Announce, Like | `own_statuses` | `api` (clients), `own_timeline` |
@@ -556,11 +670,12 @@ These topics tell the workers what is left to do, and what has been tried alread
 
 | Topic | Content | Events | Written by | Read by |
 |---|---|---|---|---|
-| `deliveries` | Deliveries to other servers and their state | queued, attempting, failed, done, gave_up | `delivery_distributor`, `delivery_splitter` | `delivery_distributor` |
+| `deliveries` | Deliveries to other servers and their state | queued, attempting, failed, done, gave_up | `delivery_distributor`, `delivery_splitter`, `remote_outboxes` | `delivery_distributor` |
 | `unknown_actors` | Actors that have to be resolved, or resolved again | discovered_url, discovered_acct, changed_url | `actor_extractor`, `api` (clients), `api` (servers), `polish_activities` | `account_resolver` |
 | `account_resolution` | State of resolving an account | attempting, request_succeeded, request_failed, request_not_found, request_tombstone, resolved, unresolved | `account_resolver` | `account_resolver` |
 | `resolution` | State of fetching an object | attempting, succeeded, failed, not_found, tombstone | `activity_resolver` | `activity_resolver` |
 | `reactions_resolution` | State of fetching a collection of reactions | attempting, succeeded, failed, not_found, tombstone | `reaction_collections` | `reaction_collections` |
+| `remote_outbox_resolution` | State of reading the outbox of somebody who has been silent | attempting, succeeded, failed, not_found, tombstone | `remote_outboxes` | `remote_outboxes` |
 | `known_server_resolution` | State of asking a server for its software | attempting, succeeded, failed, not_found, tombstone | `known_servers` | `known_servers` |
 | `link_preview_resolution` | State of fetching a link preview | attempting, succeeded, failed, not_found, tombstone | `link_previews` | `link_previews` |
 | `me_link_resolution` | State of checking a `rel="me"` link | attempting, succeeded, failed, not_found, tombstone | `me_links` | `me_links` |
@@ -579,4 +694,5 @@ Only these components send requests to the outside, and they do it in the backgr
 | `me_links` | Linked pages for `rel="me"` |
 | `profile_importer` | The profile page with its pictures |
 | `reaction_collections` | Collections of reactions |
+| `remote_outboxes` | Outboxes of accounts that have been silent |
 | `api` (clients) | Login with OpenID Connect |

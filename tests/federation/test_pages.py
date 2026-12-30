@@ -1,6 +1,11 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from unittest.mock import AsyncMock, Mock, patch
+
+import httpx
+import pytest
+
 from profed.federation import pages
 
 
@@ -117,4 +122,64 @@ def test_reading_goes_on_without_a_total_below_the_limit():
 
 def test_more_than_announced_also_stops_the_reading():
     assert pages.enough(seen=9, pages=1, total=7, max_pages=500) is True
+
+
+def test_an_answer_that_came_through_is_a_success():
+    assert pages.classify(httpx.Response(200)) == "succeeded"
+
+
+def test_a_collection_that_is_not_there_is_not_found():
+    assert pages.classify(httpx.Response(404)) == "not_found"
+
+
+def test_a_collection_that_is_gone_is_a_tombstone():
+    assert pages.classify(httpx.Response(410)) == "tombstone"
+
+
+def test_everything_else_is_a_failure():
+    assert [pages.classify(httpx.Response(status)) for status in (401, 429, 500, 503)] == ["failed"] * 4
+
+
+def test_a_failure_carries_the_pause_the_server_asked_for():
+    assert pages.retry_hint(httpx.Response(429, headers={"retry-after": "120"})) == "120"
+
+
+def test_an_answer_that_came_through_asks_for_no_pause():
+    assert pages.retry_hint(httpx.Response(200, headers={"retry-after": "120"})) is None
+
+
+@pytest.mark.parametrize("body, state, document", [({"totalItems": 1}, "succeeded", {"totalItems": 1}),
+                                                   (["x"], "succeeded", {}),
+                                                   ("x", "succeeded", {})])
+async def test_a_collection_is_an_object(body, state, document):
+    response = Mock(is_success=True, json=Mock(return_value=body))
+
+    with patch.object(pages, "HttpClient", Mock(return_value=Mock(get=AsyncMock(return_value=response)))):
+        assert await pages.document_at(REPLIES) == (state, document, None)
+
+
+async def test_a_collection_nobody_can_read_is_a_failure():
+    response = Mock(is_success=True, json=Mock(side_effect=ValueError()))
+
+    with patch.object(pages, "HttpClient", Mock(return_value=Mock(get=AsyncMock(return_value=response)))):
+        assert await pages.document_at(REPLIES) == ("failed", {}, None)
+
+
+async def test_a_collection_is_asked_for_in_the_language_of_the_fediverse():
+    get = AsyncMock(return_value=Mock(is_success=True, json=Mock(return_value={})))
+
+    with patch.object(pages, "HttpClient", Mock(return_value=Mock(get=get))):
+        await pages.document_at(REPLIES)
+
+    assert get.await_args_list[0].kwargs["headers"] == {"Accept": "application/activity+json"}
+    assert get.await_args_list[0].kwargs["raise_for_status"] is False
+
+
+async def test_what_a_component_asks_for_reaches_the_client():
+    get = AsyncMock(return_value=Mock(is_success=True, json=Mock(return_value={})))
+
+    with patch.object(pages, "HttpClient", Mock(return_value=Mock(get=get))):
+        await pages.document_at(REPLIES, max_bytes=7)
+
+    assert get.await_args_list[0].kwargs["max_bytes"] == 7
 

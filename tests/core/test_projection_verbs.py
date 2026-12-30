@@ -40,7 +40,8 @@ def resolution_topics() -> set:
             "reactions_resolution",
             "link_preview_resolution",
             "me_link_resolution",
-            "known_server_resolution"}
+            "known_server_resolution",
+            "remote_outbox_resolution"}
 
 
 def of_the_resolution_area() -> list:
@@ -59,6 +60,7 @@ def test_the_resolution_area_and_the_organizations_declare_their_verbs():
                                "link_preview_resolution",
                                "me_link_resolution",
                                "known_server_resolution",
+                               "remote_outbox_resolution",
                                "link_previews",
                                "me_links",
                                "known_servers",
@@ -73,6 +75,7 @@ def test_every_component_of_the_resolution_area_is_covered():
                                                                 "link_preview_resolution",
                                                                 "me_link_resolution",
                                                                 "known_server_resolution",
+                                                                "remote_outbox_resolution",
                                                                 "link_previews",
                                                                 "me_links",
                                                                 "known_servers"}

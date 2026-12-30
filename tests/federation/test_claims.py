@@ -24,13 +24,18 @@ def conn():
     return MagicMock(execute=AsyncMock(), fetch=AsyncMock(return_value=[]), fetchrow=AsyncMock(return_value=None))
 
 
-@pytest.fixture
-def store(conn):
+def shelf(conn, **more) -> ClaimStorage:
     return ClaimStorage(MagicMock(acquire=MagicMock(return_value=MagicMock(__aenter__=AsyncMock(return_value=conn),
                                                                            __aexit__=AsyncMock(return_value=False)))),
                         schema="shelf",
                         table="book",
-                        column="isbn")
+                        column="isbn",
+                        **more)
+
+
+@pytest.fixture
+def store(conn):
+    return shelf(conn)
 
 
 def said(call) -> tuple:
@@ -108,7 +113,7 @@ async def test_only_what_is_still_a_subject_is_due_and_only_once(store, conn):
     sql, values = said(conn.fetch)
     assert sql.startswith("SELECT DISTINCT s.isbn AS object_id "
                           "FROM shelf.book AS s LEFT JOIN shelf.claim AS c ON c.object_id = s.isbn "
-                          "WHERE c.object_id IS NULL OR")
+                          "WHERE")
     assert values == (noon(), timedelta(minutes=5))
 
 
@@ -121,13 +126,25 @@ async def test_a_look_somebody_is_busy_with_is_due_again_only_after_the_lease(st
 async def test_a_settled_round_is_due_when_its_turn_has_come(store, conn):
     await store.due(noon(), timedelta(minutes=5))
 
-    assert "(c.state <> 'attempting' AND c.next_due_at <= $1::timestamptz)" in said(conn.fetch)[0]
+    assert "(c.state IS DISTINCT FROM 'attempting' AND c.next_due_at <= $1::timestamptz)" in said(conn.fetch)[0]
 
 
-async def test_a_result_without_a_next_turn_is_due_unless_it_is_final(store, conn):
+async def test_what_has_no_next_turn_is_due_unless_it_is_final(store, conn):
     await store.due(noon(), timedelta(minutes=5))
 
-    assert "(c.state NOT IN ('attempting', 'tombstone') AND c.next_due_at IS NULL)" in said(conn.fetch)[0]
+    assert ("(c.state IS DISTINCT FROM 'attempting' AND "
+            "c.state IS DISTINCT FROM 'tombstone' AND "
+            "c.next_due_at IS NULL)") in said(conn.fetch)[0]
+
+
+async def test_a_component_can_say_itself_what_a_deadline_is(conn):
+    store = shelf(conn, deadline="LEAST(c.next_due_at, s.lent_until)")
+
+    await store.due(noon(), timedelta(minutes=5))
+    await store.subject_of("3")
+
+    assert said(conn.fetch)[0].count("LEAST(c.next_due_at, s.lent_until)") == 2
+    assert "LEAST(c.next_due_at, s.lent_until) AS next_due_at" in said(conn.fetchrow)[0]
 
 
 @pytest.fixture
@@ -222,4 +239,18 @@ async def test_what_a_component_learned_is_handed_to_it_with_every_event(fake_bu
 
     assert [call.args[0] for call in learned.await_args_list] == [a_host(), a_host()]
     assert [call.args[1].get("content_hash") for call in learned.await_args_list] == [None, "cafe"]
+
+
+async def test_what_a_component_learned_is_known_before_the_claim_ends(fake_bus, known):
+    async def learned(object_id, payload):
+        seen.append(known.claims.get(object_id, {}).get("state"))
+
+    seen: list = []
+    await replayed(fake_bus,
+                   known,
+                   logged("attempting", 0, 0, noon()),
+                   logged("succeeded", 0, 0, noon()),
+                   learned=(learned,))
+
+    assert seen == [None, "attempting"]
 

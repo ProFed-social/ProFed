@@ -9,6 +9,9 @@ class FakeClaimStorage:
     def subjects(self) -> dict:
         raise NotImplementedError
 
+    def deadline_of(self, object_id):
+        return self.claims.get(object_id, {}).get("next_due_at")
+
     async def record_resolution(self, object_id, cycle, attempt, state, logged_at, next_due_at):
         def of_the_cycle(known):
             return known if known.get("cycle") == cycle else {}
@@ -28,22 +31,23 @@ class FakeClaimStorage:
 
     async def subject_of(self, object_id):
         def nobody_claimed():
-            return dict.fromkeys(("cycle", "attempt", "state", "first_attempt_at", "attempted_at", "settled_at",
-                                  "next_due_at"))
+            return dict.fromkeys(("cycle", "attempt", "state", "first_attempt_at", "attempted_at", "settled_at"))
 
-        return ({**self.subjects()[object_id], **self.claims.get(object_id, nobody_claimed())}
+        return ({**self.subjects()[object_id],
+                 **self.claims.get(object_id, nobody_claimed()),
+                 "next_due_at": self.deadline_of(object_id)}
                 if object_id in self.subjects() else
                 None)
 
     async def due(self, now, lease):
-        def is_due(claim):
+        def is_due(claim, deadline):
             return (claim["attempted_at"] <= now - lease
-                    if claim["state"] == "attempting" else
-                    claim["state"] != "tombstone"
-                    if claim["next_due_at"] is None else
-                    claim["next_due_at"] <= now)
+                    if claim.get("state") == "attempting" else
+                    claim.get("state") != "tombstone"
+                    if deadline is None else
+                    deadline <= now)
 
         return [object_id
                 for object_id in sorted(self.subjects())
-                if object_id not in self.claims or is_due(self.claims[object_id])]
+                if is_due(self.claims.get(object_id, {}), self.deadline_of(object_id))]
 

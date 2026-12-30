@@ -101,13 +101,21 @@ def test_what_both_sides_of_the_api_share_is_no_component(tmp_path, capsys):
 def picture(arrows: str = "") -> str:
     return ("flowchart TB\n"
             "  classDef topic fill:#fff3df\n"
-            '  shop["shop"]\n'
-            '  t_bills@{ shape: h-cyl, label: "bills" }\n'
-            '  t_orders@{ shape: h-cyl, label: "orders" }\n'
+            '  subgraph money["Money"]\n'
+            '    t_bills@{ shape: h-cyl, label: "bills" }\n'
+            "  end\n"
+            '  subgraph trade["Trade"]\n'
+            '    shop["shop"]\n'
+            '    t_orders@{ shape: h-cyl, label: "orders" }\n'
+            "  end\n"
             "  net([Other servers])\n"
             f"{arrows}"
             '  shop -. "asks" .-> net\n'
             "  class shop component\n")
+
+
+def between_the_boxes(element: str) -> str:
+    return picture().replace(f"    {element}\n", "").replace("  end\n", f"  end\n  {element}\n", 1)
 
 
 def document(arrows: str = "", writers: str = "nobody", readers: str = "nobody") -> str:
@@ -159,6 +167,14 @@ def test_the_first_arrows_come_before_the_colors(tmp_path):
     assert f"{arrows()}  class shop" in (tmp_path / "docs/topic-graph.mermaid").read_text()
 
 
+def test_a_component_may_stand_between_the_boxes(tmp_path):
+    described(tmp_path, shop())
+    written(tmp_path, {"docs/topic-graph.mermaid": between_the_boxes('shop["shop"]')})
+
+    assert script().main(tmp_path) == 0
+    assert arrows() in (tmp_path / "docs/topic-graph.mermaid").read_text()
+
+
 def up_to_date() -> str:
     return "docs/topic-graph.md: up to date\ndocs/topic-graph.mermaid: up to date\n"
 
@@ -176,6 +192,9 @@ def test_a_second_run_changes_nothing(tmp_path, capsys):
                            "component bank is missing in the picture"),
                           ({"src/profed/topics/coins_topic.py": "topic = {'name': 'coins'}\n"},
                            "topic coins is missing in the tables"),
+                          ({"docs/topic-graph.mermaid": between_the_boxes(
+                              't_bills@{ shape: h-cyl, label: "bills" }')},
+                           "topic bills is in none of the boxes of the picture"),
                           ({"docs/topic-graph.mermaid": picture().replace("shop", "till")},
                            "component till is in the picture, but not in the code"),
                           ({"src/profed/components/shop/worker.py": shop().replace("HttpClient()\n", "").replace(

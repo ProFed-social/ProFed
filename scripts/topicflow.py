@@ -162,11 +162,15 @@ def topic_names(source: Path) -> set[str]:
 
 
 def drawn_components(diagram: str) -> list[str]:
-    return re.findall(r'^  (\w+)\["', diagram, re.MULTILINE)
+    return re.findall(r'^ +(\w+)\["', diagram, re.MULTILINE)
 
 
 def drawn_topics(diagram: str) -> list[str]:
-    return re.findall(r"^  t_(\w+)@\{", diagram, re.MULTILINE)
+    return re.findall(r"^ +t_(\w+)@\{", diagram, re.MULTILINE)
+
+
+def outside_the_boxes(diagram: str) -> str:
+    return re.sub(r"^  subgraph .*?^  end$", "", diagram, flags=re.MULTILINE | re.DOTALL)
 
 
 def drawn_flows(diagram: str, known: set[Flow]) -> set[Flow]:
@@ -248,6 +252,8 @@ def gaps(source: Path, known: set[Flow], picture: str, document: str) -> list[st
 
     return (compared("component", set(components(source)) - {"api"}, set(drawn_components(picture)), "the picture") +
             compared("topic", topic_names(source), set(drawn_topics(picture)), "the picture") +
+            [f"topic {topic} is in none of the boxes of the picture"
+             for topic in sorted(drawn_topics(outside_the_boxes(picture)))] +
             compared("topic", topic_names(source), set(described_topics(document)), "the tables") +
             compared("component",
                      {flow.component for flow in known if flow.direction == "asks"},

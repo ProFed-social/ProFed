@@ -26,20 +26,6 @@ def collection_url(obj: dict) -> Optional[str]:
     return pages.url_of(obj, PREFERRED)
 
 
-def classify(response) -> str:
-    return ("succeeded"
-            if response.is_success else
-            "tombstone"
-            if response.status_code == 410 else
-            "not_found"
-            if response.status_code == 404 else
-            "failed")
-
-
-def retry_hint(response) -> Optional[str]:
-    return None if response.is_success else response.headers.get("retry-after")
-
-
 def is_reaction_of(item: dict, object_url: str) -> bool:
     return (item.get("type") in reaction_verbs() and
             isinstance(item.get("id"), str) and

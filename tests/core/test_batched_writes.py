@@ -335,7 +335,7 @@ def test_a_component_batches_the_writes_of_its_rebuild(component):
 
 
 def test_the_components_that_rebuild_are_known():
-    assert len(_rebuilding()) == 15
+    assert len(_rebuilding()) == 16
 
 
 def picky() -> tuple:

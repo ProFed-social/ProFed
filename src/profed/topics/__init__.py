@@ -30,6 +30,7 @@ from profed.topics import (account_resolution_topic,
                            raw_activities_topic,
                            reactions_resolution_topic,
                            remote_actors_topic,
+                           remote_outbox_resolution_topic,
                            resolution_topic,
                            resolved_activities_topic,
                            statuses_topic,
@@ -67,6 +68,7 @@ preferences = preferences_topic.topic
 raw_activities = raw_activities_topic.topic
 reactions_resolution = reactions_resolution_topic.topic
 remote_actors = remote_actors_topic.topic
+remote_outbox_resolution = remote_outbox_resolution_topic.topic
 resolution = resolution_topic.topic
 resolved_activities = resolved_activities_topic.topic
 statuses = statuses_topic.topic
@@ -105,6 +107,7 @@ def names():
             raw_activities["name"],
             reactions_resolution["name"],
             remote_actors["name"],
+            remote_outbox_resolution["name"],
             resolution["name"],
             resolved_activities["name"],
             statuses["name"],

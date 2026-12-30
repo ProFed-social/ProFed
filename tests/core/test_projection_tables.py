@@ -80,7 +80,7 @@ def test_the_schemata_the_counting_tables_are_given_are_thrown_away():
 
 
 def test_the_schemata_the_claim_tables_are_given_are_thrown_away():
-    assert {"known_servers", "link_previews", "me_links", "reaction_collections"} <= _schemata()
+    assert {"known_servers", "link_previews", "me_links", "reaction_collections", "remote_outboxes"} <= _schemata()
 
 
 def test_the_schemata_the_server_software_tables_are_given_are_thrown_away():

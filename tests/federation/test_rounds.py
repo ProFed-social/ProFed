@@ -52,6 +52,10 @@ def test_a_subject_nobody_claimed_starts_the_first_round():
     assert a_turn(a_book()) == {**a_book(), "cycle": 0, "attempt": 0, "first_attempt_at": noon()}
 
 
+def test_a_subject_nobody_claimed_waits_until_it_is_due():
+    assert next_round(a_book(next_due_at=noon() + timedelta(seconds=1)), noon(), settings()) is None
+
+
 def test_a_claim_somebody_still_holds_blocks():
     held = a_book("attempting", attempted_at=noon() - timedelta(minutes=1))
 

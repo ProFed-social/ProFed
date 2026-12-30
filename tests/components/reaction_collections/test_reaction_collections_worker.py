@@ -4,8 +4,9 @@
 import asyncio
 import pytest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 from profed.components.reaction_collections import worker
+from profed.federation import pages
 
 
 NOTE = "https://remote.example/notes/7"
@@ -35,11 +36,11 @@ def _handed_on(fake_bus):
     return [message["object_id"] for message in fake_bus.topic("incoming_activities").published]
 
 
-def _documents(pages):
+def _documents(served):
     async def _get(url):
-        return ("succeeded", pages[url], None)
+        return ("succeeded", served[url], None)
 
-    return patch.object(worker, "document_at", AsyncMock(side_effect=_get))
+    return patch.object(pages, "document_at", AsyncMock(side_effect=_get))
 
 
 def _one_like():
@@ -47,7 +48,7 @@ def _one_like():
 
 
 def _answer(state, retry_after=None):
-    return patch.object(worker, "document_at", AsyncMock(return_value=(state, {}, retry_after)))
+    return patch.object(pages, "document_at", AsyncMock(return_value=(state, {}, retry_after)))
 
 
 async def _look():
@@ -103,14 +104,14 @@ async def test_a_page_that_disappears_in_the_middle_lets_the_round_try_again(fak
                 if url == REACTIONS else
                 ("not_found", {}, None))
 
-    with patch.object(worker, "document_at", AsyncMock(side_effect=_get)):
+    with patch.object(pages, "document_at", AsyncMock(side_effect=_get)):
         outcome = await _look()
 
     assert (outcome.state, _handed_on(fake_bus)) == ("failed", [_like(1)["id"]])
 
 
 async def test_a_collection_nobody_can_reach_is_a_failure(fake_bus, store):
-    with patch.object(worker, "document_at", AsyncMock(side_effect=RuntimeError("boom"))):
+    with patch.object(pages, "document_at", AsyncMock(side_effect=RuntimeError("boom"))):
         outcome = await _look()
 
     assert outcome.state == "failed"
@@ -220,32 +221,6 @@ async def test_an_object_whose_collection_is_gone_is_not_read(fake_bus, store):
         await worker.step(NOTE, asyncio.Queue())
 
     assert (asked.await_args_list, _reported(fake_bus)) == ([], [])
-
-
-@pytest.mark.parametrize("body, state, document", [({"totalItems": 1}, "succeeded", {"totalItems": 1}),
-                                                   (["x"], "succeeded", {}),
-                                                   ("x", "succeeded", {})])
-async def test_a_collection_is_an_object(body, state, document):
-    response = Mock(is_success=True, json=Mock(return_value=body))
-
-    with patch.object(worker, "HttpClient", Mock(return_value=Mock(get=AsyncMock(return_value=response)))):
-        assert await worker.document_at(REACTIONS) == (state, document, None)
-
-
-async def test_a_collection_nobody_can_read_is_a_failure():
-    response = Mock(is_success=True, json=Mock(side_effect=ValueError()))
-
-    with patch.object(worker, "HttpClient", Mock(return_value=Mock(get=AsyncMock(return_value=response)))):
-        assert await worker.document_at(REACTIONS) == ("failed", {}, None)
-
-
-async def test_a_collection_is_asked_for_in_the_language_of_the_fediverse():
-    get = AsyncMock(return_value=Mock(is_success=True, json=Mock(return_value={})))
-
-    with patch.object(worker, "HttpClient", Mock(return_value=Mock(get=get))):
-        await worker.document_at(REACTIONS)
-
-    assert get.await_args.kwargs["headers"] == {"Accept": "application/activity+json"}
 
 
 async def test_a_reaction_is_handed_on_in_its_canonical_form(fake_bus):

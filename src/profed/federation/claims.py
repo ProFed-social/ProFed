@@ -11,11 +11,12 @@ from profed.util import noop
 
 
 class ClaimStorage(BaseStorage):
-    def __init__(self, pool: asyncpg.Pool, schema: str, table: str, column: str):
+    def __init__(self, pool: asyncpg.Pool, schema: str, table: str, column: str, deadline: str = "c.next_due_at"):
         super().__init__(pool)
         self.schema = schema
         self.table = table
         self.column = column
+        self.deadline = deadline
 
     async def ensure_claims(self) -> None:
         await self.execute(f"""CREATE UNLOGGED TABLE IF NOT EXISTS {self.schema}.claim
@@ -89,7 +90,7 @@ class ClaimStorage(BaseStorage):
                                             c.first_attempt_at,
                                             c.attempted_at,
                                             c.settled_at,
-                                            c.next_due_at
+                                            {self.deadline} AS next_due_at
                                         FROM
                                             {self.schema}.{self.table} AS s LEFT JOIN
                                             {self.schema}.claim AS c ON c.object_id = s.{self.column}
@@ -106,13 +107,13 @@ class ClaimStorage(BaseStorage):
                                                         {self.schema}.{self.table} AS s LEFT JOIN
                                                         {self.schema}.claim AS c ON c.object_id = s.{self.column}
                                                     WHERE
-                                                        c.object_id IS NULL OR
                                                         (c.state = 'attempting' AND
                                                          c.attempted_at <= $1::timestamptz - $2::interval) OR
-                                                        (c.state <> 'attempting' AND
-                                                         c.next_due_at <= $1::timestamptz) OR
-                                                        (c.state NOT IN ('attempting', 'tombstone') AND
-                                                         c.next_due_at IS NULL)""",
+                                                        (c.state IS DISTINCT FROM 'attempting' AND
+                                                         {self.deadline} <= $1::timestamptz) OR
+                                                        (c.state IS DISTINCT FROM 'attempting' AND
+                                                         c.state IS DISTINCT FROM 'tombstone' AND
+                                                         {self.deadline} IS NULL)""",
                                                 now,
                                                 lease)]
 
@@ -125,13 +126,13 @@ def make_claims(topic: dict,
 
     def recorded(state: str) -> Callable[..., Awaitable[None]]:
         async def record(object_id: str, payload: dict, emitted_at: datetime) -> None:
+            await learned(object_id, payload)
             await (await storage()).record_resolution(object_id,
                                                       payload["cycle"],
                                                       payload["attempt"],
                                                       state,
                                                       emitted_at,
                                                       due_at(payload))
-            await learned(object_id, payload)
 
         return record
 

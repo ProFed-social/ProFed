@@ -35,12 +35,12 @@ def next_round(subject: dict, now: datetime, config: dict) -> Optional[dict]:
     def retried() -> bool:
         return subject["state"] == "failed" and not exhausted(subject["first_attempt_at"], now, config)
 
-    return (opened(0)
-            if subject["cycle"] is None else
-            (None if leased(subject["attempted_at"], now, config) else continued())
+    return ((None if leased(subject["attempted_at"], now, config) else continued())
             if subject["state"] == "attempting" else
             None
             if waiting() else
+            opened(0)
+            if subject["cycle"] is None else
             continued()
             if retried() else
             opened(subject["cycle"] + 1))
