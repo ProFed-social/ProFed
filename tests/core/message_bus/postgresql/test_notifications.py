@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+
+from asyncpg import InterfaceError
 import pytest
+
 from profed.core.message_bus.postgresql.notifications import _make_notifier
 
 
@@ -10,8 +13,12 @@ class FakeConnection:
     def __init__(self):
         self.channels: dict = {}
         self.closed = False
+        self.taken_back = False
 
     def is_closed(self):
+        if self.taken_back:
+            raise InterfaceError("connection has been released back to the pool")
+
         return self.closed
 
     async def add_listener(self, channel, callback):
@@ -135,11 +142,12 @@ async def test_forgetting_an_unknown_listener_is_harmless():
 
 
 @pytest.mark.asyncio
-async def test_a_closed_connection_is_replaced():
+@pytest.mark.parametrize("lost", ["closed", "taken_back"])
+async def test_a_closed_connection_is_replaced(lost):
     listen, _, _ = _make_notifier()
     pool = FakePool()
     await listen(pool, "topic_a", asyncio.Event())
-    pool.connections[0].closed = True
+    setattr(pool.connections[0], lost, True)
 
     await listen(pool, "topic_b", asyncio.Event())
 
@@ -147,12 +155,13 @@ async def test_a_closed_connection_is_replaced():
 
 
 @pytest.mark.asyncio
-async def test_a_replaced_connection_listens_to_every_channel_again():
+@pytest.mark.parametrize("lost", ["closed", "taken_back"])
+async def test_a_replaced_connection_listens_to_every_channel_again(lost):
     listen, _, _ = _make_notifier()
     pool = FakePool()
     await listen(pool, "topic_a", asyncio.Event())
     await listen(pool, "topic_b", asyncio.Event())
-    pool.connections[0].closed = True
+    setattr(pool.connections[0], lost, True)
 
     await listen(pool, "topic_c", asyncio.Event())
 

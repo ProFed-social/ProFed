@@ -2,15 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-from asyncpg import Pool, PostgresConnectionError
+from asyncpg import Pool
 from collections.abc import AsyncGenerator
-import logging
+from functools import partial
 
 from profed.core import memory
+from profed.core.persistence.db_connections import persistently
 from .queries import Row, max_id
-from .reader import MIN_WAIT, reader
+from .reader import reader
 from .stream import Stream
-logger = logging.getLogger(__name__)
 
 
 async def head(pool: Pool, config: dict[str, str], topic: str) -> int:
@@ -26,11 +26,8 @@ async def subscribe(pool: Pool,
     stream = Stream(pool, config, topic, int(last_seen))
     source = reader(pool, config, topic)
     subscription = await source.register(stream)
-    retry = float(config.get("minimum_message_wait", MIN_WAIT))
+    patience = float(config["connection_timeout"])
     caught_up_once = False
-
-    def complain(error: Exception) -> None:
-        logger.warning("subscriber could not read %s, retrying: %r", topic, error)
 
     try:
         while True:
@@ -42,12 +39,7 @@ async def subscribe(pool: Pool,
                 target = source.position
 
                 while True:
-                    try:
-                        page = await stream.page(target)
-                    except (PostgresConnectionError, OSError) as error:
-                        complain(error)
-                        await asyncio.sleep(retry)
-                        continue
+                    page = await persistently(partial(stream.page, target), patience)
 
                     for row in page:
                         yield row
@@ -75,10 +67,7 @@ async def subscribe(pool: Pool,
                 yield stream.accept(row)
 
             if stream.watching():
-                try:
-                    await stream.audit()
-                except (PostgresConnectionError, OSError) as error:
-                    complain(error)
+                await persistently(stream.audit, patience)
     finally:
         source.release(subscription)
 

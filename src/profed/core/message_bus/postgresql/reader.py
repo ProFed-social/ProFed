@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
-from asyncpg import Pool, PostgresConnectionError
+from asyncpg import Pool
 import logging
 
+from profed.core.persistence.db_connections import persistently
 from . import notifications
 from .queries import Row, max_id
 from .stream import Stream
@@ -36,6 +37,7 @@ def Reader(pool: Pool, config: dict[str, str], topic: str):
     size = max(int(config.get("subscriber_queue", SUBSCRIBER_QUEUE)), 1)
     min_wait = float(config.get("minimum_message_wait", MIN_WAIT))
     max_wait = float(config.get("maximum_message_wait", MAX_WAIT))
+    patience = float(config["connection_timeout"])
     subscriptions: list[Subscription] = []
     stream = None
     task = None
@@ -64,23 +66,23 @@ def Reader(pool: Pool, config: dict[str, str], topic: str):
         message_event = asyncio.Event()
         wait = min_wait
 
+        async def polled() -> list[Row]:
+            rows = await source.page()
+            if not rows:
+                await notifications.listen(pool, channel, message_event)
+
+            return rows
+
         try:
             while True:
                 message_event.clear()
-
-                try:
-                    rows = await source.page()
-                except (PostgresConnectionError, OSError) as error:
-                    logger.warning("reader could not read %s, retrying: %r", topic, error)
-                    await asyncio.sleep(wait)
-                    continue
+                rows = await persistently(polled, patience)
 
                 if rows:
                     deliver(rows)
                     wait = min_wait
                     continue
 
-                await notifications.listen(pool, channel, message_event)
                 try:
                     await asyncio.wait_for(message_event.wait(), timeout=wait)
                     wait = min_wait

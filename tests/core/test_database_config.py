@@ -43,6 +43,7 @@ def test_empty_database_cfg_is_harmless():
                                   "user": "profed",
                                   "password": None,
                                   "pool_min_size": "1",
-                                  "pool_max_size": "10"})
+                                  "pool_max_size": "10",
+                                  "connection_timeout": "10"})
     assert result == expected
 

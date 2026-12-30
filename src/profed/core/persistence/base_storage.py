@@ -146,5 +146,6 @@ async def init_pool(config: dict) -> asyncpg.Pool:
                             user=config["user"],
                             password=config["password"],
                             min_size=int(config["pool_min_size"]),
-                            max_size=int(config["pool_max_size"]))
+                            max_size=int(config["pool_max_size"]),
+                            patience=float(config["connection_timeout"]))
 

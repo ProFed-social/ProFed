@@ -4,6 +4,8 @@
 import asyncio
 import logging
 
+from asyncpg import InterfaceError
+
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +20,10 @@ def _make_notifier():
             event.set()
 
     def living():
-        return connection if connection is not None and not connection.is_closed() else None
+        try:
+            return connection if connection is not None and not connection.is_closed() else None
+        except InterfaceError:
+            return None
 
     async def _connect(pool) -> None:
         nonlocal connection

@@ -12,7 +12,8 @@ CONFIG = {"host": "db.example",
           "user": "profed",
           "password": "secret",
           "pool_min_size": "1",
-          "pool_max_size": "60"}
+          "pool_max_size": "60",
+          "connection_timeout": "10"}
 
 
 @pytest.fixture
@@ -23,7 +24,7 @@ def fake_pool(monkeypatch):
     pool.acquire = MagicMock(return_value=MagicMock(__aenter__=AsyncMock(return_value=conn),
                                                     __aexit__=AsyncMock(return_value=False)))
     fetch = AsyncMock(return_value=pool)
-    monkeypatch.setattr(module, "fetch_pool", fetch)
+    monkeypatch.setattr(module, "init_pool", fetch)
     return (conn, fetch)
 
 
@@ -63,12 +64,10 @@ async def test_a_component_without_schemata_touches_the_database_not_at_all(fake
 
 
 @pytest.mark.asyncio
-async def test_the_pool_is_asked_for_with_the_configured_database(fake_pool):
+async def test_the_schemata_are_reset_in_the_configured_database(fake_pool):
     _, fetch = fake_pool
 
     await module.reset_schemata(["api"], dict(CONFIG))
 
-    assert fetch.await_args.kwargs["database"] == "profed"
-    assert fetch.await_args.kwargs["port"] == 5432
-    assert fetch.await_args.kwargs["max_size"] == 60
+    fetch.assert_awaited_once_with(CONFIG)
 

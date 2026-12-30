@@ -437,6 +437,13 @@ Sections that differ in anything, be it only the pool size, each get a pool of t
 connections do not make ProFed faster, so on a database server that you share with others there
 is no reason to raise the number.
 
+When the database does not answer, or has no connection left, ProFed waits for it, at the start as
+well as later on. After `connection_timeout` seconds, 10 unless you say otherwise, it gives up and
+ends with an error. Whatever runs it is supposed to start it again: `restart: unless-stopped` in the
+compose file, `Restart=on-failure` and `RestartSec=10` in a systemd unit, or Kubernetes. A request
+that needs the database waits just as long. Only when the connection is lost while ProFed writes
+something, it does not wait but ends at once, because it cannot know what has been written.
+
 `listen_host` is `0.0.0.0` in `profed.ini`. The port is not published to the host, so only
 containers on the same compose network can reach it; if you would rather bind it narrowly,
 set it to the address the application has on that network.
@@ -575,6 +582,6 @@ topics themselves is a different matter and will be called out in the release no
 | An app is logged out after a change of roles | Its token was for an organization, and the account is no longer its owner or member. |
 | `[profile_importer] 'url' is required` | `PROFED_PROFILE_URL` is empty. |
 | `ERROR asyncio Task was destroyed but it is pending!` at the end of an import run | Known and harmless: the process does not close its database pools before it exits. The exit code is `0` and the import itself went through; check the line above it in the journal. |
-| `TooManyConnectionsError` during a start | The database server has no free connections left, for you or for anyone else. Lower `pool_max_size`, or find out who holds them: `SELECT usename, count(*) FROM pg_stat_activity GROUP BY usename`. |
+| `DatabaseUnavailable: no connection to the database within 10.0 s` | The error right before it in the log names the reason. `ConnectionRefusedError`: the database does not run. `TooManyConnectionsError`: the server has no free connections left, for you or for anyone else. Lower `pool_max_size`, or find out who holds them: `SELECT usename, count(*) FROM pg_stat_activity GROUP BY usename`. |
 | `schema "api" does not exist` in the log during a start | A request arrived before the API had rebuilt its projections. Harmless once the start is finished. |
 | Everyone is logged out after a restart | The key-value store is pointing at the components database, which is a tmpfs and comes up empty. Point `[key_value_store]` at the bus. |

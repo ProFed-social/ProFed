@@ -1,16 +1,18 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from pytest import fixture
-from pytest_asyncio import fixture as async_fixture
-from unittest.mock import patch
-
 import asyncio
 import logging
 import os
+from unittest.mock import patch
 
-from .fake_asyncpg import InMemoryDatabase, FakePool
-from profed.core.message_bus.postgresql import subscriber
+from pytest import fixture
+from pytest_asyncio import fixture as async_fixture
+
+from profed.core.message_bus.postgresql import init
+from profed.core.persistence import db_connections
+
+from .fake_asyncpg import FakePool, InMemoryDatabase
 
 
 CONFIG = {"backend": "postgresql",
@@ -21,7 +23,8 @@ CONFIG = {"backend": "postgresql",
           "user": "",
           "password": "",
           "pool_min_size": 1,
-          "pool_max_size": 1}
+          "pool_max_size": 1,
+          "connection_timeout": 1}
 
 
 @fixture
@@ -40,17 +43,15 @@ def no_process_exit():
 
 @async_fixture
 async def bus(db):
-    async def _create_fake_pool(*args, **kwargs):
+    async def fake_pool(*args, **kwargs):
         return FakePool(db)
 
-    import profed.core.persistence.db_connections as _db
-    with patch("profed.core.persistence.db_connections.asyncpg.create_pool",
-               new=_create_fake_pool):
-        from profed.core.message_bus.postgresql import init
-        bus = await init(CONFIG, ["test"])
-    _db._pools.clear()
+    with patch("profed.core.persistence.db_connections.asyncpg.create_pool", new=fake_pool):
+        opened = await init(CONFIG, ["test"])
+    db_connections._pools.clear()
 
-    return bus
+    return opened
+
 
 @fixture
 def topic(bus):
