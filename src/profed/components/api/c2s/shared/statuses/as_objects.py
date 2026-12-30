@@ -336,6 +336,17 @@ class _storage(BaseStorage):
                                                         p_emitted_at TIMESTAMPTZ)
             RETURNS void LANGUAGE plpgsql AS $fn$
             BEGIN
+                WHILE EXISTS (SELECT
+                                  1
+                              FROM
+                                  api.as_objects AS o
+                              WHERE
+                                  o.mastodon_id = p_mastodon_id AND
+                                  o.url <> p_url)
+                LOOP
+                    p_mastodon_id := p_mastodon_id + (1 << 19);
+                END LOOP;
+
                 INSERT INTO
                     api.as_objects
                         (mastodon_id, url, actor_url, status, kind, target_url, emoji, visibility, emitted_at)
@@ -551,8 +562,11 @@ class _storage(BaseStorage):
 
     async def update_content(self, url: str, status: dict, edited_at: Optional[str]) -> None:
         await self.execute("""UPDATE api.as_objects
-                              SET status = $2, edited_at = $3::text::timestamptz
-                              WHERE url = $1""",
+                              SET
+                                  status = $2::jsonb || jsonb_build_object('created_at', status -> 'created_at'),
+                                  edited_at = $3::text::timestamptz
+                              WHERE
+                                  url = $1""",
                            url,
                            status,
                            edited_at)

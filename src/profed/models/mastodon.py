@@ -291,7 +291,9 @@ class Status(BaseModel):
             def built(mentions: list[dict], object_id: str):
                 return cls(id=status_id,
                            account=account,
-                           created_at=obj.get("published", "1970-01-01T00:00:00.000Z"),
+                           created_at=(obj.get("published") or
+                                       activity.get("published") or
+                                       "1970-01-01T00:00:00.000Z"),
                            in_reply_to_id=_href(obj.get("inReplyTo")),
                            sensitive=obj.get("sensitive") is True,
                            spoiler_text=warning(obj),

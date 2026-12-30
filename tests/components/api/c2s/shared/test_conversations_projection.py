@@ -2,8 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 from datetime import datetime
+
 import pytest
+
 from profed.components.api.c2s.shared.conversations import projection, storage
+from profed.identity import status_id_at
 
 
 DIRECT = {"id": "500",
@@ -17,6 +20,10 @@ PUBLIC = {"id": "501",
           "visibility": "public",
           "in_reply_to_id": None,
           "mentions": []}
+
+
+def arrived():
+    return datetime.fromisoformat("2026-01-02T00:00:00Z")
 
 
 class RecordingStorage:
@@ -42,25 +49,44 @@ def fake_conversations():
 
 @pytest.mark.asyncio
 async def test_records_a_direct_message(fake_conversations):
-    await projection._on_store("obj", {"status_id": "https://remote/notes/1",
-                                       "actor_url": "https://s/alice",
-                                       "status": DIRECT})
+    await projection._on_store("obj",
+                               {"status_id": "https://remote/notes/1",
+                                "actor_url": "https://s/alice",
+                                "status": DIRECT},
+                               arrived())
 
     assert fake_conversations.records == [("https://remote/notes/1",
                                            "https://remote/notes/root",
                                            datetime.fromisoformat("2026-01-01T00:00:00.000Z"),
-                                           "500",
+                                           status_id_at(datetime.fromisoformat("2026-01-01T00:00:00.000Z"), "500"),
                                            "https://s/alice",
                                            ["https://s/bob", "https://s/carol"])]
 
 
 @pytest.mark.asyncio
 async def test_skips_a_non_direct_message(fake_conversations):
-    await projection._on_store("obj", {"status_id": "https://remote/notes/2",
-                                       "actor_url": "https://s/alice",
-                                       "status": PUBLIC})
+    await projection._on_store("obj",
+                               {"status_id": "https://remote/notes/2",
+                                "actor_url": "https://s/alice",
+                                "status": PUBLIC},
+                               arrived())
 
     assert fake_conversations.records == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("published, moment",
+                         [("2026-01-01T10:00:00", "2026-01-01T10:00:00.000Z"),
+                          ("2099-01-01T00:00:00Z", "2026-01-02T00:00:00.000Z")])
+async def test_a_message_has_the_place_it_has_in_a_timeline(fake_conversations, published, moment):
+    await projection._on_store("obj",
+                               {"status_id": "https://remote/notes/1",
+                                "actor_url": "https://s/alice",
+                                "status": {**DIRECT, "created_at": published}},
+                               arrived())
+
+    assert (fake_conversations.records[0][2:4] ==
+            (datetime.fromisoformat(moment), status_id_at(datetime.fromisoformat(moment), "500")))
 
 
 @pytest.mark.asyncio
@@ -69,7 +95,7 @@ async def test_a_message_we_only_know_from_its_edit_belongs_to_the_conversation_
     fake_bus.topic("timeline").messages = [(1,
                                             verb,
                                             "https://remote/activities/1",
-                                            datetime.fromisoformat("2026-01-02T00:00:00Z"),
+                                            arrived(),
                                             {"username": "bob",
                                              "status_id": "https://remote/notes/1",
                                              "actor_url": "https://s/alice",

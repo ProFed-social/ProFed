@@ -144,6 +144,34 @@ def test_status_event_marks_the_origin_in_the_status_id():
     assert incoming["status"]["id"] == status_id(EMITTED_AT, 7, own=False)
 
 
+@pytest.mark.parametrize("event_type, activity, published",
+                         [("Announce",
+                           {"object": "https://remote/notes/1", "published": "2026-07-02T00:00:00Z"},
+                           "2026-07-02T00:00:00Z"),
+                          ("Create",
+                           {"object": {"id": "https://remote/notes/1", "published": "2026-07-01T00:00:00Z"},
+                            "published": "2026-07-02T00:00:00Z"},
+                           "2026-07-01T00:00:00Z"),
+                          ("Update",
+                           {"object": {"id": "https://remote/notes/1", "published": "2026-07-01T00:00:00Z"},
+                            "published": "2026-07-02T00:00:00Z"},
+                           "2026-07-01T00:00:00Z"),
+                          ("Create",
+                           {"object": {"id": "https://remote/notes/1"}, "published": "2026-07-02T00:00:00Z"},
+                           "2026-07-02T00:00:00Z"),
+                          ("Create", {"object": {"id": "https://remote/notes/1"}}, "1970-01-01T00:00:00.000Z")])
+def test_status_event_says_when_the_post_or_the_share_was_published(event_type, activity, published):
+    event = status_event(event_type,
+                         "https://remote/activities/1",
+                         {"username": "alice", "activity": {"actor": "https://remote/bob", **activity}},
+                         EMITTED_AT,
+                         7,
+                         own=False)
+
+    assert event is not None
+    assert event["status"]["created_at"] == published
+
+
 def test_status_event_of_an_actor_object_is_none():
     payload = {"username": "alice",
                "activity": {"actor": "https://remote/bob",

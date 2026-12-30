@@ -3,7 +3,8 @@
 
 from datetime import datetime
 
-from profed.core.persistence.projections import build_projection
+from profed.components.api.c2s.shared.statuses.position import placed
+from profed.core.persistence.projections import build_projection, with_emitted_at
 from profed.topics import timeline
 from .storage import init as init_storage, storage
 
@@ -31,12 +32,13 @@ async def _apply_item(data: dict) -> None:
     await _record(data["status_id"], data.get("actor_url", ""), data["status"])
 
 
-async def _on_store(object_id: str, payload: dict) -> None:
-    await _record(payload["status_id"], payload.get("actor_url", ""), payload["status"])
+async def _on_store(object_id: str, payload: dict, emitted_at: datetime) -> None:
+    await _apply_item(placed(payload, emitted_at))
 
 
 handle_events, rebuild, _ = build_projection(topic=timeline,
                                              init=_init,
                                              on_snapshot_item=_apply_item,
-                                             on_message_type={"Create": _on_store, "Update": _on_store})
+                                             on_message_type={"Create": _on_store, "Update": _on_store},
+                                             event_handler_signature=with_emitted_at)
 

@@ -3,8 +3,10 @@
 
 from datetime import datetime, timezone
 
+import pytest
+
 from profed import identity
-from profed.identity import status_id
+from profed.identity import status_id, status_id_at
 
 from tests.core.test_config import Cfg
 
@@ -19,6 +21,25 @@ def test_status_id_is_numeric():
 
 def test_status_id_fits_into_64_bits():
     assert int(status_id(LATE, 2 ** 18 - 1, own=True)) < 2 ** 64
+
+
+def test_status_id_counts_from_1970():
+    assert int(status_id(datetime(1970, 1, 1, 0, 0, 1, tzinfo=timezone.utc), 0, own=False)) == 1000 << 19
+
+
+def test_status_id_is_a_positive_signed_number_for_five_hundred_years():
+    assert int(status_id(datetime(2526, 1, 1, tzinfo=timezone.utc), 2 ** 18 - 1, own=True)) < 2 ** 63
+
+
+@pytest.mark.parametrize("millisecond", range(120, 130))
+def test_status_id_keeps_every_millisecond(millisecond):
+    moment = datetime(2026, 12, 30, 10, 11, 12, millisecond * 1000, tzinfo=timezone.utc)
+
+    assert (int(status_id(moment, 7, own=False)) >> 19) % 1000 == millisecond
+
+
+def test_a_moved_status_id_differs_only_in_its_time():
+    assert status_id_at(LATE, status_id(EARLY, 7, own=True)) == status_id(LATE, 7, own=True)
 
 
 def test_status_id_sorts_by_time_across_origins():

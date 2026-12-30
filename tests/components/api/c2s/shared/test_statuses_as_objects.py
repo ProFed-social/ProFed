@@ -185,6 +185,20 @@ async def test_store_object_refreshes_the_target_of_an_edge(fake_pool, fake_conn
 
 
 @pytest.mark.asyncio
+async def test_store_object_moves_a_second_object_with_the_same_number_to_the_next_free_millisecond(fake_pool,
+                                                                                                    fake_conn):
+    await (await as_objects.storage()).ensure_schema()
+
+    body = next(s for s in [call.args[0] for call in fake_conn.execute.await_args_list]
+                if "CREATE OR REPLACE FUNCTION api.store_object" in s)
+
+    assert re.search(r"WHILE EXISTS \(.*o\.mastodon_id = p_mastodon_id AND\s+o\.url <> p_url\).*END LOOP;.*INSERT INTO",
+                     body,
+                     re.DOTALL)
+    assert "p_mastodon_id := p_mastodon_id + (1 << 19);" in body
+
+
+@pytest.mark.asyncio
 async def test_store_object_refreshes_a_content_that_others_may_point_at(fake_pool, fake_conn):
     await (await as_objects.storage()).ensure_schema()
 
@@ -216,6 +230,14 @@ async def test_update_content_writes_status_and_edited_at_only(fake_pool, fake_c
     assert "UPDATE api.as_objects" in sql
     assert "mastodon_id" not in sql
     assert args == ["https://r/1", {"id": "42", "content": "neu"}, "2026-05-01T00:00:00Z"]
+
+
+@pytest.mark.asyncio
+async def test_update_content_keeps_the_date_that_belongs_to_the_place(fake_pool, fake_conn):
+    await (await as_objects.storage()).update_content("https://r/1", {"id": "42"}, None)
+
+    assert re.search(r"\$2::jsonb \|\| jsonb_build_object\('created_at', status -> 'created_at'\)",
+                     fake_conn.execute.await_args.args[0])
 
 
 @pytest.mark.asyncio

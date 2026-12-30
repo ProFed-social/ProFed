@@ -1,11 +1,14 @@
 # Copyright (C) 2026 Christof Donat
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-from profed.core.persistence.projections import build_projection
+from datetime import datetime
+
+from profed.core.persistence.projections import build_projection, with_emitted_at
 from profed.identity import actor_url_from_username, is_local_actor_url
 from profed.topics import timeline
 
 from . import as_objects, user_timeline
+from .position import placed
 
 
 async def init(config: dict) -> None:
@@ -29,59 +32,57 @@ def _addressed(payload: dict) -> bool:
             actor_url_from_username(payload["username"]) in payload.get("recipients", []))
 
 
-def _audience(data: dict) -> dict:
+def audience(data: dict) -> dict:
     return {"visibility": data.get("visibility", "public"),
             "recipients": [recipient
                            for recipient in data.get("recipients", [])
                            if is_local_actor_url(recipient)]}
 
 
-def _dated(data: dict) -> dict:
-    return ({**data["status"], "created_at": data["emitted_at"]}
-            if _edge(data.get("reference"))[0] == "announce" and data.get("emitted_at") else
-            data["status"])
+async def store(data: dict) -> None:
+    await (await as_objects.storage()).upsert(data["status"]["id"],
+                                              data["status_id"],
+                                              data.get("actor_url", ""),
+                                              data["status"],
+                                              *_edge(data.get("reference")),
+                                              **audience(data),
+                                              emitted_at=data.get("emitted_at"))
+    await (await as_objects.storage()).replace_links(data["status_id"], data.get("links", []))
 
 
 async def _apply_item(data: dict) -> None:
-    url = data["status_id"]
+    await store(data)
+    await (await user_timeline.storage()).add(data["username"], data["status_id"], _addressed(data))
+
+
+async def _on_store(object_id: str, payload: dict, emitted_at: datetime) -> None:
+    await _apply_item(placed(payload, emitted_at))
+
+
+async def edit(data: dict) -> None:
+    await store(data)
+    await (await as_objects.storage()).update_content(data["status_id"],
+                                                      data["status"],
+                                                      data["status"].get("edited_at"))
+
+
+async def _on_update(object_id: str, payload: dict, emitted_at: datetime) -> None:
+    await edit(placed(payload, emitted_at))
+
+
+async def react(data: dict) -> None:
     await (await as_objects.storage()).upsert(data["status"]["id"],
-                                              url,
+                                              data["status_id"],
                                               data.get("actor_url", ""),
-                                              _dated(data),
-                                              *_edge(data.get("reference")),
-                                              **_audience(data),
-                                              emitted_at=data.get("emitted_at"))
-    await (await as_objects.storage()).replace_links(url, data.get("links", []))
-    await (await user_timeline.storage()).add(data["username"], url, _addressed(data))
+                                              data["status"],
+                                              *_edge(data.get("reference")))
 
 
-async def _on_store(object_id: str, payload: dict) -> None:
-    await _apply_item(payload)
+async def _on_react(object_id: str, payload: dict, emitted_at: datetime) -> None:
+    await react(placed(payload, emitted_at))
 
 
-async def _on_update(object_id: str, payload: dict) -> None:
-    status = payload["status"]
-    url = payload["status_id"]
-    await (await as_objects.storage()).upsert(status["id"],
-                                              url,
-                                              payload.get("actor_url", ""),
-                                              status,
-                                              *_edge(payload.get("reference")),
-                                              **_audience(payload))
-    await (await as_objects.storage()).update_content(url, status, status.get("edited_at"))
-    await (await as_objects.storage()).replace_links(url, payload.get("links", []))
-
-
-async def _on_react(object_id: str, payload: dict) -> None:
-    status = payload["status"]
-    await (await as_objects.storage()).upsert(status["id"],
-                                              payload["status_id"],
-                                              payload.get("actor_url", ""),
-                                              status,
-                                              *_edge(payload.get("reference")))
-
-
-async def _on_delete(object_id: str, payload: dict) -> None:
+async def _on_delete(object_id: str, payload: dict, emitted_at: datetime) -> None:
     url = payload["status_id"]
     await (await as_objects.storage()).delete(url)
     await (await user_timeline.storage()).remove_object(url)
@@ -94,5 +95,6 @@ handle_events, rebuild, _ = build_projection(topic=timeline,
                                                               "Update": _on_update,
                                                               "Delete": _on_delete,
                                                               "Announce": _on_store,
-                                                              "Like": _on_react})
+                                                              "Like": _on_react},
+                                             event_handler_signature=with_emitted_at)
 

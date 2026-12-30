@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import hashlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 from profed.core.config import config
@@ -61,10 +61,11 @@ def account_id_of(actor_url: str, acct: str) -> str:
     return account_id(acct_from_username(username_from_actor_url(actor_url)) if is_local_actor_url(actor_url) else acct)
 
 
-_STATUS_ID_EPOCH_MS = int(datetime(2020, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
+def status_id_at(moment: datetime, known: str) -> str:
+    milliseconds = (moment - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(milliseconds=1)
+    return str(((milliseconds & (2 ** 45 - 1)) << 19) + (int(known) & (2 ** 19 - 1)))
 
 
-def status_id(emitted_at: datetime, sequence_id: int, own: bool) -> str:
-    milliseconds = int(emitted_at.timestamp() * 1000) - _STATUS_ID_EPOCH_MS
-    return str(((milliseconds & (2 ** 45 - 1)) << 19) + ((sequence_id & (2 ** 18 - 1)) << 1) + (1 if own else 0))
+def status_id(emitted_at: datetime, sequence_id: int, *, own: bool) -> str:
+    return status_id_at(emitted_at, str((sequence_id << 1) + (1 if own else 0)))
 
